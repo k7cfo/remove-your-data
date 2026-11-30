@@ -53,17 +53,17 @@ class NextPreviewTests(support.WorkspaceCase):
 
     def test_omitted_on_always_persists_even_if_default_date_is_not_utc_today(self) -> None:
         # Simulate a default "today" (e.g. the local date) that differs from the UTC date:
-        # the first utcnow() call (the default date) is one day behind every later call.
+        # the first default_today() call (the default date) is one day behind every later call.
+        # Patching default_today (the single seam) works whichever clock it is built on.
         real = ryd._reply_module()
         calls = {"n": 0}
 
-        def fake_utcnow() -> dt.datetime:
+        def fake_default_today() -> dt.date:
             calls["n"] += 1
-            day = 20 if calls["n"] == 1 else 21
-            return dt.datetime(2027, 1, day, 12, 0, 0, tzinfo=dt.timezone.utc)
+            return dt.date(2027, 1, 20 if calls["n"] == 1 else 21)
 
         ws = str(self.workspace)
-        with mock.patch.object(real, "utcnow", fake_utcnow):
+        with mock.patch.object(real, "default_today", fake_default_today):
             code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid))
         self.assertEqual(code, 0, out)
         self.assertNotIn("nothing saved", out)
