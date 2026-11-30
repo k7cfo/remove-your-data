@@ -48,6 +48,11 @@ class SerpBudgetFailClosedTests(unittest.TestCase):
             "null used": b'{"month": "2026-10", "used": null}',
             "missing used": b'{"month": "2026-10"}',
             "empty": b"",
+            "empty object": b"{}",
+            "month missing": b'{"used": 99}',
+            "month null": b'{"month": null, "used": 3}',
+            "month list": b'{"month": ["x"], "used": 1}',
+            "month not a month": b'{"month": "soon", "used": 1}',
         }
         for name, raw in forms.items():
             with self.subTest(name):
