@@ -93,6 +93,10 @@ def ledger_digest(report: dict[str, Any]) -> str:
         h.update(f"C{c['id']}|{c['status']}|{c['due_at_utc']}\n".encode())
     for e in report["log"][:1]:
         h.update(f"A{e.get('occurred_at_utc')}|{e.get('action')}\n".encode())
+    for item in sorted(report.get("queue", {}).get("items") or [], key=lambda r: (r.get("case_id") or 0, r.get("broker") or "")):
+        h.update(
+            f"Q{item.get('case_id')}|{item.get('bucket')}|{item.get('status')}|{item.get('due_on')}\n".encode()
+        )
     return h.hexdigest()[:8]
 
 
@@ -135,12 +139,29 @@ def card_model(report: dict[str, Any], *, names: str = "label",
         "overdue_clocks": len(report.get("overdue", [])),
         "open_leftovers": len(report.get("leftovers", [])),
         "paused": report.get("settings", {}).get("paused") == "1",
+        "next_counts": {
+            key: int((report.get("queue") or {}).get("counts", {}).get(key, 0))
+            for key in ("needs_you", "waiting", "overdue", "gone")
+        },
     }
 
 
 # ---------- text renderers ----------
 def _mark(status: str, emoji: bool) -> str:
     return EMOJI[status] if emoji else ASCII_MARK[status]
+
+
+def _next_counts(m: dict[str, Any]) -> dict[str, int]:
+    raw = m.get("next_counts") or {}
+    return {key: int(raw.get(key, 0)) for key in ("needs_you", "waiting", "overdue", "gone")}
+
+
+def _next_sentence(m: dict[str, Any]) -> str:
+    n = _next_counts(m)
+    return (
+        f"What's next: {n['needs_you']} need you, {n['waiting']} waiting on a broker, "
+        f"{n['overdue']} overdue, {n['gone']} confirmed gone."
+    )
 
 
 def _summary_line(m: dict[str, Any]) -> str:
@@ -155,7 +176,7 @@ def _summary_line(m: dict[str, Any]) -> str:
         parts.append(f"{c['leftover']} leftover")
     if c["blocked"]:
         parts.append(f"{c['blocked']} blocked (needs you)")
-    return f"{m['total']} listings: " + ", ".join(parts)
+    return f"{m['total']} listings: " + ", ".join(parts) + ". " + _next_sentence(m)
 
 
 def render_md(m: dict[str, Any], *, emoji: bool = True) -> str:
@@ -222,6 +243,23 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         lines.append("NEEDS A HUMAN / RETRY: " + ", ".join(f"{v['vendor']} ({LABEL[v['status']].lower()})" for v in blocked[:6]))
     if report.get("unhandled_mail"):
         lines.append(f"UNHANDLED MAIL EVENTS: {report['unhandled_mail']}")
+    lines.append("WHAT'S NEXT: " + _next_sentence(m))
+    groups = (report.get("queue") or {}).get("groups") or {}
+    for key, label in (("needs_you", "Needs you"), ("waiting", "Waiting"), ("overdue", "Overdue"), ("gone", "Confirmed gone")):
+        rows = groups.get(key) or []
+        if not rows:
+            continue
+        bits = []
+        for row in rows[:3]:
+            bits.append(" ".join(
+                part for part in (clean(row.get("broker"), 24), clean(row.get("action"), 48), clean(row.get("due_in"), 16)) if part
+            ))
+        extra = len(rows) - 3
+        line = f"  {label}: " + "; ".join(bits)
+        if extra > 0:
+            line += f"; +{extra} more"
+        lines.append(line)
+    lines.append("Notify the user only for Needs you and Overdue. Waiting and confirmed gone stay quiet.")
     lines.append("LAST EVENTS:")
     for e in report["log"][:5]:
         lines.append(f"  {clean(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {clean(e.get('broker') or '-')}")
@@ -398,7 +436,7 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
     rows = m["vendors"][:MAX_ROWS]
     extra = len(m["vendors"]) - len(rows)
     W, PAD, ROW_H = 960, 40, 54
-    H = PAD + 70 + 28 + 44 + 70 + len(rows) * ROW_H + (ROW_H if extra > 0 else 0) + 30 + PAD
+    H = PAD + 70 + 28 + 24 + 44 + 70 + len(rows) * ROW_H + (ROW_H if extra > 0 else 0) + 30 + PAD
     c = make_canvas(W, H, t["bg"], backend)
     S = 2  # small text scale (std font: 12px/char); title uses 4
     y = PAD
@@ -413,7 +451,12 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
     while len(summary) > 4 and c.text_width(summary, sc) > W - 2 * PAD:
         summary = summary[:-4] + "..."
     c.text(PAD, y, summary, sc, t["mute"])
-    y += 28 + 14
+    y += 28
+    nxt = _next_sentence(m).upper()
+    while len(nxt) > 4 and c.text_width(nxt, S) > W - 2 * PAD:
+        nxt = nxt[:-4] + "..."
+    c.text(PAD, y, nxt, S, t["fg"])
+    y += 24 + 14
     # stacked progress bar, one segment per status, sized by listing count
     bar_w, bar_h = W - 2 * PAD, 22
     c.rect(PAD, y, bar_w, bar_h, t["line"])

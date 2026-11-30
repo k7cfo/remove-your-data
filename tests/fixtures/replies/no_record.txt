@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+We were unable to locate a listing for this name. There is no matching record in our database.
+
+Example Broker
+sam.example@example.com

@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+We have received your request. It is under review. Your ticket number is SAMPLE-100.
+
+Example Broker
+sam.example@example.com

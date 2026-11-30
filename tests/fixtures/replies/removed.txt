@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+Your listing has been removed from our site. The opt-out is complete.
+
+Example Broker
+sam.example@example.com

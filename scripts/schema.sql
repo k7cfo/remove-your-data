@@ -227,6 +227,63 @@ CREATE TABLE IF NOT EXISTS privacy_request_clock (
   PRIMARY KEY (request_id, clock_id)
 );
 
+-- One opt-out or privacy request the reply loop is tracking. Listing status stays
+-- on the public-page vocabulary. A broker's "removed" is claimed_removed here
+-- until a fresh recheck sets status to gone.
+CREATE TABLE IF NOT EXISTS broker_case (
+  id INTEGER PRIMARY KEY,
+  person_id INTEGER NOT NULL REFERENCES person(id),
+  broker_id INTEGER NOT NULL REFERENCES broker(id),
+  listing_id INTEGER REFERENCES listing(id),
+  privacy_request_id INTEGER REFERENCES privacy_request(id),
+  reply_class TEXT
+    CHECK (reply_class IS NULL OR reply_class IN (
+      'removed', 'no_record', 'needs_id', 'use_form', 'verify_link',
+      'needs_more_info', 'bounced', 'acknowledged', 'refused', 'unknown'
+    )),
+  status TEXT NOT NULL DEFAULT 'waiting'
+    CHECK (status IN ('waiting', 'needs_you', 'claimed_removed', 'gone', 'reopened')),
+  silence_rung INTEGER NOT NULL DEFAULT 0
+    CHECK (silence_rung >= 0 AND silence_rung <= 3),
+  received_on TEXT,
+  wait_anchor TEXT,
+  due_on TEXT,
+  due_basis TEXT,
+  due_verified INTEGER NOT NULL DEFAULT 0,
+  wait_days INTEGER,
+  wait_day_type TEXT,
+  wait_cite TEXT,
+  rights_json TEXT,
+  recheck_due_on TEXT,
+  draft_kind TEXT
+    CHECK (draft_kind IS NULL OR draft_kind IN (
+      'follow_up', 'final_notice', 'regulator', 'appeal'
+    )),
+  draft_status TEXT
+    CHECK (draft_status IS NULL OR draft_status IN ('awaiting_approval', 'sent')),
+  draft_text TEXT,
+  draft_sha256 TEXT,
+  created_at_utc TEXT NOT NULL,
+  updated_at_utc TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS broker_reply (
+  id INTEGER PRIMARY KEY,
+  case_id INTEGER NOT NULL REFERENCES broker_case(id),
+  reply_class TEXT NOT NULL,
+  matched_json TEXT NOT NULL,
+  also_json TEXT NOT NULL,
+  evidence_sha256 TEXT NOT NULL,
+  evidence_path TEXT,
+  from_domain TEXT,
+  received_at_utc TEXT NOT NULL,
+  explanation TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_broker_case_person ON broker_case(person_id, status);
+CREATE INDEX IF NOT EXISTS idx_broker_case_request ON broker_case(privacy_request_id);
+CREATE INDEX IF NOT EXISTS idx_broker_reply_case ON broker_reply(case_id);
+
 CREATE INDEX IF NOT EXISTS idx_listing_status ON listing(person_id, status);
 CREATE INDEX IF NOT EXISTS idx_clock_due ON clock(status, due_at_utc);
 CREATE INDEX IF NOT EXISTS idx_action_when ON action_log(occurred_at_utc);

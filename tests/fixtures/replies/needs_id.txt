@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+Please upload a copy of your government ID or a driver's license before we continue.
+
+Example Broker
+sam.example@example.com
