@@ -66,6 +66,14 @@ class RegionNormalisationTests(support.WorkspaceCase):
                 with self.assertRaises(ValueError, msg=bad):
                     ryd.record_attestation(con, pid, bad)
 
+    def test_plan_law_request_normalises_region(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            plan = ryd.plan_law_request(con, pid, rights=["delete"], region=" in ", today=TODAY)
+            self.assertEqual(plan["region"], "IN")
+            with self.assertRaises(ValueError):
+                ryd.plan_law_request(con, pid, rights=["delete"], region="ın", today=TODAY)
+
 
 if __name__ == "__main__":
     import unittest

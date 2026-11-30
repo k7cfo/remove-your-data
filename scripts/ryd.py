@@ -2653,10 +2653,10 @@ def plan_law_request(
     on = on or today
     person = law_person(con, person_id, filing=False)
     att = current_attestation(con, person_id)
-    region = (region or (att or {}).get("region") or person.get("residency_region") or "").upper()
+    region = laws.normalize_region(region or (att or {}).get("region") or person.get("residency_region"))
     if (person.get("residency_country") or "US").upper() != "US" and not att:
         raise ValueError("person is not recorded as US-resident; use the non-US path")
-    attested = bool(att and att["region"] == region)
+    attested = bool(att and laws.normalize_region(att["region"]) == region)
     sel = laws.select_pack(packs, region, on=on, today=today, attested=attested,
                            controller_covered=controller_covered, force_universal=force_universal)
     filing = resolve_filing(con, person)
@@ -2665,9 +2665,9 @@ def plan_law_request(
     if filing["error"]:
         warnings.append(filing["error"])
     warnings.extend(filing["tips"])
-    if att and att["region"] != region:
+    if att and laws.normalize_region(att["region"]) != region:
         warnings.append(f"Attested region {att['region']} differs from {region}.")
-    if (person.get("residency_region") or "").upper() not in ("", region):
+    if laws.normalize_region(person.get("residency_region")) not in ("", region):
         warnings.append(f"Roster residency_region {person.get('residency_region')} differs from {region}.")
     blocked, unknown = laws.agent_check(sel.pack, rights, sender)
     if blocked:
