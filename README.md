@@ -15,7 +15,7 @@ Original repo: https://github.com/k7cfo/remove-your-data by Nick Newsom (@k7cfo)
   <sub><a href="https://k7cfo.github.io/remove-your-data/watch.html">Watch the 30 second explainer (with sound)</a></sub>
 </p>
 
-An agent skill that removes a person's listings from people-search sites and data brokers without paying a deletion service. It files first-party opt-outs, routes California residents through DROP, keeps a local SQLite log of every request, and reports progress in chat. This is not legal advice.
+An agent skill that removes a person's listings from people-search sites and data brokers without paying a deletion service. It files first-party opt-outs, routes California residents through DROP, keeps a local SQLite log of every request, and follows each request until a fresh check shows the listing is gone. This is not legal advice.
 
 <p align="center">
   <img src="docs/assets/infographic.png" width="540" alt="Infographic: my actual results after 79 days using this project. 12 data brokers confirmed gone, including Whitepages, MyLife, Spokeo, Intelius and TruthFinder, 20+ opt-outs and legal requests filed, 1,300+ checks logged, and $0 paid to removal services. QR codes link to the Grok Bot template and this repo.">
@@ -33,16 +33,35 @@ An agent skill that removes a person's listings from people-search sites and dat
 https://github.com/k7cfo/remove-your-data
 ```
 
-The agent asks where you live first (California residents start with [DROP](https://privacy.ca.gov/drop/)), files the opt-outs, and keeps the log.
+The agent asks where you live first (California residents start with [DROP](https://privacy.ca.gov/drop/)), files the opt-outs, keeps the log, and follows replies until a fresh check shows each listing is gone.
+
+## New in 1.0
+
+Filing a request is only half the work. 1.0 follows each one until a fresh check shows the listing is gone.
+
+- **Reads broker replies.** Paste a reply or point it at the email. It sorts the answer as removed, no record, needs ID, use our form, verify link, needs more info, bounced, acknowledged, refused, or unknown, and keeps the wording as evidence.
+- **Chases brokers that go quiet.** When a broker misses its legal deadline, it drafts a follow-up, then a final notice, then a regulator complaint, timed to your state's law. Nothing goes out until you approve it.
+- **Confirms removals.** A broker saying the listing is removed counts as claimed, not gone. A listing is marked gone only after a fresh check shows it is missing. If it comes back, the case reopens.
+- **Shows what's next.** One list groups what needs you, what's waiting on a broker, what's overdue, and what's confirmed gone. The same groups appear in the chat recap, the status card, and the dashboard.
+- **Pings only when needed.** A weekly check only notifies you when something needs you or a draft is ready for approval.
 
 ## What the agent does for you
 
-- Files from your own email, so verification links and codes land in an inbox you can open.
-- Answers verification links, codes, and broker replies for you, and logs each one.
+- Files from your own email, so verification links and codes land in an inbox you can open. A spare alias is best; see Share less below.
+- Reads broker replies, sorts each one, answers verification links and codes, and logs the evidence. It only opens a verify link after the host matches the broker's own domain.
 - Tracks legal deadlines (state privacy-law clocks count from the date a company received the request).
-- Escalates stale requests with follow-up emails. On a host that can place calls, such as Grok Bot, you can also tell it to phone a company.
-- Shows a results card in chat after every pass, so you never have to open a dashboard.
+- Escalates stale requests with a follow-up, then a final notice, then a regulator complaint draft. Nothing is sent until you approve it. On a host that can place calls, such as Grok Bot, you can also tell it to phone a company.
+- Marks a listing gone only after a fresh check shows it is missing. If it comes back, the case reopens.
+- Shows a what's next list and a results card in chat after every pass, so you never have to open a dashboard.
 - Covers the whole household: a spouse, partner, parent, or kid is added with their own email and filed as that person.
+
+## Share less
+
+Search first, then file only with sites that actually list you. This project does not send a form to every registered data broker.
+
+- Use a spare email alias for filings, not your daily inbox.
+- Give each form only the fields it requires, ideally details the listing already shows.
+- Never send a government ID, a Social Security number, or payment information. If a broker asks for ID, the skill explains safer alternatives and does not request it.
 
 ## How it compares
 
@@ -124,14 +143,20 @@ Details for agents: [`references/search.md`](references/search.md).
 
 ## Chat-first reporting
 
-The agent runs `recap` at the start of every session (and after it loses context), and shows you results in chat as a status card, not a link to a dashboard:
+The agent runs `recap` at the start of every session (and after it loses context), and shows you results in chat as a status card, not a link to a dashboard. The same four groups from `next` (needs you, waiting on broker, overdue, confirmed gone) appear in the recap, the report, and the dashboard.
 
 ```bash
-python3 scripts/ryd.py init   --workspace "$HOME/privacy-takedown"
-python3 scripts/ryd.py recap  --workspace "$HOME/privacy-takedown"
-python3 scripts/ryd.py report --workspace "$HOME/privacy-takedown" --image   # PNG card
-python3 scripts/ryd.py report --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
+python3 scripts/ryd.py init      --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py recap     --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown" --image   # PNG card
+python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
+python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --file "$HOME/privacy-takedown/evidence/reply.txt"
+python3 scripts/ryd.py next      --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py recheck   --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing
+python3 scripts/ryd.py mark-sent --workspace "$HOME/privacy-takedown" --case-id 1
 ```
+
+`reply` classifies a pasted or saved broker email. `recheck` records a fresh check; `missing` is the only path to gone. `mark-sent` records that you sent a draft. Nothing is sent automatically.
 
 Cards and recaps contain vendor names, statuses, counts, and relative due dates only: no addresses, phones, emails, URLs, or request ids. The PNG renderer needs no dependencies (Pillow is used automatically if installed; `RYD_NO_PIL=1` forces the built-in renderer).
 
