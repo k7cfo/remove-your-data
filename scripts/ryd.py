@@ -2491,7 +2491,7 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
 def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
                        attested_on: str | None = None) -> int:
     laws = _laws_module()
-    region = (region or "").upper()
+    region = laws.normalize_region(region)
     if region not in laws.US_REGIONS:
         raise ValueError(f"{region or '(none)'} is not a US state or DC")
     person = law_person(con, person_id, filing=False)

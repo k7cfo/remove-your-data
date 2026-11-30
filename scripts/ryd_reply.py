@@ -589,11 +589,17 @@ def _reminder(received_on: str | None) -> str | None:
     return (date.fromisoformat(received_on) + timedelta(days=UNVERIFIED_REMINDER_DAYS)).isoformat()
 
 
+def _attested_for(row: dict[str, Any]) -> bool:
+    """True when the stored attestation and the person's region name the same state."""
+    norm = _laws().normalize_region
+    attested = norm(row.get("attested_region"))
+    return bool(attested and attested == norm(row.get("region")))
+
+
 def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     """Read-only next step for one case or one privacy request."""
     received = date.fromisoformat(row["received_on"]) if row.get("received_on") else None
-    attested = bool(row.get("attested_region") and row.get("region")
-                    and row["attested_region"] == row.get("region"))
+    attested = _attested_for(row)
     deadline = statutory_deadline(
         region=row.get("region") or "",
         received_on=received,
@@ -1409,7 +1415,7 @@ def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
     if not row.get("received_on"):
         raise ValueError("record the receipt date before drafting an appeal")
     packs = laws.load_packs()
-    attested = bool(row.get("attested_region") and row["attested_region"] == (row.get("region") or ""))
+    attested = _attested_for(row)
     sel = laws.select_pack(
         packs, row.get("region") or "", on=date.fromisoformat(row["received_on"]),
         today=today, attested=attested,
@@ -1432,7 +1438,7 @@ def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[
         region=row.get("region") or "",
         received_on=date.fromisoformat(row["received_on"]) if row.get("received_on") else None,
         today=today,
-        attested=bool(row.get("attested_region") and row.get("attested_region") == row.get("region")),
+        attested=_attested_for(row),
         rights=list(row.get("rights") or []),
         extended=bool(row.get("extended")),
         universal=bool(row.get("universal")),

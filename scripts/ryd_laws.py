@@ -367,6 +367,13 @@ def is_stale(pack: dict[str, Any], today: date) -> bool:
     return today > parse_date(pack["review_by"])
 
 
+def normalize_region(value: Any) -> str:
+    """Strip and upper-case a US region code. Non-ASCII input is left as typed so it
+    is rejected (str.upper() would fold 'ın' to 'IN' and 'ſc' to 'SC')."""
+    text = str(value or "").strip()
+    return text.upper() if text.isascii() else text
+
+
 def select_pack(
     packs: dict[str, dict[str, Any]],
     region: str,
@@ -378,7 +385,7 @@ def select_pack(
     force_universal: bool = False,
 ) -> Selection:
     """Pick the state pack, or fall back to universal wording with a reason."""
-    region = (region or "").upper()
+    region = normalize_region(region)
     if region not in US_REGIONS:
         raise LawError(f"{region or '(none)'} is not a US state or DC; use the non-US path")
     universal = packs.get(UNIVERSAL_ID)
