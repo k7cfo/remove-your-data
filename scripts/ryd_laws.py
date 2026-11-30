@@ -84,12 +84,20 @@ class LawError(ValueError):
 # ---------------------------------------------------------------- dates
 
 
+DATE_MIN = date(1900, 1, 1)
+DATE_MAX = date(2100, 12, 31)
+
+
 def parse_date(value: str | date) -> date:
     if isinstance(value, date):
-        return value
-    if not isinstance(value, str) or not DATE_RE.match(value):
+        d = value
+    elif not isinstance(value, str) or not DATE_RE.match(value):
         raise LawError(f"expected YYYY-MM-DD, got {value!r}")
-    return date.fromisoformat(value)
+    else:
+        d = date.fromisoformat(value)
+    if not DATE_MIN <= d <= DATE_MAX:
+        raise LawError(f"date out of supported range ({DATE_MIN} to {DATE_MAX}): {d}")
+    return d
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:

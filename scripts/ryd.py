@@ -2965,7 +2965,7 @@ def cmd_law_plan(args: argparse.Namespace) -> int:
         rights = laws.parse_rights(args.rights)
         with connect(db, readonly=True) as con:
             plan = plan_law_request(con, args.person_id, rights=rights,
-                                    on=laws.parse_date(args.on) if args.on else None,
+                                    on=laws.parse_date(args.on) if args.on is not None else None,
                                     controller_covered=args.controller_covered,
                                     force_universal=args.universal)
     except (ValueError, laws.LawError) as exc:
@@ -2998,7 +2998,7 @@ def cmd_law_request(args: argparse.Namespace) -> int:
         rights = laws.parse_rights(args.rights)
         with connect(db, readonly=False) as con:
             out = create_law_request(con, args.person_id, args.controller, rights=rights,
-                                     on=laws.parse_date(args.on) if args.on else None,
+                                     on=laws.parse_date(args.on) if args.on is not None else None,
                                      controller_covered=args.controller_covered,
                                      force_universal=args.universal, received_on=args.received)
             con.commit()
@@ -3089,7 +3089,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
         elif not args.filed:
             print("pass --text, --file, or --filed", file=sys.stderr)
             return 2
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
             person_id, broker_id = _resolve_reply_target(con, args)
@@ -3128,7 +3128,7 @@ def cmd_recheck(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.recheck(con, case_id=args.case_id, outcome=args.outcome, today=today, note=args.note or "")
@@ -3153,7 +3153,7 @@ def cmd_mark_sent(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.mark_sent(con, case_id=args.case_id, today=today, step=args.step)
@@ -3176,7 +3176,7 @@ def cmd_next(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
             queue = mod.prepare_next(con, today=today, person_id=args.person_id)
@@ -3228,19 +3228,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     ai = sub.add_parser("add-ident", help="add alias/address/phone/email to a person")
     ai.add_argument("--workspace", type=Path, required=True)
-    ai.add_argument("--person-id", type=int, required=True)
+    ai.add_argument("--person-id", type=_row_id, required=True)
     ai.add_argument("--kind", required=True, choices=IDENT_KINDS)
     ai.add_argument("--value", required=True)
     ai.set_defaults(func=cmd_add_ident)
 
     pk = sub.add_parser("pack", help="print search queries for consented people")
     pk.add_argument("--workspace", type=Path, required=True)
-    pk.add_argument("--person-id", type=int)
+    pk.add_argument("--person-id", type=_row_id)
     pk.set_defaults(func=cmd_pack)
 
     sc = sub.add_parser("serp-check", help="opt-in SerpApi multi-engine leftover check (watch-only)")
     sc.add_argument("--workspace", type=Path, required=True)
-    sc.add_argument("--person-id", type=int)
+    sc.add_argument("--person-id", type=_row_id)
     sc.add_argument("--serpapi", action="store_true", help="opt in (needs SERPAPI_API_KEY)")
     sc.add_argument("--engines", help="comma list, e.g. google,bing,yahoo,duckduckgo")
     sc.add_argument("--allow-max", action="store_true")
@@ -3259,14 +3259,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     rc = sub.add_parser("recap", help="read-only session-start recap of the ledger (for agents)")
     rc.add_argument("--workspace", type=Path, required=True)
-    rc.add_argument("--person-id", type=int)
+    rc.add_argument("--person-id", type=_row_id)
     rc.add_argument("--json", action="store_true")
     rc.add_argument("--names", choices=("label", "initials", "none"), default="label")
     rc.set_defaults(func=cmd_recap)
 
     rp = sub.add_parser("report", help="chat-ready results: markdown (default), text, json, or PNG card")
     rp.add_argument("--workspace", type=Path, required=True)
-    rp.add_argument("--person-id", type=int)
+    rp.add_argument("--person-id", type=_row_id)
     fmt = rp.add_mutually_exclusive_group()
     fmt.add_argument("--md", action="store_true")
     fmt.add_argument("--text", action="store_true")
@@ -3281,11 +3281,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ry = sub.add_parser("reply", help="classify a broker reply and update the case")
     ry.add_argument("--workspace", type=Path, required=True)
-    ry.add_argument("--case-id", type=int)
-    ry.add_argument("--person-id", type=int)
+    ry.add_argument("--case-id", type=_row_id)
+    ry.add_argument("--person-id", type=_row_id)
     ry.add_argument("--broker")
-    ry.add_argument("--listing-id", type=int)
-    ry.add_argument("--request-id", type=int)
+    ry.add_argument("--listing-id", type=_row_id)
+    ry.add_argument("--request-id", type=_row_id)
     ry.add_argument("--text", help="pasted reply text")
     ry.add_argument("--file", type=Path, help="a .eml or .txt reply")
     ry.add_argument("--received", help="YYYY-MM-DD the broker received the request")
@@ -3296,7 +3296,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rk = sub.add_parser("recheck", help="record a fresh search or URL check")
     rk.add_argument("--workspace", type=Path, required=True)
-    rk.add_argument("--case-id", type=int, required=True)
+    rk.add_argument("--case-id", type=_row_id, required=True)
     rk.add_argument("--outcome", required=True, choices=("missing", "present"))
     rk.add_argument("--on", help="YYYY-MM-DD of the check (default today)")
     rk.add_argument("--note", default="")
@@ -3305,7 +3305,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ms = sub.add_parser("mark-sent", help="record that the person sent the current draft")
     ms.add_argument("--workspace", type=Path, required=True)
-    ms.add_argument("--case-id", type=int, required=True)
+    ms.add_argument("--case-id", type=_row_id, required=True)
     ms.add_argument("--step", choices=("follow_up", "final_notice", "regulator", "appeal"))
     ms.add_argument("--on", help="YYYY-MM-DD the person sent it (default today)")
     ms.add_argument("--json", action="store_true")
@@ -3313,7 +3313,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     nx = sub.add_parser("next", help="what's next: needs you, waiting, overdue, confirmed gone")
     nx.add_argument("--workspace", type=Path, required=True)
-    nx.add_argument("--person-id", type=int)
+    nx.add_argument("--person-id", type=_row_id)
     nx.add_argument("--on", help="YYYY-MM-DD to plan as of (default today)")
     nx.add_argument("--json", action="store_true")
     nx.set_defaults(func=cmd_next)
@@ -3324,7 +3324,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ar = sub.add_parser("attest-residency", help="record the person's stated US state of residence")
     ar.add_argument("--workspace", type=Path, required=True)
-    ar.add_argument("--person-id", type=int, required=True)
+    ar.add_argument("--person-id", type=_row_id, required=True)
     ar.add_argument("--region", required=True, help="two-letter state code or DC")
     ar.add_argument("--on", help="date stated, YYYY-MM-DD (default today)")
     ar.add_argument("--confirm", action="store_true", help="the person stated this residency")
@@ -3335,7 +3335,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="optional: switch how a person's requests are filed (family default: household inbox)",
     )
     rf.add_argument("--workspace", type=Path, required=True)
-    rf.add_argument("--person-id", type=int, required=True)
+    rf.add_argument("--person-id", type=_row_id, required=True)
     rf.add_argument("--mode", required=True,
                     choices=("self", "household_inbox", "household-inbox", "guardian",
                              "authorized_agent", "authorized-agent"))
@@ -3346,7 +3346,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     lp = sub.add_parser("law-plan", help="read-only: which law pack, wording and clocks apply")
     lp.add_argument("--workspace", type=Path, required=True)
-    lp.add_argument("--person-id", type=int, required=True)
+    lp.add_argument("--person-id", type=_row_id, required=True)
     lp.add_argument("--rights", help="comma list: delete,opt_out,access,correct,portability")
     lp.add_argument("--on", help="planned send date, YYYY-MM-DD (default today)")
     lp.add_argument("--controller-covered", action="store_true",
@@ -3357,7 +3357,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     lr = sub.add_parser("law-request", help="render a request for one controller and record the exact text")
     lr.add_argument("--workspace", type=Path, required=True)
-    lr.add_argument("--person-id", type=int, required=True)
+    lr.add_argument("--person-id", type=_row_id, required=True)
     lr.add_argument("--controller", required=True, help="business or data broker name")
     lr.add_argument("--rights", help="comma list: delete,opt_out,access,correct,portability")
     lr.add_argument("--on", help="planned send date, YYYY-MM-DD (default today)")
@@ -3369,11 +3369,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     le = sub.add_parser("law-event", help="record receipt, extension notice, appeal, or closure")
     le.add_argument("--workspace", type=Path, required=True)
-    le.add_argument("--request-id", type=int, required=True)
+    le.add_argument("--request-id", type=_row_id, required=True)
     le.add_argument("--event", required=True, choices=("received", "extended", "appeal", "closed"))
     le.add_argument("--date", help="YYYY-MM-DD (default today)")
     le.set_defaults(func=cmd_law_event)
     return p
+
+
+def _row_id(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid id: {value!r}") from None
+    if not 1 <= n <= 2**63 - 1:
+        raise argparse.ArgumentTypeError(f"id out of range (1..{2**63 - 1}): {value}")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
