@@ -379,12 +379,20 @@ def init_workspace(workspace: Path) -> Path:
         raise ValueError("Workspace must be outside this git clone.")
     created = not workspace.exists()
     workspace.mkdir(parents=True, exist_ok=True)
-    if created:
-        # Only tighten a directory this call made; never chmod a folder the user
-        # pointed us at that already holds other files.
+    # Only tighten a directory this call made, an empty one, or one holding only
+    # entries init itself owns; never chmod a folder that holds other files.
+    ours = {"evidence", "exports"}
+    owned = all(
+        p.name in ours or p.name.startswith("takedown.db") for p in workspace.iterdir()
+    )
+    if created or owned:
         os.chmod(workspace, stat.S_IRWXU)
-    (workspace / "evidence").mkdir(exist_ok=True)
-    (workspace / "exports").mkdir(exist_ok=True)
+    for name in ("evidence", "exports"):
+        sub = workspace / name
+        fresh = not sub.exists()
+        sub.mkdir(exist_ok=True)
+        if (created or owned) and (fresh or not any(sub.iterdir())):
+            os.chmod(sub, stat.S_IRWXU)
     db = workspace / "takedown.db"
     with closing(sqlite3.connect(db)) as con:
         con.row_factory = sqlite3.Row

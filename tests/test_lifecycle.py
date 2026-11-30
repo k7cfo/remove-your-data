@@ -144,6 +144,21 @@ class LifecycleTests(unittest.TestCase):
         ryd.init_workspace(ws)
         self.assertEqual(stat.S_IMODE(ws.stat().st_mode), 0o700)
 
+    def test_init_locks_down_an_existing_empty_directory(self) -> None:
+        ws = self.root / "empty"
+        ws.mkdir()
+        os.chmod(ws, 0o755)
+        ryd.init_workspace(ws)
+        for path in (ws, ws / "evidence", ws / "exports"):
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700, path)
+
+    def test_init_relocks_a_workspace_that_holds_only_its_own_entries(self) -> None:
+        ws = self.root / "again"
+        ryd.init_workspace(ws)
+        os.chmod(ws, 0o755)
+        ryd.init_workspace(ws)
+        self.assertEqual(stat.S_IMODE(ws.stat().st_mode), 0o700)
+
 
 if __name__ == "__main__":
     unittest.main()
