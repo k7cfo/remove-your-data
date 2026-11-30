@@ -11,6 +11,7 @@ import http.client
 import io
 import os
 import shutil
+import socketserver
 import stat
 import tempfile
 import threading
@@ -297,6 +298,18 @@ class PeerAndHostTests(unittest.TestCase):
         self.assertEqual([c for c, _ in handler.sent], [403])
 
 
+def _server_patches(side_effect):
+    """Patch every server class serve() may pick (the IPv6 one exists only with PR 35), and fail fast
+    if anything ever reaches serve_forever instead of blocking the suite."""
+    stack = contextlib.ExitStack()
+    for name in ("ThreadingHTTPServer", "ThreadingHTTPServerV6"):
+        if hasattr(ryd, name):
+            stack.enter_context(mock.patch.object(ryd, name, side_effect=side_effect))
+    stack.enter_context(mock.patch.object(socketserver.BaseServer, "serve_forever",
+                                          side_effect=AssertionError("serve_forever must not run")))
+    return stack
+
+
 class BindTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="ryd-bind-")
@@ -308,7 +321,7 @@ class BindTests(unittest.TestCase):
 
     def refuse(self, host: str, **kw) -> str:
         err = io.StringIO()
-        with mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=AssertionError("must not bind")), \
+        with _server_patches(AssertionError("must not bind")), \
                 mock.patch.dict(os.environ, {"RYD_PREVIEW": kw.pop("preview_env", "")}), \
                 contextlib.redirect_stderr(err):
             with self.assertRaises(SystemExit) as raised:
@@ -340,8 +353,7 @@ class BindTests(unittest.TestCase):
                     bound.append(addr)
                     raise KeyboardInterrupt
 
-                with mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=fake_server), \
-                        contextlib.redirect_stderr(io.StringIO()):
+                with _server_patches(fake_server), contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(KeyboardInterrupt):
                         ryd.serve(self.db, host, 0)
                 self.assertEqual(bound, [(host, 0)])
@@ -407,7 +419,8 @@ class EscapingTests(DashboardServerCase):
                 with self.subTest(path=path, key=key):
                     html = self.get(f"{path}?{key}={quote('<b>x</b>')}")
                     self.assertNotIn("<b>x</b>", html)
-                    self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
+                    if key == "err":  # an unknown `ok` may be dropped (PR 52) or escaped; never raw
+                        self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
 
 
 class EscapeHelperTests(unittest.TestCase):
