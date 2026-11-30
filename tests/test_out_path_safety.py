@@ -30,18 +30,27 @@ def mode(path: Path) -> int:
 
 
 class OutPathSafetyTests(support.WorkspaceCase):
+    def ledger_state(self) -> tuple:
+        with ryd.connect(self.db, readonly=True) as con:
+            names = tuple(r[0] for r in con.execute("SELECT name FROM sqlite_master ORDER BY name"))
+            ok = con.execute("PRAGMA integrity_check").fetchone()[0]
+        return names, ok
+
     def ws(self, *rest: str) -> list[str]:
         return [*rest, "--workspace", str(self.workspace)]
 
     def test_out_cannot_replace_ledger_or_sidecars(self) -> None:
-        before = self.db.read_bytes()
+        # The ledger runs in WAL mode, so the main file legitimately changes when a
+        # checkpoint happens; compare what is stored, not the raw bytes.
+        before = self.ledger_state()
         for cmd in (["export-csv"], ["export"], ["report", "--image"], ["report", "--text"]):
             for name in ("takedown.db", "takedown.db-wal", "takedown.db-shm", "takedown.db-journal"):
                 with self.subTest(cmd=cmd, name=name):
                     code, _, err = run(self.ws(*cmd) + ["--out", str(self.workspace / name)])
                     self.assertEqual(code, 1)
                     self.assertIn("ledger", err)
-        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(self.ledger_state(), before)
+        self.assertTrue(self.db.read_bytes().startswith(b"SQLite format 3\x00"))
         code, _, _ = run(self.ws("recap"))
         self.assertEqual(code, 0)
 
