@@ -2497,8 +2497,11 @@ def cmd_report(args: argparse.Namespace) -> int:
         try:
             check_out_path(out, args.workspace)
             write_private_bytes(out, png)
-        except (ValueError, OSError) as exc:
+        except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
+            return 1
+        except OSError as exc:
+            print(f"cannot write {out}: {exc}", file=sys.stderr)
             return 1
         print(out)
         print(f"# renderer={backend}; attach this PNG in chat. If the host cannot show images, "

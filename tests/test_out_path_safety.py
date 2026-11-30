@@ -139,6 +139,20 @@ class OutPathSafetyTests(support.WorkspaceCase):
             n = con.execute("SELECT COUNT(*) FROM privacy_request").fetchone()[0]
         self.assertEqual(n, 0)
 
+    def test_report_image_error_wording(self) -> None:
+        # ValueError from check_out_path keeps "error:"; an OSError on the write says "cannot write <path>".
+        code, _, err = run(self.ws("report", "--image", "--backend", "stdlib")
+                           + ["--out", str(self.workspace / "takedown.db")])
+        self.assertEqual(code, 1)
+        self.assertIn("error:", err)
+        blocker = Path(self.tmp.name) / "blocker"
+        blocker.write_text("x")
+        bad = blocker / "card.png"  # parent is a file -> OSError on write
+        code, _, err = run(self.ws("report", "--image", "--backend", "stdlib") + ["--out", str(bad)])
+        self.assertEqual(code, 1)
+        self.assertIn(f"cannot write {bad}", err)
+        self.assertNotIn("error:", err)
+
 
 if __name__ == "__main__":
     unittest.main()
