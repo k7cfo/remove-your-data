@@ -660,7 +660,10 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     elif reply_class == "refused":
         bucket, ask_user = "needs_you", True
         ok, why = appeal_available(row.get("region") or "", received, today, attested)
-        if ok:
+        if row.get("draft_kind") == "appeal" and row.get("draft_status") == "sent":
+            bucket, ask_user = "waiting", False
+            action = "appeal marked sent; waiting on the controller"
+        elif ok:
             draft_kind = "appeal"
             action = "appeal draft awaiting approval"
         else:
@@ -1068,14 +1071,27 @@ def open_filed(
     base.update(fields)
     if existing:
         case_id = int(existing["id"])
+        # A new filing starts the case over: clear the old reply, rung, recheck date and drafts,
+        # and replace the legal response clock with one counted from this receipt date.
         con.execute(
             "UPDATE broker_case SET received_on = ?, wait_anchor = ?, due_on = ?, due_basis = ?, "
             "due_verified = ?, wait_days = ?, wait_day_type = ?, wait_cite = ?, listing_id = COALESCE(listing_id, ?), "
-            "privacy_request_id = COALESCE(privacy_request_id, ?), updated_at_utc = ? WHERE id = ?",
+            "privacy_request_id = COALESCE(privacy_request_id, ?), status = 'waiting', reply_class = NULL, "
+            "silence_rung = 0, recheck_due_on = NULL, draft_kind = NULL, draft_status = NULL, "
+            "draft_text = NULL, draft_sha256 = NULL, updated_at_utc = ? WHERE id = ?",
             (received, received, fields["due_on"], fields["due_basis"], fields["due_verified"],
              fields["wait_days"], fields["wait_day_type"], fields["wait_cite"],
              base["listing_id"], request_id, when, case_id),
         )
+        con.execute(
+            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
+            "AND kind = 'legal_response' AND status IN ('open', 'overdue')",
+            (person_id, broker_id, existing["listing_id"] or base["listing_id"]),
+        )
+        if fields["due_on"] and fields["due_verified"]:
+            _insert_clock(con, {**base, "listing_id": existing["listing_id"] or base["listing_id"]},
+                          "legal_response", fields["due_basis"], received, fields["due_on"],
+                          "Opened from a re-filed opt-out. " + fields["due_basis"])
     else:
         case_id = _insert_case(con, {
             "person_id": person_id, "broker_id": broker_id, "listing_id": base["listing_id"],
@@ -1113,20 +1129,38 @@ def _find_open_case(con: Any, *, case_id: int | None, person_id: int, broker_id:
             raise ValueError(f"no case {case_id}")
         if int(row["person_id"]) != int(person_id) and person_id:
             raise ValueError("case belongs to a different person")
+        if row["status"] == "gone":
+            raise ValueError(f"case {case_id} is already gone; file again to open a new case")
         return dict(row)
-    row = con.execute(
+    rows = [dict(r) for r in con.execute(
         "SELECT * FROM broker_case WHERE person_id = ? AND broker_id = ? AND status != 'gone' "
-        "ORDER BY id DESC LIMIT 1",
+        "ORDER BY id DESC",
         (person_id, broker_id),
-    ).fetchone()
-    if row is None:
+    )]
+    if request_id:
+        linked = [r for r in rows if r.get("privacy_request_id") and int(r["privacy_request_id"]) == int(request_id)]
+        if linked:
+            rows = linked
+        else:
+            rows = [r for r in rows if not r.get("privacy_request_id")]
+    if not rows:
         return None
-    found = dict(row)
-    if listing_id and found.get("listing_id") and int(found["listing_id"]) != int(listing_id):
+    if listing_id:
+        exact = [r for r in rows if r.get("listing_id") and int(r["listing_id"]) == int(listing_id)]
+        if exact:
+            return exact[0]
+        # Only a lone case with no listing yet can take a reply about a listing it never named.
+        if len(rows) == 1 and not rows[0].get("listing_id"):
+            return rows[0]
         return None
-    if request_id and found.get("privacy_request_id") and int(found["privacy_request_id"]) != int(request_id):
-        return None
-    return found
+    if len(rows) == 1:
+        return rows[0]
+    bare = [r for r in rows if not r.get("listing_id")]
+    if len(bare) == 1:
+        return bare[0]
+    raise ValueError(
+        "this broker has several open cases; pass --listing-id or --case-id so the reply lands on the right one"
+    )
 
 
 def record_reply(
@@ -1162,12 +1196,23 @@ def record_reply(
         con, case_id=case_id, person_id=person_id, broker_id=broker_id,
         listing_id=listing_id, request_id=request_id,
     )
+    if req is None and existing and existing.get("privacy_request_id"):
+        req = _request(con, int(existing["privacy_request_id"]))
     received = received_on or (existing.get("received_on") if existing else None) or (req.get("received_on") if req else None)
+    # A late acknowledgement or an unreadable reply must not undo a removal claim or a reopen.
+    keep_state = bool(
+        existing and existing["status"] in ("claimed_removed", "reopened")
+        and result["reply_class"] in ("acknowledged", "unknown")
+    )
+    if keep_state:
+        status = existing["status"]
     if received:
         received = parse_day(received).isoformat()
     recheck_due = None
     if status == "claimed_removed":
         recheck_due = (today + timedelta(days=RECHECK_DAYS)).isoformat()
+        if keep_state:
+            recheck_due = existing.get("recheck_due_on") or recheck_due
     ctx = {
         "person_id": person_id,
         "broker_id": broker_id,
@@ -1178,12 +1223,16 @@ def record_reply(
         "name": person["legal_name"],
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
         "inbox": _inbox(con, person_id),
-        "reply_class": result["reply_class"],
+        "reply_class": existing["reply_class"] if keep_state else result["reply_class"],
         "status": status,
         "silence_rung": int(existing["silence_rung"]) if existing else 0,
         "received_on": received,
         "wait_anchor": (existing.get("wait_anchor") if existing else None) or received,
-        "rights": json.loads(req["rights"]) if req and req.get("rights") else ["delete", "opt_out"],
+        "rights": (
+            json.loads(req["rights"]) if req and req.get("rights")
+            else json.loads(existing["rights_json"]) if existing and existing.get("rights_json")
+            else ["delete", "opt_out"]
+        ),
         "extended": bool(req and req.get("extended_on")),
         "universal": bool(req and req.get("universal")),
         "pack_id": req.get("pack_id") if req else None,
@@ -1204,16 +1253,23 @@ def record_reply(
         fields["due_verified"] = 0
     if existing:
         case_pk = int(existing["id"])
-        con.execute(
-            "UPDATE broker_case SET reply_class = ?, status = ?, received_on = COALESCE(?, received_on), "
-            "listing_id = COALESCE(listing_id, ?), privacy_request_id = COALESCE(privacy_request_id, ?), "
-            "recheck_due_on = ?, due_on = ?, due_basis = ?, due_verified = ?, wait_days = COALESCE(wait_days, ?), "
-            "wait_day_type = COALESCE(wait_day_type, ?), wait_cite = COALESCE(wait_cite, ?), "
-            "wait_anchor = COALESCE(wait_anchor, ?), updated_at_utc = ? WHERE id = ?",
-            (result["reply_class"], status, received, ctx["listing_id"], request_id, recheck_due,
-             fields["due_on"], fields["due_basis"], fields["due_verified"], fields["wait_days"],
-             fields["wait_day_type"], fields["wait_cite"], received, when, case_pk),
-        )
+        if keep_state:
+            # Keep the claim and its recheck date; the reply is still stored below.
+            con.execute("UPDATE broker_case SET updated_at_utc = ? WHERE id = ?", (when, case_pk))
+        else:
+            # A new classified reply is new information: any draft written for the old state is dropped.
+            con.execute(
+                "UPDATE broker_case SET reply_class = ?, status = ?, received_on = COALESCE(?, received_on), "
+                "listing_id = COALESCE(listing_id, ?), privacy_request_id = COALESCE(privacy_request_id, ?), "
+                "recheck_due_on = COALESCE(?, recheck_due_on), due_on = ?, due_basis = ?, due_verified = ?, "
+                "wait_days = COALESCE(wait_days, ?), wait_day_type = COALESCE(wait_day_type, ?), "
+                "wait_cite = COALESCE(wait_cite, ?), wait_anchor = COALESCE(wait_anchor, ?), "
+                "draft_kind = NULL, draft_status = NULL, draft_text = NULL, draft_sha256 = NULL, "
+                "updated_at_utc = ? WHERE id = ?",
+                (result["reply_class"], status, received, ctx["listing_id"], request_id, recheck_due,
+                 fields["due_on"], fields["due_basis"], fields["due_verified"], fields["wait_days"],
+                 fields["wait_day_type"], fields["wait_cite"], received, when, case_pk),
+            )
     else:
         case_pk = _insert_case(con, {
             "person_id": person_id, "broker_id": broker_id, "listing_id": ctx["listing_id"],
@@ -1278,15 +1334,33 @@ def recheck(
         new_status = "gone"
         _set_listing(con, case.get("listing_id"), "gone", when)
         con.execute(
-            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? "
+            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
             "AND status IN ('open', 'overdue') AND kind != 'relist_90d'",
-            (case["person_id"], case["broker_id"]),
+            (case["person_id"], case["broker_id"], case.get("listing_id")),
         )
-        due = (today + timedelta(days=RELIST_DAYS)).isoformat()
-        _insert_clock(
-            con, ctx, "relist_90d", "playbook re-list watch", today.isoformat(), due,
-            "Playbook re-list watch, 90 calendar days. Not a statutory deadline.",
-        )
+        watching = con.execute(
+            "SELECT 1 FROM clock WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
+            "AND kind = 'relist_90d' AND status IN ('open', 'overdue')",
+            (case["person_id"], case["broker_id"], case.get("listing_id")),
+        ).fetchone()
+        if previous == "gone" and watching:
+            pass  # a repeat check of a listing already confirmed gone keeps its one watch
+        else:
+            con.execute(
+                "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
+                "AND kind = 'relist_90d' AND status IN ('open', 'overdue')",
+                (case["person_id"], case["broker_id"], case.get("listing_id")),
+            )
+            due = (today + timedelta(days=RELIST_DAYS)).isoformat()
+            _insert_clock(
+                con, ctx, "relist_90d", "playbook re-list watch", today.isoformat(), due,
+                "Playbook re-list watch, 90 calendar days. Not a statutory deadline.",
+            )
+        if case.get("listing_id"):
+            con.execute(
+                "UPDATE leftover SET open = 0, updated_at_utc = ? WHERE listing_id = ? AND open = 1",
+                (when, case["listing_id"]),
+            )
         action = "confirmed gone by recheck"
     else:
         if previous in ("gone", "claimed_removed"):
