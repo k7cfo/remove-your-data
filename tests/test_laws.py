@@ -359,6 +359,149 @@ class ValidatorTests(unittest.TestCase):
             self.assertIn("(set)", res)
 
 
+class ValidatorStrictnessTests(unittest.TestCase):
+    """The validator enforces what laws/schema.json documents, on real dates and real templates."""
+
+    def mutated(self, mutate, base: str = "CO") -> list[str]:
+        p = copy.deepcopy(pack(base))
+        mutate(p)
+        return laws.validate_pack(p, f"us-{base.lower()}.json")
+
+    def test_impossible_and_odd_dates_are_rejected(self) -> None:
+        def review(p): p["review_by"] = "2027-02-31"
+        def effective(p): p["law"]["effective_date"] = "2024-99-99"
+        def verified(p): p["verified_on"] = "2026-13-45"
+        def checked(p): p["sources"][0]["checked_on"] = "2026-99-99"
+        def changelog(p): p["changelog"][0]["date"] = "2026-02-30"
+        def unicode_digits(p): p["verified_on"] = "２０２６-10-29"
+        def newline(p): p["review_by"] = p["review_by"] + "\n"
+        def sha_newline(p): p["sources"][0]["sha256"] += "\n"
+        def version_newline(p):
+            p["pack_version"] += "\n"
+            p["changelog"][-1]["version"] = p["pack_version"]
+        for fn in (review, effective, verified, checked, changelog, unicode_digits, newline,
+                   sha_newline, version_newline):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_date_order_is_checked_as_dates(self) -> None:
+        def source_after_verified(p): p["sources"][0]["checked_on"] = "2026-10-30"
+        def review_before(p): p["review_by"] = "2026-10-28"
+        for fn in (source_after_verified, review_before):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_parse_date_raises_law_error_only(self) -> None:
+        for bad in ("2026-11-30\n", "２０２６-11-30", "2027-02-31", "2026-13-01", "", None, 20261130):
+            with self.subTest(bad=bad):
+                with self.assertRaises(laws.LawError):
+                    laws.parse_date(bad)
+        self.assertEqual(laws.parse_date("2026-11-30"), date(2026, 11, 30))
+
+    def test_holes_the_schema_closes(self) -> None:
+        def no_supports(p): del p["sources"][0]["supports"]
+        def no_role(p): del p["reviewer"]["role"]
+        def no_cl_date(p): del p["changelog"][0]["date"]
+        def no_cl_change(p): del p["changelog"][0]["change"]
+        def no_jur_name(p): del p["jurisdiction"]["name"]
+        def passport(p): p["applicability"]["attestations_required"] = ["passport"]
+        def blank_version(p): p["law"]["law_version"] = " "
+        def bare_scheme(p): p["sources"][0]["url"] = "https://"
+        def extra_law(p): p["law"]["surprise"] = 1
+        def extra_source(p): p["sources"][0]["surprise"] = 1
+        def legal_review_str(p): p["reviewer"]["legal_review"] = "no"
+        for fn in (no_supports, no_role, no_cl_date, no_cl_change, no_jur_name, passport,
+                   blank_version, bare_scheme, extra_law, extra_source, legal_review_str):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_schema_required_and_enums_hold_for_every_pack(self) -> None:
+        schema = json.loads((REPO / "laws" / "schema.json").read_text(encoding="utf-8"))
+        props = schema["properties"]
+        for pid, p in PACKS.items():
+            with self.subTest(pack=pid):
+                for key in props["jurisdiction"]["required"]:
+                    self.assertIn(key, p["jurisdiction"])
+                for key in props["reviewer"]["required"]:
+                    self.assertIn(key, p["reviewer"])
+                for e in p["changelog"]:
+                    for key in props["changelog"]["items"]["required"]:
+                        self.assertIn(key, e)
+                for s in p["sources"]:
+                    for key in props["sources"]["items"]["required"]:
+                        self.assertIn(key, s)
+                    self.assertEqual(set(s), set(props["sources"]["items"]["properties"]))
+                if p["law"]:
+                    for key in props["law"]["required"]:
+                        self.assertIn(key, p["law"])
+                for a in p["applicability"]["attestations_required"]:
+                    self.assertIn(a, props["applicability"]["properties"]["attestations_required"]["items"]["enum"])
+        # every enum the validator hard-codes matches the schema
+        self.assertEqual(
+            tuple(props["applicability"]["properties"]["attestations_required"]["items"]["enum"]),
+            laws.ATTESTATIONS)
+        self.assertEqual(tuple(props["status"]["enum"]), laws.STATUSES)
+        self.assertEqual(tuple(props["deletion_scope"]["properties"]["value"]["enum"]), laws.SCOPES)
+
+    def test_template_placeholders_must_be_supplied_by_the_renderer(self) -> None:
+        def request_in_universal_slot(p): p["templates"]["request"] = "us-universal-request-v1"
+        def appeal_is_request(p): p["templates"]["appeal"] = "us-universal-request-v1"
+        self.assertEqual(self.mutated(request_in_universal_slot), [])  # subset of the state keys is fine
+        self.assertTrue(self.mutated(appeal_is_request))
+        univ = copy.deepcopy(PACKS["us-universal"])
+        univ["templates"]["request"] = "us-state-request-v1"
+        errs = laws.validate_pack(univ, "us-universal.json")
+        self.assertTrue(any("rights_label" in e for e in errs), errs)
+        # a template with an unknown placeholder, in a scratch directory
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            for f in (REPO / "laws" / "templates").glob("*.txt"):
+                (tdir / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+            (tdir / "us-state-request-v1.txt").write_text("Hi $controller $nope ${also_nope} $", encoding="utf-8")
+            errs = laws.validate_pack(copy.deepcopy(pack("CO")), "us-co.json", tdir)
+            self.assertTrue(any("nope" in e and "also_nope" in e for e in errs), errs)
+            self.assertTrue(any("invalid placeholders" in e for e in errs), errs)
+
+    def test_every_shipped_template_renders(self) -> None:
+        for code in EXPECTED:
+            with self.subTest(code=code):
+                kw = {"controller_covered": True} if code == "FL" else {}
+                sel = select(code, **kw)
+                laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")
+                if sel.pack["clocks"]["appeal"]["available"]:
+                    laws.render_appeal(sel.pack, code, controller="X", name="Y",
+                                       received_on="2026-11-02", sender="self")
+
+    def test_effective_date_source_should_support_effective_date(self) -> None:
+        def unsupported(p): p["sources"][0]["supports"] = ["response"]
+        p = copy.deepcopy(pack("CO"))
+        self.assertEqual(laws.pack_warnings(p), [])
+        unsupported(p)
+        self.assertTrue(laws.pack_warnings(p))
+        flagged = {pid for pid, q in PACKS.items() if laws.pack_warnings(q)}
+        self.assertLessEqual(flagged, {"us-ct"})  # us-ct: needs source check, data not edited here
+
+    def test_juneteenth_is_a_holiday_from_2021_only(self) -> None:
+        self.assertTrue(laws.is_business_day(date(2020, 6, 19)))
+        self.assertNotIn(date(2020, 6, 19), laws.us_federal_holidays(2020))
+        self.assertFalse(laws.is_business_day(date(2021, 6, 18)))  # observed (19th is a Saturday)
+        self.assertFalse(laws.is_business_day(date(2022, 6, 20)))  # observed (19th is a Sunday)
+        self.assertFalse(laws.is_business_day(date(2026, 6, 19)))
+
+    def test_region_input_is_stripped_and_territories_named(self) -> None:
+        sel = select(" ca ")
+        self.assertEqual(sel.region, "CA")
+        for code in ("PR", "GU", "VI", "AS", "MP"):
+            with self.subTest(code=code):
+                with self.assertRaises(laws.LawError) as cm:
+                    select(code)
+                self.assertIn("territor", str(cm.exception))
+                self.assertNotIn("non-US", str(cm.exception))
+        with self.assertRaises(laws.LawError) as cm:
+            select("ZZ")
+        self.assertIn("non-US", str(cm.exception))
+
+
 class LedgerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="ryd-laws-")

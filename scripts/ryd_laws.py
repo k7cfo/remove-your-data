@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -59,9 +60,26 @@ TOP_KEYS = (
     "jurisdiction", "law", "verified_on", "review_by", "reviewer", "changelog", "sources",
     "applicability", "route", "rights", "deletion_scope", "clocks", "templates", "notes",
 )
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-VERSION_RE = re.compile(r"^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$")
+# ASCII digits and fullmatch only: ``\d`` accepts Unicode digits and ``$`` accepts a trailing newline.
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+VERSION_RE = re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?")
+ATTESTATIONS = ("residency",)
+TERRITORIES = {"PR": "Puerto Rico", "GU": "Guam", "VI": "U.S. Virgin Islands",
+               "AS": "American Samoa", "MP": "Northern Mariana Islands"}
+LAW_KEYS = ("name", "citation", "law_version", "effective_date", "effective_date_source")
+SOURCE_KEYS = ("id", "title", "url", "checked_on", "sha256", "supports")
+
+# Placeholders each render function supplies; a template may use any subset.
+UNIVERSAL_REQUEST_KEYS = frozenset({"controller", "rights_block", "sender_block", "name", "reply_to"})
+STATE_REQUEST_KEYS = frozenset({
+    "controller", "state", "law_name", "citation", "rights_label", "rights_block", "scope_block",
+    "timing_block", "appeal_block", "sender_block", "name", "reply_to",
+})
+APPEAL_KEYS = frozenset({
+    "controller", "state", "law_name", "citation", "received_on", "timing_block", "sender_block",
+    "name", "reply_to",
+})
 ACK_RIGHTS = ("access", "correct", "delete")
 
 RIGHT_LINES = {
@@ -87,9 +105,32 @@ class LawError(ValueError):
 def parse_date(value: str | date) -> date:
     if isinstance(value, date):
         return value
-    if not isinstance(value, str) or not DATE_RE.match(value):
+    if not isinstance(value, str) or not DATE_RE.fullmatch(value):
         raise LawError(f"expected YYYY-MM-DD, got {value!r}")
-    return date.fromisoformat(value)
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise LawError(f"not a real calendar date: {value!r}") from None
+
+
+def _date_or_none(value: Any) -> date | None:
+    try:
+        return parse_date(value) if isinstance(value, str) else None
+    except LawError:
+        return None
+
+
+def template_placeholders(text: str) -> tuple[set[str], list[str]]:
+    """(names used, invalid placeholders) in a ``string.Template`` body."""
+    names: set[str] = set()
+    bad: list[str] = []
+    for m in Template.pattern.finditer(text):
+        name = m.group("named") or m.group("braced")
+        if name:
+            names.add(name)
+        elif m.group("invalid") is not None:
+            bad.append(m.group(0))
+    return names, bad
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
@@ -118,7 +159,6 @@ def us_federal_holidays(year: int) -> set[date]:
         _nth_weekday(year, 1, 0, 3),   # Birthday of Martin Luther King, Jr.
         _nth_weekday(year, 2, 0, 3),   # Washington's Birthday
         _last_weekday(year, 5, 0),     # Memorial Day
-        _observed(date(year, 6, 19)),  # Juneteenth
         _observed(date(year, 7, 4)),
         _nth_weekday(year, 9, 0, 1),   # Labor Day
         _nth_weekday(year, 10, 0, 2),  # Columbus Day
@@ -126,6 +166,8 @@ def us_federal_holidays(year: int) -> set[date]:
         _nth_weekday(year, 11, 3, 4),  # Thanksgiving
         _observed(date(year, 12, 25)),
     }
+    if year >= 2021:  # Juneteenth became a federal holiday in 2021 (Pub. L. 117-17)
+        days.add(_observed(date(year, 6, 19)))
     nxt = date(year + 1, 1, 1)
     if nxt.weekday() == 5:  # observed on Dec 31 of this year
         days.add(date(year, 12, 31))
@@ -200,19 +242,23 @@ def validate_pack(pack: Any, filename: str | None = None,
         errs.append("pack_id must look like us-xx, us-xx-<suffix> (a replacing law) or us-universal")
     if filename and Path(filename).stem != pid:
         errs.append(f"file name {filename} does not match pack_id {pid}")
-    if not isinstance(pack["pack_version"], str) or not VERSION_RE.match(pack["pack_version"]):
+    if not isinstance(pack["pack_version"], str) or not VERSION_RE.fullmatch(pack["pack_version"]):
         errs.append("pack_version must be YYYY.MM.DD[.n]")
     if pack["status"] not in STATUSES:
         errs.append(f"status must be one of {STATUSES}")
     if pack["status"] == "superseded" and not pack["superseded_by"]:
         errs.append("superseded pack must name superseded_by")
-    for key in ("verified_on", "review_by"):
-        if not isinstance(pack[key], str) or not DATE_RE.match(pack[key]):
-            errs.append(f"{key} must be YYYY-MM-DD")
-    if not errs and pack["review_by"] <= pack["verified_on"]:
+    verified = _date_or_none(pack["verified_on"])
+    review = _date_or_none(pack["review_by"])
+    for key, val in (("verified_on", verified), ("review_by", review)):
+        if val is None:
+            errs.append(f"{key} must be a real date, YYYY-MM-DD")
+    if verified and review and review <= verified:
         errs.append("review_by must be after verified_on")
     jur = pack["jurisdiction"]
     universal = pid == UNIVERSAL_ID
+    if isinstance(jur, dict) and not str(jur.get("name") or "").strip():
+        errs.append("jurisdiction.name is required")
     if not isinstance(jur, dict) or jur.get("country") != "US":
         errs.append("jurisdiction.country must be US")
     elif universal:
@@ -221,13 +267,25 @@ def validate_pack(pack: Any, filename: str | None = None,
     elif jur.get("region") not in US_REGIONS or pid.split("-")[1] != str(jur.get("region")).lower():
         errs.append("jurisdiction.region must be a US state code matching pack_id")
     rev = pack["reviewer"]
-    if not isinstance(rev, dict) or not rev.get("handle") or "legal_review" not in rev:
-        errs.append("reviewer needs handle and legal_review")
+    if (not isinstance(rev, dict) or not str(rev.get("handle") or "").strip()
+            or not str(rev.get("role") or "").strip() or not isinstance(rev.get("legal_review"), bool)):
+        errs.append("reviewer needs handle, role and legal_review (bool)")
     log = pack["changelog"]
     if not isinstance(log, list) or not log:
         errs.append("changelog must be a non-empty list")
-    elif not any(isinstance(e, dict) and e.get("version") == pack["pack_version"] for e in log):
-        errs.append("changelog needs an entry for pack_version")
+    else:
+        for i, e in enumerate(log):
+            if not isinstance(e, dict):
+                errs.append(f"changelog[{i}] must be an object")
+                continue
+            if not str(e.get("version") or "").strip():
+                errs.append(f"changelog[{i}].version is required")
+            if not str(e.get("change") or "").strip():
+                errs.append(f"changelog[{i}].change is required")
+            if _date_or_none(e.get("date")) is None:
+                errs.append(f"changelog[{i}].date must be a real date, YYYY-MM-DD")
+        if not any(isinstance(e, dict) and e.get("version") == pack["pack_version"] for e in log):
+            errs.append("changelog needs an entry for pack_version")
     sources = pack["sources"]
     source_ids: set[str] = set()
     if not isinstance(sources, list):
@@ -241,19 +299,31 @@ def validate_pack(pack: Any, filename: str | None = None,
         if not sid or sid in source_ids:
             errs.append(f"sources[{i}].id missing or duplicate")
         source_ids.add(str(sid))
-        if not str(s.get("url", "")).startswith("https://"):
-            errs.append(f"sources[{i}].url must be https")
-        if not DATE_RE.match(str(s.get("checked_on", ""))):
-            errs.append(f"sources[{i}].checked_on must be YYYY-MM-DD")
-        if not SHA_RE.match(str(s.get("sha256", ""))):
+        raw_url = str(s.get("url", ""))
+        if not raw_url.startswith("https://") or not urlsplit(raw_url).netloc \
+                or any(c.isspace() for c in raw_url):
+            errs.append(f"sources[{i}].url must be an https URL with a host")
+        checked = _date_or_none(s.get("checked_on"))
+        if checked is None:
+            errs.append(f"sources[{i}].checked_on must be a real date, YYYY-MM-DD")
+        elif verified and checked > verified:
+            errs.append(f"sources[{i}].checked_on must not be after verified_on")
+        if not isinstance(s.get("sha256"), str) or not SHA_RE.fullmatch(s["sha256"]):
             errs.append(f"sources[{i}].sha256 must be 64 lowercase hex")
         if not s.get("title"):
             errs.append(f"sources[{i}].title is required")
+        sup = s.get("supports")
+        if not isinstance(sup, list) or not all(isinstance(x, str) and x for x in sup):
+            errs.append(f"sources[{i}].supports must be a list of strings")
+        extra_s = sorted(set(s) - set(SOURCE_KEYS))
+        if extra_s:
+            errs.append(f"sources[{i}] has unknown keys: {', '.join(extra_s)}")
     app = pack["applicability"]
     if not isinstance(app, dict) or not isinstance(app.get("narrow"), bool) or not app.get("summary"):
         errs.append("applicability needs summary and narrow (bool)")
-    elif not isinstance(app.get("attestations_required"), list):
-        errs.append("applicability.attestations_required must be a list")
+    elif (not isinstance(app.get("attestations_required"), list)
+          or any(a not in ATTESTATIONS for a in app["attestations_required"])):
+        errs.append(f"applicability.attestations_required must be a list drawn from {ATTESTATIONS}")
     if pack["route"] not in (None, "drop_first"):
         errs.append("route must be null or drop_first")
     rights = pack["rights"]
@@ -303,11 +373,14 @@ def validate_pack(pack: Any, filename: str | None = None,
     elif not isinstance(law, dict):
         errs.append("law must be an object")
     else:
-        for k in ("name", "citation", "law_version", "effective_date", "effective_date_source"):
-            if not law.get(k):
+        for k in LAW_KEYS:
+            if not isinstance(law.get(k), str) or not law[k].strip():
                 errs.append(f"law.{k} is required")
-        if law.get("effective_date") and not DATE_RE.match(str(law["effective_date"])):
-            errs.append("law.effective_date must be YYYY-MM-DD")
+        extra_l = sorted(set(law) - set(LAW_KEYS))
+        if extra_l:
+            errs.append(f"law has unknown keys: {', '.join(extra_l)}")
+        if law.get("effective_date") and _date_or_none(law["effective_date"]) is None:
+            errs.append("law.effective_date must be a real date, YYYY-MM-DD")
         if law.get("effective_date_source") and law["effective_date_source"] not in source_ids:
             errs.append("law.effective_date_source must name a source id")
     tpl = pack["templates"]
@@ -318,12 +391,35 @@ def validate_pack(pack: Any, filename: str | None = None,
             tid = tpl.get(k)
             if tid and not (templates_dir / f"{tid}.txt").exists():
                 errs.append(f"templates.{k} {tid} has no file")
+            elif tid:
+                allowed = (APPEAL_KEYS if k == "appeal" else
+                           UNIVERSAL_REQUEST_KEYS if universal else STATE_REQUEST_KEYS)
+                used, bad = template_placeholders((templates_dir / f"{tid}.txt").read_text(encoding="utf-8"))
+                if used - allowed:
+                    errs.append(f"templates.{k} {tid} uses placeholders the renderer does not supply: "
+                                f"{', '.join(sorted(used - allowed))}")
+                if bad:
+                    errs.append(f"templates.{k} {tid} has invalid placeholders: {', '.join(bad)}")
         if not universal and isinstance(clocks, dict) and isinstance(clocks.get("appeal"), dict) \
                 and clocks["appeal"].get("available") and not tpl.get("appeal"):
             errs.append("templates.appeal is required when an appeal exists")
     if not isinstance(pack["notes"], list):
         errs.append("notes must be a list")
     return errs
+
+
+def pack_warnings(pack: Any) -> list[str]:
+    """Consistency notes that need a human source check but do not make a pack unusable."""
+    out: list[str] = []
+    law = pack.get("law") if isinstance(pack, dict) else None
+    if not isinstance(law, dict):
+        return out
+    src = {s.get("id"): s for s in pack.get("sources", []) if isinstance(s, dict)}.get(
+        law.get("effective_date_source"))
+    if src is not None and "effective_date" not in (src.get("supports") or []):
+        out.append(f"law.effective_date_source {src['id']} does not list effective_date in its supports; "
+                   "re-read the source, then add it or name the source that states the date")
+    return out
 
 
 def validate_dir(packs_dir: Path = PACKS_DIR, templates_dir: Path = TEMPLATES_DIR) -> dict[str, list[str]]:
@@ -378,7 +474,10 @@ def select_pack(
     force_universal: bool = False,
 ) -> Selection:
     """Pick the state pack, or fall back to universal wording with a reason."""
-    region = (region or "").upper()
+    region = (region or "").strip().upper()
+    if region in TERRITORIES:
+        raise LawError(f"{region} ({TERRITORIES[region]}) is a US territory; there is no law pack "
+                       "for US territories yet")
     if region not in US_REGIONS:
         raise LawError(f"{region or '(none)'} is not a US state or DC; use the non-US path")
     universal = packs.get(UNIVERSAL_ID)

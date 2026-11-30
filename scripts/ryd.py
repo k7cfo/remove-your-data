@@ -2491,7 +2491,7 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
 def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
                        attested_on: str | None = None) -> int:
     laws = _laws_module()
-    region = (region or "").upper()
+    region = (region or "").strip().upper()
     if region not in laws.US_REGIONS:
         raise ValueError(f"{region or '(none)'} is not a US state or DC")
     person = law_person(con, person_id, filing=False)
@@ -2653,7 +2653,7 @@ def plan_law_request(
     on = on or today
     person = law_person(con, person_id, filing=False)
     att = current_attestation(con, person_id)
-    region = (region or (att or {}).get("region") or person.get("residency_region") or "").upper()
+    region = (region or (att or {}).get("region") or person.get("residency_region") or "").strip().upper()
     if (person.get("residency_country") or "US").upper() != "US" and not att:
         raise ValueError("person is not recorded as US-resident; use the non-US path")
     attested = bool(att and att["region"] == region)
@@ -2933,6 +2933,12 @@ def cmd_law_validate(args: argparse.Namespace) -> int:
     for name, errs in sorted(bad.items()):
         for err in errs:
             print(f"{name}: {err}", file=sys.stderr)
+    for path in sorted((args.packs or laws.PACKS_DIR).glob("*.json")):
+        try:
+            for note in laws.pack_warnings(laws.load_pack_file(path)):
+                print(f"{path.name}: warning: {note}", file=sys.stderr)
+        except (OSError, ValueError):
+            pass
     print(f"{len(results) - len(bad)}/{len(results)} packs valid")
     return 1 if bad else 0
 
