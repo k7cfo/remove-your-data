@@ -17,12 +17,13 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | Broker / family | Status | Opt-out | Notes |
 | --- | --- | --- | --- |
 | Whitepages | untested | https://www.whitepages.com/suppression-requests | 403 from datacenter. Phone-verify. People-profile suppression only. |
-| Whitepages Property Intel | untested/email | privacyrequest@whitepages.com | People suppression does not cover property pages (`property.whitepages.com`); Zendesk substantive follow-up after silence; escalate letter/regulator after ~14–30d if origin still live. |
+| Whitepages Property Intel | untested | privacyrequest@whitepages.com | Email channel. People suppression does not cover property pages (`property.whitepages.com`); Zendesk substantive follow-up after silence; escalate letter/regulator after ~14–30d if origin still live. |
 | Spokeo | verified | https://www.spokeo.com/optout | 200 on `/optout`. Consumer inbox. Empty verify landing → `privacy@spokeo.com`. |
 | BeenVerified | untested | https://www.beenverified.com/app/optout/search | 403 from datacenter. Email verify. |
 | TruePeopleSearch | untested | https://www.truepeoplesearch.com/removal | 403 from datacenter. `.com` and `.net` are different hosts. |
 | FastPeopleSearch | untested | https://www.fastpeoplesearch.com/removal | Same operator family as TruePeopleSearch. 403 from datacenter. |
-| FastBackgroundCheck | captcha human | https://www.fastbackgroundcheck.com/opt-out | Sister of FastPeopleSearch. CF challenge on curl; captcha opt-out. |
+| FastBackgroundCheck | untested | https://www.fastbackgroundcheck.com/opt-out | Sister of FastPeopleSearch. CF challenge on curl; captcha opt-out needs a human. |
+| CyberBackgroundChecks | untested | https://www.cyberbackgroundchecks.com/removal | 403 from datacenter (Turnstile); one attempt only. Household-only if the subject has no detail page / PID: do not invent a subject filing. |
 | Radaris | untested | https://radaris.com/control/privacy | 403 from datacenter. Recheck name-index and regional mirrors. City-only teaser is not enough to refile. |
 | Open Data USA | defunct | — | Origin parked (SOA `lander.d.parity.domains`); TLS EOF; `optout@` has **no MX**. Cancel the letter. Leftover SERP waits until other live listings are down. |
 | PeopleFinders | untested | https://www.peoplefinders.com/opt-out | 403 / Turnstile common. `privacy@` has bounced. |
@@ -38,7 +39,7 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | PublicDataUSA | defunct | — | Distinct from Open Data USA. No DNS A record for `publicdatausa.com` / `www` on 2026-09-01. |
 | PeekYou | untested | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | Host `peekyou.com` resolves; `www.peekyou.com` has no A. 403 from datacenter. Fallback `ccpa@peekyou.com`. |
 | PeopleSmart | untested | https://www.peoplesmart.com/optout | 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
-| SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/optout | 200. Title: Record Removal Requests. Email verify. |
+| SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/remove | 200. Title: Record Removal Requests. Email verify. |
 | SearchPeopleFree | untested | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |
 | PeopleSearchNow | untested | https://www.peoplesearchnow.com/opt-out | 403 from datacenter. |
 | InfoTracer | verified | https://infotracer.com/optout/ | 200. Email verify; often 24–48h. |
@@ -57,7 +58,7 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | Broker | Status | Opt-out | Notes |
 | --- | --- | --- | --- |
 | Acxiom | untested | https://www.acxiom.com/optout/ | 200, but identity-gated — not a single-form POST. |
-| LexisNexis people search | verified | https://optout.lexisnexis.com/ | 200. Not a credit freeze. |
+| LexisNexis people search | verified | https://consumer.risk.lexisnexis.com/opt | 200. Not a credit freeze. |
 | Clearbit | defunct | — | Old `/opt-out` is 404. Replacement: HubSpot. |
 | HubSpot (Clearbit commercial dataset) | verified | https://www.hubspot.com/hubspot-privacy-preferences | 200. “Delete your data from HubSpot’s commercial dataset.” |
 | ZoomInfo | untested | https://privacy.zoominfo.com/ | 200. Email-verify; not a bare POST. |
@@ -68,5 +69,5 @@ Not a substitute for public people-search pages. DROP still covers registered CA
 
 | Registry | Status | URL |
 | --- | --- | --- |
-| California DROP + broker registry | verified (portal) | https://privacy.ca.gov/drop/ and https://cppa.ca.gov/data_broker_registry/ |
+| California DROP + broker registry | verified | https://privacy.ca.gov/drop/ and https://cppa.ca.gov/data_broker_registry/ |
 | Oregon / Vermont / Texas broker registration | untested | Lookup + individual requests. Pull a bulk file only when one exists. |

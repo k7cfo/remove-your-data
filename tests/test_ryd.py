@@ -83,6 +83,19 @@ class UnitTests(unittest.TestCase):
         for value in ("javascript:alert(1)", "data:text/html,x", "file:///tmp/x", "httpjavascript://x", "https://"):
             self.assertFalse(ryd.safe_http_url(value))
 
+    def test_load_dead_urls_strips_markdown(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-dead-") as tmp:
+            path = Path(tmp) / "dead-urls.md"
+            path.write_text(
+                "| URL | How |\n| --- | --- |\n"
+                "| `https://x.test/a` | 404 |\n"
+                "| MyLife Jotform paths that return **410** | note |\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(ryd, "DEAD_URLS", path):
+                keys = [key for key, _how in ryd.load_dead_urls()]
+        self.assertEqual(keys, ["https://x.test/a", "MyLife Jotform paths that return 410"])
+
     def test_scan_pack_excludes_paused_keep_and_dead_host(self) -> None:
         rows = [
             {"kind": "name", "value": "Jane Public", "scan": 1},

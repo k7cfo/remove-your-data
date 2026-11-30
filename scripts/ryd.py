@@ -187,7 +187,7 @@ def load_dead_urls() -> list[tuple[str, str]]:
         cols = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cols) < 2:
             continue
-        key = cols[0].strip().replace("`", "")
+        key = cols[0].replace("`", "").replace("*", "").strip()
         if not key or key.lower().startswith("url") or set(key) <= set("-: "):
             continue
         rows.append((key, cols[1]))

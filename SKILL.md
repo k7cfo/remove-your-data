@@ -433,7 +433,7 @@ Log `action=google_serp_remove`, `channel=google`, request ID. Clock: `site_wind
 
 Gov, school, and newspaper URLs often have no Remove option. Leave as leftover.
 
-After Google: Bing [content removal](https://www.bing.com/webmaster/tools/content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
+After Google: Bing [content removal](https://www.bing.com/webmasters/about?from=content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
 
 ## 8. California DROP
 

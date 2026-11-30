@@ -34,7 +34,7 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | CheckPeople | https://www.checkpeople.com/do-not-sell-info | `support@` can confirm expunge while the public URL lags or stays CF-blocked ~48h. After that, a Google name-index `/name/…` snippet can still show PII while origin is CF. Do not refile. SERP last-step. |
 | National Public Data | https://nationalpublicdata.com/optout.html | Unique `/people/…` URL required. `/optout.html` is Turnstile; datacenter often fails. One try. Fallback `support@nationalpublicdata.com` with the profile URL. Vendor confirm can cover unique + name-index; watch 24–72h for reappear. Do not file SERP while leftover origins are still live. |
 | PeopleSmart | https://www.peoplesmart.com/optout | 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
-| SmartBackgroundChecks | https://www.smartbackgroundchecks.com/optout | Email verify. Live 200 on 2026-09-01. |
+| SmartBackgroundChecks | https://www.smartbackgroundchecks.com/remove | Email verify. Live 200 on 2026-09-01. |
 | SearchPeopleFree | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |
 | PeopleSearchNow | https://www.peoplesearchnow.com/opt-out | 403 from datacenter. |
 | InfoTracer | https://infotracer.com/optout/ | Email verify; often 24–48h. Live 200 on 2026-09-01. |
@@ -51,7 +51,7 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | Broker | Opt-out | Notes |
 | --- | --- | --- |
 | Acxiom | https://www.acxiom.com/optout/ | Identity-gated. Not a single-form POST. |
-| LexisNexis people search | https://optout.lexisnexis.com/ | Not a credit freeze. |
+| LexisNexis people search | https://consumer.risk.lexisnexis.com/opt | Not a credit freeze. |
 | Clearbit | — | Old `/opt-out` 404. Use HubSpot. |
 | HubSpot (Clearbit dataset) | https://www.hubspot.com/hubspot-privacy-preferences | Delete from HubSpot’s commercial dataset. |
 | ZoomInfo | https://privacy.zoominfo.com/ | Email-verify. Not a bare POST. |
