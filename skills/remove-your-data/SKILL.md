@@ -8,7 +8,7 @@ description: >
   GDPR / UK GDPR erasure, take down Spokeo Whitepages Radaris BeenVerified
   TruePeopleSearch listings, stop using Incogni DeleteMe Optery, run a
   recurring privacy takedown, or make data removal anonymous. First run MUST
-  ask intake questions. If they live in California, use CA DROP first.
+  ask intake questions one at a time. If they live in California, use CA DROP first.
 ---
 
 # remove-your-data (harness stub)
