@@ -62,6 +62,15 @@ class PrimaryIntakeTests(support.WorkspaceCase):
             row = con.execute("SELECT cadence_hours, anonymity_mode FROM person").fetchone()
         self.assertEqual(tuple(row), (24, "max"))
 
+    def test_country_and_region_are_validated(self) -> None:
+        for argv in (("--country", "USA"), ("--country", "U1"), ("--region", "Georgia"), ("--region", "ZZ")):
+            rc, _, err = self.cli("add-primary", "--name", "A", *argv)
+            self.assertEqual(rc, 1, argv)
+            self.assertTrue(err.strip(), argv)
+        with self.connect(readonly=True) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM person").fetchone()[0], 0)
+        self.assertEqual(self.cli("add-primary", "--name", "A", "--country", "ca", "--region", "ON")[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

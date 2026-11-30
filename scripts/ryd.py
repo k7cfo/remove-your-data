@@ -1733,6 +1733,10 @@ def add_primary_person(
         raise ValueError(f"A primary person already exists (id {existing['id']}).")
     country = (country or "US").strip().upper()
     region = (region or "").strip().upper() or None
+    if not (len(country) == 2 and country.isascii() and country.isalpha()):
+        raise ValueError("Country must be a two-letter code such as US.")
+    if country == "US" and region and region not in _laws_module().US_REGIONS:
+        raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
     defaults = get_settings(con)
     con.execute(
         """
