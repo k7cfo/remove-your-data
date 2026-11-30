@@ -15,6 +15,7 @@ Anything the packs do not support is labeled unverified.
 from __future__ import annotations
 
 import email
+import email.errors
 import hashlib
 import json
 import os
@@ -321,7 +322,19 @@ def status_for(result: dict[str, Any]) -> str:
     return STATUS_FOR[winner]
 
 
+MAX_REPLY_BYTES = 2_000_000
+# Bounded so a body of many "<" and no ">" cannot make the strip quadratic.
+_TAG_RE = re.compile(r"<[^<>]{0,2000}>")
+
+
 def parse_eml(raw: bytes) -> tuple[str, str]:
+    try:
+        return _parse_eml(raw)
+    except (RecursionError, email.errors.MessageError) as exc:
+        raise ValueError("cannot parse message") from exc
+
+
+def _parse_eml(raw: bytes) -> tuple[str, str]:
     msg = email.message_from_bytes(raw, policy=policy.default)
     subject = str(msg.get("subject") or "")
     from_domain = ""
@@ -347,7 +360,7 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
             if kind == "text/plain":
                 plain.append(payload)
             elif kind == "text/html":
-                html.append(re.sub(r"<[^>]+>", " ", payload))
+                html.append(_TAG_RE.sub(" ", payload))
         chunks.append("\n".join(plain or html))
     else:
         try:
@@ -357,7 +370,7 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
         if not isinstance(body, str):
             body = raw.decode("utf-8", errors="replace")
         if msg.get_content_type() == "text/html":
-            body = re.sub(r"<[^>]+>", " ", body)
+            body = _TAG_RE.sub(" ", body)
         chunks.append(body)
     return "\n".join(chunks), from_domain
 
@@ -365,7 +378,10 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
 def read_message(path: Path) -> tuple[str, str]:
     if not path.is_file():
         raise ValueError(f"reply file not found: {path}")
-    raw = path.read_bytes()
+    with path.open("rb") as handle:
+        raw = handle.read(MAX_REPLY_BYTES + 1)
+    if len(raw) > MAX_REPLY_BYTES:
+        raise ValueError("reply file larger than 2 MB; paste the relevant text instead")
     name = path.name.lower()
     head = raw[:800].lstrip()
     looks_eml = name.endswith(".eml") or head.lower().startswith((b"from:", b"return-path:", b"subject:", b"received:"))
