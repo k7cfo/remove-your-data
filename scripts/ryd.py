@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -194,6 +195,45 @@ def load_dead_urls() -> list[tuple[str, str]]:
     return rows
 
 
+VIEW_STMT = re.compile(
+    r"CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+AS\b.*?;", re.IGNORECASE | re.DOTALL
+)
+
+
+def schema_views(sql: str) -> dict[str, str]:
+    """Each CREATE VIEW statement in the schema text, keyed by view name."""
+    return {m.group(1): m.group(0) for m in VIEW_STMT.finditer(sql)}
+
+
+def _view_text(stmt: str | None) -> str:
+    """Whitespace-normalised view SQL, comparable with sqlite_master.sql."""
+    if not stmt:
+        return ""
+    stmt = re.sub(r"\bIF\s+NOT\s+EXISTS\s+", "", stmt, flags=re.IGNORECASE)
+    return " ".join(stmt.rstrip().rstrip(";").split())
+
+
+def refresh_views(con: sqlite3.Connection, sql: str) -> None:
+    """Re-create the schema views only when they differ, inside one transaction.
+
+    executescript() commits first, so dropping a view and re-creating it with
+    it left readers in WAL mode with a missing view in between.
+    """
+    views = schema_views(sql)
+    stored = {
+        row[0]: row[1]
+        for row in con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'view'")
+    }
+    if all(_view_text(stored.get(n)) == _view_text(v) for n, v in views.items()):
+        return
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    for name in views:
+        con.execute(f"DROP VIEW IF EXISTS {name}")
+    for stmt in views.values():
+        con.execute(stmt)
+
+
 def migrate(con: sqlite3.Connection) -> None:
     sql = SCHEMA.read_text(encoding="utf-8")
     con.executescript(sql)
@@ -231,9 +271,7 @@ def migrate(con: sqlite3.Connection) -> None:
         ORDER BY l.id
         """
     )
-    con.execute("DROP VIEW IF EXISTS v_evidence_chronology")
-    con.execute("DROP VIEW IF EXISTS v_open_clocks")
-    con.executescript(sql)
+    refresh_views(con, sql)
     row = con.execute(
         "SELECT value FROM config WHERE key = 'drop_filed'"
     ).fetchone()
