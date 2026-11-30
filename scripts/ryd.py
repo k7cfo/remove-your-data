@@ -13,6 +13,7 @@ import os
 import sqlite3
 import stat
 import sys
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -127,12 +128,32 @@ def parse_utc(value: str | None) -> datetime | None:
     return dt.astimezone(timezone.utc)
 
 
+class ClosingConnection(sqlite3.Connection):
+    """``with connect(...) as con`` commits or rolls back, then closes.
+
+    Plain sqlite3 connections only end the transaction on ``with`` exit and stay
+    open until garbage collection, which leaks file handles in ``serve``.
+    """
+
+    def __exit__(self, *exc: Any) -> bool:
+        try:
+            return bool(super().__exit__(*exc))
+        finally:
+            self.close()
+
+
 def connect(db: Path, readonly: bool) -> sqlite3.Connection:
+    # sqlite3.connect creates an empty file for a missing path; refuse instead so
+    # a mistyped --workspace never leaves a stray 0-byte takedown.db behind.
+    if not db.exists():
+        raise FileNotFoundError(
+            f"No workspace database at {db}. Run: ryd.py init --workspace {db.parent}"
+        )
     if readonly:
         uri = db.resolve().as_uri() + "?mode=ro"
-        con = sqlite3.connect(uri, uri=True)
+        con = sqlite3.connect(uri, uri=True, factory=ClosingConnection)
     else:
-        con = sqlite3.connect(db)
+        con = sqlite3.connect(db, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
@@ -164,6 +185,32 @@ def schema_create_table(sql: str, name: str) -> str:
     raise RuntimeError(f"unclosed CREATE TABLE {name}")
 
 
+def rebuild_table(con: sqlite3.Connection, sql: str, name: str) -> None:
+    """Recreate ``name`` from schema.sql, keeping rows and child foreign keys.
+
+    ``ALTER TABLE x RENAME`` rewrites foreign keys in child tables to follow
+    the renamed table, so renaming the old table out of the way leaves the
+    children pointing at a table that is then dropped. Build the new table
+    under a temporary name and rename it into place instead.
+    """
+    cols = ", ".join(sorted(table_cols(con, name)))
+    con.commit()
+    con.execute("PRAGMA foreign_keys = OFF")
+    con.execute("PRAGMA legacy_alter_table = ON")
+    try:
+        tmp = f"{name}_new"
+        con.execute(f"DROP TABLE IF EXISTS {tmp}")
+        stmt = schema_create_table(sql, name)
+        con.execute(stmt.replace(f"CREATE TABLE {name}", f"CREATE TABLE {tmp}", 1))
+        con.execute(f"INSERT INTO {tmp} ({cols}) SELECT {cols} FROM {name}")
+        con.execute(f"DROP TABLE {name}")
+        con.execute(f"ALTER TABLE {tmp} RENAME TO {name}")
+        con.commit()
+    finally:
+        con.execute("PRAGMA legacy_alter_table = OFF")
+        con.execute("PRAGMA foreign_keys = ON")
+
+
 def rebuild_clock_kinds(con: sqlite3.Connection, sql: str) -> None:
     row = con.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='clock'"
@@ -171,10 +218,19 @@ def rebuild_clock_kinds(con: sqlite3.Connection, sql: str) -> None:
     current = (row[0] if row else "") or ""
     if "relist_90d" in current:
         return
-    con.execute("ALTER TABLE clock RENAME TO clock_rebuild")
-    con.execute(schema_create_table(sql, "clock"))
-    con.execute("INSERT INTO clock SELECT * FROM clock_rebuild")
-    con.execute("DROP TABLE clock_rebuild")
+    rebuild_table(con, sql, "clock")
+
+
+def repair_clock_children(con: sqlite3.Connection, sql: str) -> None:
+    """Fix tables an earlier migration left pointing at the dropped clock_rebuild."""
+    broken = [
+        r[0]
+        for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%clock_rebuild%'"
+        )
+    ]
+    for name in broken:
+        rebuild_table(con, sql, name)
 
 
 def load_dead_urls() -> list[tuple[str, str]]:
@@ -214,6 +270,7 @@ def migrate(con: sqlite3.Connection) -> None:
         ensure_column(con, "identifier", "scan", "INTEGER NOT NULL DEFAULT 1")
     if "clock" in tables:
         rebuild_clock_kinds(con, sql)
+        repair_clock_children(con, sql)
     ensure_column(
         con, "broker", "operator_region",
         "TEXT NOT NULL DEFAULT 'UNKNOWN' "
@@ -320,12 +377,16 @@ def init_workspace(workspace: Path) -> Path:
     resolved = workspace.resolve()
     if resolved == REPO or REPO in resolved.parents:
         raise ValueError("Workspace must be outside this git clone.")
+    created = not workspace.exists()
     workspace.mkdir(parents=True, exist_ok=True)
-    os.chmod(workspace, stat.S_IRWXU)
+    if created:
+        # Only tighten a directory this call made; never chmod a folder the user
+        # pointed us at that already holds other files.
+        os.chmod(workspace, stat.S_IRWXU)
     (workspace / "evidence").mkdir(exist_ok=True)
     (workspace / "exports").mkdir(exist_ok=True)
     db = workspace / "takedown.db"
-    with sqlite3.connect(db) as con:
+    with closing(sqlite3.connect(db)) as con:
         con.row_factory = sqlite3.Row
         migrate(con)
     os.chmod(db, stat.S_IRUSR | stat.S_IWUSR)
@@ -3378,7 +3439,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
