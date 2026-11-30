@@ -32,8 +32,8 @@ Legal basis (keep the lines that apply, delete the rest):
 - UK: UK GDPR right to erasure. Same one-month pattern.
 - Elsewhere: their published privacy policy and any applicable local law.
 
-I am the person this record is about. I am not asking you to impersonate
-anyone or to hide journalism, government, or school records.
+I am the person this record is about. I am not asking you to remove
+journalism, government, or school records.
 
 Please require deletion of the public listing and of the underlying record
 they sell, share, or license, and confirm in writing.

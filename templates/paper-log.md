@@ -47,8 +47,8 @@ One row per real action. Actor: `agent`, `user`, `family`.
 
 ## Clocks
 
-| person | kind | legal_basis | due_at_utc | status | listing_url | notes |
-| --- | --- | --- | --- | --- | --- | --- |
+| person | kind | legal_basis | started_at_utc | due_at_utc | status | listing_url | notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 Kinds: `verify_email`, `site_window`, `legal_response`, `drop_45d`, `drop_90d`, `rescan`, `relist_90d`.
 
