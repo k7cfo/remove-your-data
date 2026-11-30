@@ -405,7 +405,9 @@ def extract_urls(text: str) -> list[str]:
 
 def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
     """Say which links an agent may open. Official broker hosts only."""
-    allowed = {registrable(_host(url)) for url in allowed_urls if _host(url)}
+    # Full hosts, not the last two labels: the stdlib has no public-suffix list, so a two-label
+    # root such as co.uk or herokuapp.com would otherwise match every unrelated site beneath it.
+    allowed = {_host(url) for url in allowed_urls if _host(url)}
     allowed.discard("")
     rows = []
     for url in extract_urls(text):
@@ -426,7 +428,7 @@ def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
                 "reason": "broker domain unverified; do not open until it is checked against the broker's official site",
             })
             continue
-        if reg in allowed:
+        if any(host == known or host.endswith("." + known) for known in allowed):
             rows.append({
                 "url": url, "host": host, "ok_to_open": True,
                 "reason": "host matches the broker domain on the case",
