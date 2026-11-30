@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import sqlite3
+import subprocess
 import sys
 import unittest
 import warnings
@@ -87,6 +88,41 @@ class MainErrorTests(support.WorkspaceCase):
         with mock.patch.object(ryd, "cmd_recap", side_effect=BrokenPipeError):
             code, out, err = run(self.ws("recap"))
         self.assertEqual((code, out, err), (1, "", ""))
+
+    def test_ryd_debug_reraises_programming_errors(self) -> None:
+        bug = sqlite3.OperationalError("no such column: nope")
+        with mock.patch.object(ryd, "cmd_recap", side_effect=bug):
+            with mock.patch.dict(os.environ, {"RYD_DEBUG": ""}):
+                code, _, err = run(self.ws("recap"))
+            self.assertEqual(code, 1)
+            self.assertIn("no such column", err)
+            with mock.patch.dict(os.environ, {"RYD_DEBUG": "1"}):
+                with self.assertRaises(sqlite3.OperationalError):
+                    run(self.ws("recap"))
+
+    def test_broken_pipe_on_final_flush_exits_quietly(self) -> None:
+        class ClosedReader(io.StringIO):
+            def flush(self) -> None:
+                raise BrokenPipeError(32, "Broken pipe")
+
+        err = io.StringIO()
+        with mock.patch.object(ryd, "cmd_recap", return_value=0), \
+                contextlib.redirect_stdout(ClosedReader()), contextlib.redirect_stderr(err), \
+                warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            code = ryd.main(self.ws("recap"))
+        self.assertEqual((code, err.getvalue()), (1, ""))
+
+    def test_closed_reader_subprocess_is_quiet(self) -> None:
+        script = Path(support.REPO) / "scripts" / "ryd.py"
+        proc = subprocess.Popen([sys.executable, str(script), "recap", "--workspace", str(self.workspace)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc.stdout.close()  # the reader (`| true`) is gone before the output is flushed
+        err = proc.stderr.read().decode()
+        proc.stderr.close()
+        code = proc.wait(timeout=30)
+        self.assertNotIn("Exception ignored", err)
+        self.assertNotEqual(code, 120)
 
     def test_ascii_stdout_does_not_crash(self) -> None:
         def fake(args):

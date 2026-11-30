@@ -3389,7 +3389,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
     args = build_parser().parse_args(argv)
     try:
-        return int(args.func(args))
+        code = int(args.func(args))
+        sys.stdout.flush()  # surface a closed reader (`| true`) here, not in the exit-time flush
+        return code
     except KeyboardInterrupt:
         return 130
     except BrokenPipeError:
@@ -3400,6 +3402,8 @@ def main(argv: list[str] | None = None) -> int:
             pass
         return 1
     except (sqlite3.Error, OSError) as exc:  # includes FileNotFoundError, PermissionError
+        if os.environ.get("RYD_DEBUG"):
+            raise  # a programming error (e.g. "no such column") should show its traceback
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
