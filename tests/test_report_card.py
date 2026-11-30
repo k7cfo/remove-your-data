@@ -121,6 +121,18 @@ class CardTests(unittest.TestCase):
         self.assertIn("Acme Data Main St", names)
         self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
 
+    def test_delimited_and_fullwidth_contact_details_are_redacted(self) -> None:
+        for raw in (
+            "916|555|0142", "916_555_0142", "916*555*0142", "916/555/0142", "916`555`0142",
+            "916\u00b7555\u00b70142", "\uff19\uff11\uff16\uff0d\uff15\uff15\uff15\uff0d\uff10\uff11\uff14\uff12",
+            "jane\uff20gmail.com", "jane . doe @ gmail . com", "jane.doe @ gmail.com", "jane@gmail.com",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), "Unknown vendor")
+        self.assertEqual(rr.clean("Acme 916_555_0142 Data"), "Acme Data")
+        self.assertEqual(rr.clean("Acme @ Home"), "Acme Home")
+        self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
+
     def test_vendor_rolls_up_to_worst_listing_status(self) -> None:
         base = self.report["listings"][0]
         self.report["listings"] = [
