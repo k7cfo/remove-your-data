@@ -47,7 +47,7 @@ REPLY_CLASSES = (
 
 # A bare mention of a form ("we received your online form submission") is not a request to use one,
 # so a form phrase needs a verb that asks the person to use it.
-_FORM_ASKS = ("please use", "please submit", "please complete", "please fill out", "you must use", "kindly use")
+_FORM_ASKS = ("please visit", "please go to", "please use", "please submit", "please complete", "please fill out", "you must use", "kindly use")
 _FORM_DETS = ("our", "the", "this")
 _FORM_NOUNS = (
     "opt-out form", "opt out form", "online form", "web form", "privacy request form",
@@ -176,6 +176,9 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "please reply with",
         "insufficient information",
         "please clarify",
+        "send more details",
+        "send us more",
+        "send more information",
         "we need the following",
     )),
     ("acknowledged", (
@@ -298,10 +301,10 @@ _QUOTE_CUTS = (
 )
 # Words that make a removal claim a promise or a condition rather than a fact.
 _FUTURE_CUE = re.compile(
-    r"\b(?:once|when|until|if|after|before|as soon as|will be|will notify|will let you know|"
+    r"\b(?:once|until|if|as soon as|will be|will notify|will let you know|"
     r"will confirm|will send|so that)\b"
 )
-_NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|without|nor)\b")
+_NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|nor)\b")
 _SENTENCE_END = re.compile(r"[.!?;](?:\s|$)")
 WINDOW = 40
 
@@ -311,7 +314,8 @@ def strip_quoted(text: str) -> str:
     text = text or ""
     for rx in _QUOTE_CUTS:
         match = rx.search(text)
-        if match:
+        # An "On ... wrote:" line with nothing above it means a bottom-posted reply: keep the text.
+        if match and (rx is _QUOTE_CUTS[0] or text[:match.start()].strip()):
             text = text[:match.start()]
     kept = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
     return kept if kept.strip() else (text if text.strip() else "")
@@ -359,6 +363,15 @@ def classify(text: str) -> dict[str, Any]:
             "explanation": "No rule matched. Ask the user what the reply means.",
         }
     winner = hits[0][0]
+    id_shares_removal = False
+    if winner == "needs_id":
+        spans = {"needs_id": [], "removed": []}
+        for cls, phrase in hits:
+            if cls in spans:
+                for m in _phrase_rx(phrase).finditer(low):
+                    if _hit_ok(cls, low, m.start(), m.end()):
+                        spans[cls].append(_sentence_bounds(low, m.start(), m.end()))
+        id_shares_removal = any(b in spans["removed"] for b in spans["needs_id"])
     matched = [phrase for cls, phrase in hits if cls == winner]
     also: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -377,6 +390,7 @@ def classify(text: str) -> dict[str, Any]:
         "matched_phrases": matched,
         "also_matched": also,
         "explanation": explanation,
+        "removal_in_id_sentence": id_shares_removal,
     }
 
 
@@ -387,6 +401,8 @@ def status_for(result: dict[str, Any]) -> str:
     if winner in ("bounced", "refused", "unknown"):
         return STATUS_FOR[winner]
     # A clear removal sentence outranks an ID or no-record phrase that happened to sit beside it.
+    if winner == "needs_id" and result.get("removal_in_id_sentence"):
+        return STATUS_FOR[winner]
     if winner == "removed" or "removed" in also:
         return "claimed_removed"
     return STATUS_FOR[winner]

@@ -118,5 +118,29 @@ class PriorityAndQuotedTextTests(unittest.TestCase):
             self.assertEqual(cls(text), name)
 
 
+class RegressionFromTighteningTests(unittest.TestCase):
+    def test_clear_claims_are_not_turned_into_unknown(self) -> None:
+        for text, want in (
+            ("After reviewing your request, we have removed your listing.", "removed"),
+            ("We cannot process your request without a copy of your government-issued ID.", "needs_id"),
+            ("We are unable to proceed without a copy of your driver's license.", "needs_id"),
+            ("Please visit our opt-out form to continue.", "use_form"),
+            ("Could you send more details about which profile?", "needs_more_info"),
+            ("On Mon, Jan 5 2026, Broker <a@b.example> wrote:\n> quoted text\n\nYour listing has been removed.", "removed"),
+        ):
+            self.assertEqual(cls(text), want, text)
+
+    def test_top_posted_reply_still_drops_the_quoted_tail(self) -> None:
+        text = "Thanks, we will look.\nOn Mon, Jan 5 2026, You <a@b.example> wrote:\nPlease remove my data. It has been removed?"
+        self.assertNotEqual(cls(text), "removed")
+
+    def test_removal_in_the_same_sentence_as_an_id_ask_keeps_id_guidance(self) -> None:
+        got = ryd_reply.classify("We removed your listing but need a copy of your passport.")
+        self.assertEqual(got["reply_class"], "needs_id")
+        self.assertEqual(ryd_reply.status_for(got), "needs_you")
+        got = ryd_reply.classify("Your listing has been removed. Separately, send a copy of your passport.")
+        self.assertEqual(ryd_reply.status_for(got), "claimed_removed")
+
+
 if __name__ == "__main__":
     unittest.main()
