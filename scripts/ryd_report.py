@@ -420,13 +420,17 @@ class PilCanvas:
         return b.getvalue()
 
 
+class BackendUnavailable(RuntimeError):
+    """The requested renderer backend cannot be used on this host."""
+
+
 def make_canvas(w: int, h: int, bg: tuple[int, int, int], backend: str = "auto") -> Any:
     if backend == "pillow" or (backend == "auto" and not os.environ.get("RYD_NO_PIL")):
         try:
             return PilCanvas(w, h, bg)
         except ImportError:
             if backend == "pillow":
-                raise
+                raise BackendUnavailable("Pillow is not installed; use --backend stdlib") from None
     return StdCanvas(w, h, bg)
 
 

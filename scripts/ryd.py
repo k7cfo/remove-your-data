@@ -2439,7 +2439,11 @@ def cmd_report(args: argparse.Namespace) -> int:
         return 1
     model = rr.card_model(report, names=args.names)
     if args.image:
-        png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
+        try:
+            png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
+        except rr.BackendUnavailable as exc:
+            print(exc, file=sys.stderr)
+            return 1
         out = args.out or (args.workspace / "exports" / "report-card.png")
         out.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

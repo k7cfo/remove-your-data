@@ -332,7 +332,7 @@ def validate_dir(packs_dir: Path = PACKS_DIR, templates_dir: Path = TEMPLATES_DI
     for path in sorted(packs_dir.glob("*.json")):
         try:
             pack = load_pack_file(path)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:  # ValueError covers bad UTF-8 and JSON
             out[path.name] = [f"unreadable: {exc}"]
             continue
         out[path.name] = validate_pack(pack, path.name, templates_dir)
