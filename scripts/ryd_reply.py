@@ -1355,6 +1355,7 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         "received_on": received,
         "basis": basis or "deadline unverified",
         "listing": listing,
+        "region": row.get("region") or "",
     }
     if kind == "follow_up":
         body = _render_file("follow-up.md", mapping)
@@ -1371,12 +1372,49 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
     return body if body.endswith("\n") else body + "\n"
 
 
+_LEGAL_BASIS_RE = re.compile(
+    r"Legal basis \(keep the lines that apply, delete the rest\):\n((?:(?:- |  ).*\n?)+)"
+)
+
+
+def _select_legal_basis(letter: str, region: str) -> str:
+    """Keep the legal-basis bullet for the person's region, else list them all."""
+    match = _LEGAL_BASIS_RE.search(letter)
+    if not match:
+        return letter
+    bullets: list[str] = []
+    for line in match.group(1).splitlines():
+        if line.startswith("- "):
+            bullets.append(line)
+        elif bullets:
+            bullets[-1] += "\n" + line
+    region = (region or "").strip().upper()
+    chosen: list[str] = []
+    if region == "CA":
+        chosen = [b for b in bullets if b.startswith("- California")]
+    elif region:
+        chosen = [b for b in bullets if b.startswith("- Other US")]
+    if chosen:
+        replacement = "Legal basis:\n" + "\n".join(chosen) + "\n"
+    else:
+        replacement = (
+            "Legal basis, by where the person lives:\n" + "\n".join(bullets) + "\n"
+        )
+    return letter[: match.start()] + replacement + letter[match.end():]
+
+
 def _render_regulator(mapping: dict[str, str]) -> str:
     source = (TEMPLATES / "regulator-complaint.md").read_text(encoding="utf-8")
     # Keep the letter, drop the playbook commentary above the subject line.
     idx = source.find("Subject:")
     letter = source[idx:] if idx >= 0 else source
+    # The letter ends at the closing code fence; the footer after it is playbook.
+    open_fence = letter.find("```text")
+    close_fence = letter.rfind("```")
+    if open_fence >= 0 and close_fence > open_fence:
+        letter = letter[:close_fence]
     letter = letter.replace("```text", "").replace("```", "")
+    letter = _select_legal_basis(letter, mapping.get("region", ""))
     letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "only what the listing already shows", letter)
     replacements = {
         "[broker]": mapping["broker"],
@@ -1385,7 +1423,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
         "[url]": mapping["listing"],
         "[city, region]": "as shown on the listing",
         "[phone last 4 / street, only if shown]": "only what the listing already shows",
-        "[date, request id, mailbox used]": mapping["received_on"],
+        "[date, request id, mailbox used]": "see the local ledger",
         "[date, or \"broker never sent a link\"]": "see the local ledger",
         "[date, destination, message-id]": "see the local ledger",
         "[date, what is still shown]": "recheck still shows the listing",
@@ -1395,7 +1433,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     }
     for old, new in replacements.items():
         letter = letter.replace(old, new)
-    letter = strip_dashes(letter).strip()
+    letter = re.sub(r"\n{3,}", "\n\n", strip_dashes(letter)).strip()
     note = (
         f"{NOT_LEGAL}\n\n"
         "Do not send this unless the person approves it. "

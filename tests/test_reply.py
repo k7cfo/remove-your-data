@@ -287,6 +287,27 @@ class LoopTests(unittest.TestCase):
         self.assertNotIn("\u2014", body)
         self.assertNotIn("--", body)
 
+    def test_regulator_draft_is_a_clean_letter(self) -> None:
+        row = {
+            "broker": "Example Broker", "name": "Sam Example",
+            "listing_url": "https://x.test/a", "received_on": "2026-01-02",
+        }
+        known = ryd_reply.render_draft("regulator", {**row, "region": "CA"}, "basis")
+        self.assertIn("Subject: Failure to delete personal information: Example Broker, https://x.test/a", known)
+        self.assertNotIn(" ,", known)
+        self.assertNotIn("  ", known.split("Subject:", 1)[1].splitlines()[0])
+        self.assertNotIn("keep the lines", known)
+        self.assertNotIn("Log the send time", known)
+        self.assertNotIn("DROP IDs", known)
+        self.assertNotIn("2026-01-02", known)
+        self.assertIn("California resident", known)
+        self.assertNotIn("EU/EEA", known)
+        self.assertNotIn("\n\n\n", known)
+        unknown = ryd_reply.render_draft("regulator", {**row, "region": ""}, "basis")
+        for label in ("California resident", "Other US", "EU/EEA", "UK:", "Elsewhere"):
+            self.assertIn(label, unknown)
+        self.assertNotIn("keep the lines", unknown)
+
     def test_business_day_opt_out_clock(self) -> None:
         expected = ryd_laws.compute_clocks(
             ryd_laws.load_packs()["us-ca"], "2026-01-02", ["opt_out"],
