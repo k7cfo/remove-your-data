@@ -21,6 +21,8 @@ import csv
 import io
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,6 +34,12 @@ DEAD = REPO / "references" / "dead-urls.md"
 
 CA_CSV = "https://cppa.ca.gov/data_broker_registry/registry.csv"
 CA_CSV_PREV = "https://cppa.ca.gov/data_broker_registry/registry2025.csv"
+
+ALLOWED_SCHEMES = ("https",)
+MAX_BYTES = 5_000_000
+FETCH_DEADLINE_S = 30.0
+FIELD_LIMIT = 1_000_000
+PRINTABLE_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 
 HOST_RE = re.compile(
     r"https?://[^\s)|]+|[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
@@ -69,24 +77,48 @@ def hosts_in_text(path: Path) -> set[str]:
     return found
 
 
-def fetch_csv(url: str) -> str:
+class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if urlparse(newurl).scheme.lower() not in ALLOWED_SCHEMES:
+            raise urllib.error.URLError(f"refusing redirect to {urlparse(newurl).scheme or 'unknown'}:// target")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_csv(url: str, deadline_s: float | None = None) -> str:
+    if urlparse(url).scheme.lower() not in ALLOWED_SCHEMES:
+        raise ValueError("only https:// registry URLs are fetched (use a local path for a file)")
+    limit = FETCH_DEADLINE_S if deadline_s is None else deadline_s
+    end = time.monotonic() + limit
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "remove-your-data registry_pull (stdlib)"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read().decode("utf-8", "replace")
+    opener = urllib.request.build_opener(_HttpsOnlyRedirects)
+    chunks: list[bytes] = []
+    total = 0
+    # The socket timeout is per operation; the deadline bounds the whole download.
+    with opener.open(req, timeout=min(30.0, limit)) as resp:
+        while True:
+            chunk = resp.read1(8192)  # returns what has arrived, so a trickle cannot block a whole 8 KiB read
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_BYTES:
+                raise ValueError(f"response larger than {MAX_BYTES} bytes")
+            if time.monotonic() > end:
+                raise TimeoutError(f"download took longer than {limit:g}s")
+            chunks.append(chunk)
+    return b"".join(chunks).decode("utf-8", "replace")
 
 
 def hosts_from_csv(body: str) -> set[str]:
-    sample = body[:4096]
-    try:
-        dialect = csv.Sniffer().sniff(sample)
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(body), dialect=dialect)
+    csv.field_size_limit(FIELD_LIMIT)
+    reader = csv.DictReader(io.StringIO(body), dialect=csv.excel)
     hosts: set[str] = set()
-    if not reader.fieldnames:
+    try:
+        if not reader.fieldnames:
+            return hosts
+    except csv.Error:
         return hosts
     fields = [f for f in reader.fieldnames if f]
     urlish = [
@@ -95,15 +127,32 @@ def hosts_from_csv(body: str) -> set[str]:
         if re.search(r"url|site|web|domain|host", f, re.I)
     ]
     use = urlish or fields
-    for row in reader:
+    while True:
+        try:
+            row = next(reader)
+        except StopIteration:
+            break
+        except csv.Error:
+            continue  # one oversized or malformed row must not abort the run
         for key in use:
             val = (row.get(key) or "").strip()
             if not val:
                 continue
-            host = host_of(val)
+            try:
+                host = host_of(val)
+            except ValueError:
+                continue
             if host:
                 hosts.add(host)
     return hosts
+
+
+def printable_host(host: str) -> str:
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return ""
+    return ascii_host if PRINTABLE_HOST_RE.match(ascii_host) else ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,7 +207,9 @@ def main(argv: list[str] | None = None) -> int:
     print("# Do not POST a generic form to these rows. Confirm a live people-search")
     print("# opt-out URL before adding. DROP covers CA-registered brokers for CA residents.")
     for host in missing:
-        print(host)
+        safe = printable_host(host)
+        if safe:
+            print(safe)
     return 0
 
 
