@@ -415,12 +415,14 @@ class EscapingTests(DashboardServerCase):
 
     def test_flash_messages_are_escaped(self) -> None:
         for path in ("/roster", "/settings"):
-            for key in ("err", "ok"):
-                with self.subTest(path=path, key=key):
-                    html = self.get(f"{path}?{key}={quote('<b>x</b>')}")
-                    self.assertNotIn("<b>x</b>", html)
-                    if key == "err":  # an unknown `ok` may be dropped (PR 52) or escaped; never raw
-                        self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
+            with self.subTest(path=path, key="err"):
+                html = self.get(f"{path}?err={quote('<b>x</b>')}")
+                self.assertNotIn("<b>x</b>", html)
+                self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
+            with self.subTest(path=path, key="ok"):
+                # Only the one fixed message is ever shown for `ok`; arbitrary text may be dropped.
+                self.assertIn("Saved.", self.get(f"{path}?ok=Saved."))
+                self.assertNotIn("<b>x</b>", self.get(f"{path}?ok={quote('<b>x</b>')}"))
 
 
 class EscapeHelperTests(unittest.TestCase):
@@ -496,8 +498,26 @@ class WorkspaceGuardTests(unittest.TestCase):
         self.assertFalse(leaked.exists())
 
     def test_the_clone_itself_is_refused(self) -> None:
-        with self.assertRaisesRegex(ValueError, "outside this git clone"):
-            ryd.init_workspace(REPO)
+        # If the guard regressed, this must fail without touching the checkout: chmod and the
+        # database connection are poisoned, and anything that appears is removed afterwards.
+        existing = {name for name in ("takedown.db", "evidence", "exports") if (REPO / name).exists()}
+
+        def remove_litter() -> None:
+            gc.collect()
+            for name in ("takedown.db", "evidence", "exports"):
+                if name in existing:
+                    continue
+                target = REPO / name
+                if target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+                elif target.exists():
+                    target.unlink()
+
+        self.addCleanup(remove_litter)
+        with mock.patch.object(ryd.os, "chmod", side_effect=AssertionError("guard let the clone be chmodded")), \
+                mock.patch.object(ryd.sqlite3, "connect", side_effect=AssertionError("guard let the clone be opened")):
+            with self.assertRaisesRegex(ValueError, "outside this git clone"):
+                ryd.init_workspace(REPO)
 
     def test_a_sibling_outside_the_clone_is_allowed(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ryd-ok-") as tmp:
