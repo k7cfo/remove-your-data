@@ -37,6 +37,16 @@ class HtmlParsingTests(unittest.TestCase):
         self.assertTrue(rows)
         self.assertTrue(rows[0]["ok_to_open"])
 
+    def test_a_link_inside_a_comment_is_not_extracted(self) -> None:
+        raw = eml(
+            '<p>We have received your request.</p><!-- <a href="https://evil.example.net/x">hidden</a> -->'
+            '<a href="https://www.example.com/ok">ok</a>',
+            "text/html; charset=utf-8",
+        )
+        text, _domain = ryd_reply.parse_eml(raw)
+        self.assertNotIn("evil.example.net", text)
+        self.assertIn("https://www.example.com/ok", text)
+
     def test_entities_are_decoded_and_style_script_are_dropped(self) -> None:
         raw = eml(
             "<style>.removed { color: red }</style><script>var x = 'has been removed';</script>"

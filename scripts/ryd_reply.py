@@ -331,11 +331,12 @@ STUB_PLAIN_CHARS = 200
 def _html_to_text(markup: str) -> tuple[str, list[str]]:
     """Visible text with entities decoded, plus the http(s) href values the tags would have hidden."""
     links = []
+    markup = _HTML_SKIP_RE.sub(" ", markup)  # comments, scripts and styles are not visible links
     for match in _HREF_RE.finditer(markup):
         url = html.unescape(next(g for g in match.groups() if g is not None)).strip()
         if url.lower().startswith(("http://", "https://")) and url not in links:
             links.append(url)
-    text = re.sub(r"<[^>]+>", " ", _HTML_SKIP_RE.sub(" ", markup))
+    text = re.sub(r"<[^>]+>", " ", markup)
     return html.unescape(text), links
 
 
