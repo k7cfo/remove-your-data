@@ -301,7 +301,7 @@ _QUOTE_CUTS = (
 )
 # Words that make a removal claim a promise or a condition rather than a fact.
 _FUTURE_CUE = re.compile(
-    r"\b(?:once|until|if|as soon as|will be|will notify|will let you know|"
+    r"\b(?:once|when|until|if|as soon as|will be|will notify|will let you know|"
     r"will confirm|will send|so that)\b"
 )
 _NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|nor)\b")
