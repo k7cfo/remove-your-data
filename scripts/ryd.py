@@ -972,13 +972,14 @@ def load_landscape(con: sqlite3.Connection, person_id: int | None) -> dict[str, 
 
 
 def load_report(
-    con: sqlite3.Connection, person_id: int | None = None
+    con: sqlite3.Connection, person_id: int | None = None, *, fallback: bool = False
 ) -> dict[str, Any]:
+    """`fallback`: an unknown person_id selects the default person (pages), not nobody (landscape)."""
     people = list_people(con)
     person = None
     if person_id is not None:
         person = next((p for p in people if p["id"] == person_id), None)
-    if person_id is None and people:
+    if person is None and people and (person_id is None or fallback):
         person = next((p for p in people if p.get("relationship") == "self"), people[0])
     now = utcnow()
     counts = {status: 0 for status in STATUSES}
@@ -1291,7 +1292,7 @@ def ident_line(idents: list[dict[str, Any]]) -> str:
     for row in idents:
         if not row.get("scan", 1):
             continue
-        if row["kind"] in ("name", "dob"):
+        if row["kind"] in ("name", "dob") or row["kind"] not in IDENT_KINDS:
             continue
         bits.append(f'{row["kind"]} {row["value"]}')
     if not bits:
@@ -1349,12 +1350,12 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         if live
         else "<span>snapshot</span>"
     )
-    who = "" if hero else people_nav(
+    who = "" if hero or not live else people_nav(
         report.get("people") or [],
         person["id"] if person else None,
         "report",
     )
-    scans = ident_line(report.get("identifiers") or [])
+    scans = "" if hero else ident_line(report.get("identifiers") or [])
     paused = settings.get("paused") in ("1", "true", "yes")
     pause_banner = (
         '<div class="callout"><strong>Routine paused.</strong>'
@@ -1719,14 +1720,21 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     return pid
 
 
+def _post_id(fields: dict[str, str], key: str) -> int:
+    try:
+        return int(fields.get(key, "0"))
+    except (TypeError, ValueError):
+        raise ValueError("Invalid id.") from None
+
+
 def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     action = fields.get("action", "")
     if action == "add_ident":
-        pid = int(fields.get("person_id", "0"))
+        pid = _post_id(fields, "person_id")
         add_identifier(con, pid, fields.get("kind", "alias"), fields.get("value", ""))
         return f"/roster?p={pid}"
     if action == "delete_ident":
-        iid = int(fields.get("ident_id", "0"))
+        iid = _post_id(fields, "ident_id")
         row = con.execute(
             "SELECT person_id FROM identifier WHERE id = ?", (iid,)
         ).fetchone()
@@ -1735,7 +1743,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
             refresh_family_intake(con, int(row["person_id"]))
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "toggle_scan":
-        iid = int(fields.get("ident_id", "0"))
+        iid = _post_id(fields, "ident_id")
         con.execute(
             "UPDATE identifier SET scan = CASE scan WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
             (iid,),
@@ -1748,14 +1756,16 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         pid = add_family_member(con, fields)
         return f"/roster?p={pid}"
     if action == "set_consent":
-        pid = int(fields.get("person_id", "0"))
+        pid = _post_id(fields, "person_id")
         consent = fields.get("consent_basis", "unconfirmed")
         if consent not in CONSENT:
             consent = "unconfirmed"
         rel = con.execute(
             "SELECT relationship FROM person WHERE id = ?", (pid,)
         ).fetchone()
-        if rel and rel["relationship"] != "self" and consent == "self":
+        if rel is None:
+            raise ValueError("No such person.")
+        if rel["relationship"] != "self" and consent == "self":
             raise ValueError("Only the primary subject uses self-consent. Use authorized agent or parent of minor.")
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
@@ -1815,10 +1825,51 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
         for r in RELATIONSHIPS
         if r != "self"
     )
+    current_consent = person.get("consent_basis") if person else None
+    is_primary = bool(person and person.get("relationship") == "self")
+    consent_choices = [c for c in CONSENT if (c == "self") == is_primary]
+    if current_consent and current_consent not in consent_choices:
+        consent_choices.append(current_consent)
     consent_opts = "".join(
-        f'<option value="{c}"{" selected" if person and person.get("consent_basis")==c else ""}>{c.replace("_", " ")}</option>'
-        for c in CONSENT
+        f'<option value="{c}"{" selected" if current_consent == c else ""}>{c.replace("_", " ")}</option>'
+        for c in consent_choices
     )
+    if person:
+        consent_form = f"""<form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="set_consent">
+    <input type="hidden" name="person_id" value="{pid}">
+    <label>Consent
+      <select name="consent_basis">{consent_opts}</select>
+    </label>
+    <button type="submit">Save</button>
+  </form>"""
+        ident_form = f"""<form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="add_ident">
+    <input type="hidden" name="person_id" value="{pid}">
+    <label>Kind <select name="kind">{kind_opts}</select></label>
+    <label class="grow">Value <input name="value" required maxlength="200" placeholder="alias, street, phone, email, keep host"></label>
+    <button type="submit">Add</button>
+  </form>"""
+        family_form = f"""<h2>Add family member</h2>
+  <form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="add_person">
+    <label class="grow">Legal name <input name="legal_name" required maxlength="120"></label>
+    <label>Relationship <select name="relationship">{rel_opts}</select></label>
+    <label>Consent
+      <select name="consent_basis">
+        <option value="parent_of_minor">parent of minor</option>
+        <option value="authorized_agent">they authorized me</option>
+        <option value="unconfirmed">not yet — do not scan</option>
+      </select>
+    </label>
+    <button type="submit">Add person</button>
+  </form>"""
+    else:
+        consent_form = ident_form = ""
+        family_form = (
+            '<p class="callout"><strong>Add a primary person first</strong>'
+            "<span>Start intake (SKILL.md section 1) so a primary person exists, then reload this page.</span></p>"
+        )
     flash_html = f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     consent_note = ""
     if person and person.get("consent_basis") == "unconfirmed":
@@ -1853,37 +1904,11 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
   <h1>{escape(name)}</h1>
   <p class="sub">Aliases, addresses, and phones here drive the search pack. <code>keep_host</code> / <code>keep_url</code> are allowlist — never file opt-outs or SERP hides against them. Each family member is a separate legal person: own DROP, own verify email, own listings.</p>
   {flash_html}{consent_note}
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="set_consent">
-    <input type="hidden" name="person_id" value="{pid}">
-    <label>Consent
-      <select name="consent_basis">{consent_opts}</select>
-    </label>
-    <button type="submit">Save</button>
-  </form>
+  {consent_form}
   <h2>Scan identifiers</h2>
   <div class="ident-grid">{"".join(blocks)}</div>
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="add_ident">
-    <input type="hidden" name="person_id" value="{pid}">
-    <label>Kind <select name="kind">{kind_opts}</select></label>
-    <label class="grow">Value <input name="value" required maxlength="200" placeholder="alias, street, phone, email, keep host"></label>
-    <button type="submit">Add</button>
-  </form>
-  <h2>Add family member</h2>
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="add_person">
-    <label class="grow">Legal name <input name="legal_name" required maxlength="120"></label>
-    <label>Relationship <select name="relationship">{rel_opts}</select></label>
-    <label>Consent
-      <select name="consent_basis">
-        <option value="parent_of_minor">parent of minor</option>
-        <option value="authorized_agent">they authorized me</option>
-        <option value="unconfirmed">not yet — do not scan</option>
-      </select>
-    </label>
-    <button type="submit">Add person</button>
-  </form>
+  {ident_form}
+  {family_form}
   <footer>One person per DROP. Distinct verify email per person. Loopback only.</footer>
 </div>
 </body>
@@ -2003,7 +2028,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
     </div>
     <div class="form-row">
       <label class="check">
-        <input type="checkbox" name="apply_people" value="1" checked>
+        <input type="checkbox" name="apply_people" value="1">
         Apply cadence, anonymity, and timezone to everyone on the roster
       </label>
       <button type="submit">Save settings</button>
@@ -2089,11 +2114,13 @@ def cmd_settings(args: argparse.Namespace) -> int:
 
 
 
-def report_from_db(db: Path, person_id: int | None = None) -> dict[str, Any]:
+def report_from_db(
+    db: Path, person_id: int | None = None, *, fallback: bool = False
+) -> dict[str, Any]:
     if not db.exists():
         raise FileNotFoundError(db)
     with connect(db, readonly=True) as con:
-        return load_report(con, person_id)
+        return load_report(con, person_id, fallback=fallback)
 
 
 def write_private_text(path: Path, content: str) -> None:
@@ -2158,6 +2185,24 @@ def person_query(qs: dict[str, list[str]]) -> int | None:
         return None
 
 
+FLASH_OK = ("Saved.",)
+
+
+def flash_text(qs: dict[str, list[str]]) -> str:
+    """Flash from the query string, limited so a crafted link cannot show a fake banner.
+
+    `ok` is shown only when it is a message this server redirects with.
+    `err` is free text (the ValueError message), so it is capped and prefixed
+    with "Error: " and can never read as a success banner.
+    """
+    err = (qs.get("err") or [""])[0]
+    if err:
+        one_line = " ".join(err.split())[:160]
+        return f"Error: {one_line}"
+    ok = (qs.get("ok") or [""])[0]
+    return ok if ok in FLASH_OK else ""
+
+
 class Handler(BaseHTTPRequestHandler):
     db_path: Path
     allow_remote_preview = False
@@ -2205,7 +2250,7 @@ class Handler(BaseHTTPRequestHandler):
         hero = (qs.get("hero") or ["0"])[0] in ("1", "true", "yes")
         pid = person_query(qs)
         try:
-            report = report_from_db(self.db_path, pid)
+            report = report_from_db(self.db_path, pid, fallback=path != "/landscape")
         except FileNotFoundError:
             self._send(404, b"database not found\n", "text/plain; charset=utf-8")
             return
@@ -2219,11 +2264,11 @@ class Handler(BaseHTTPRequestHandler):
             html = render_landscape(report)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/roster":
-            flash = (qs.get("err") or qs.get("ok") or [""])[0]
+            flash = flash_text(qs)
             html = render_roster(report, flash=flash)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/settings":
-            flash = (qs.get("err") or qs.get("ok") or [""])[0]
+            flash = flash_text(qs)
             html = render_settings(report, flash=flash)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/export.csv":
