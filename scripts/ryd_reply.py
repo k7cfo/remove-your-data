@@ -426,30 +426,34 @@ def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
         raw_host = _host(url)
         reg = registrable(raw_host)
         host = display_safe(raw_host)
-        url = display_safe(url, 200)
+        # Keep the whole link (URL_RE caps it at 2000): a long verify token must not come back cut.
+        full = display_safe(url, 2000)
+        truncated = full.endswith("...") and len(" ".join(url.split())) > 2000
+        url = full
         if not host:
-            rows.append({"url": display_safe(url, 200), "host": "", "ok_to_open": False, "reason": "unparsed host"})
+            rows.append({"url": url, "truncated": truncated, "host": "", "ok_to_open": False,
+                         "reason": "unparsed host"})
             continue
         if reg in SHORTENERS or host in SHORTENERS:
             rows.append({
-                "url": url, "host": host, "ok_to_open": False,
+                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
                 "reason": "shortener; do not open",
             })
             continue
         if not allowed:
             rows.append({
-                "url": url, "host": host, "ok_to_open": False,
+                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
                 "reason": "broker domain unverified; do not open until it is checked against the broker's official site",
             })
             continue
         if reg in allowed:
             rows.append({
-                "url": url, "host": host, "ok_to_open": True,
+                "url": url, "truncated": truncated, "host": host, "ok_to_open": True,
                 "reason": "host matches the broker domain on the case",
             })
         else:
             rows.append({
-                "url": url, "host": host, "ok_to_open": False,
+                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
                 "reason": "host does not match the broker domain on the case",
             })
     return rows
@@ -465,7 +469,7 @@ def guidance_for(result: dict[str, Any], links: list[dict[str, Any]]) -> list[st
         lines.extend(VERIFY_GUIDANCE)
         for link in links:
             flag = "open only if you re-check the host" if link["ok_to_open"] else "do not open"
-            lines.append(f"{flag}: {display_safe(link['host'] or link['url'])} ({link['reason']})")
+            lines.append(f"{flag}: {display_safe(link['host'] or link['url'], 200)} ({link['reason']})")
     if cls == "unknown":
         lines.extend(UNKNOWN_GUIDANCE)
     if cls == "use_form":

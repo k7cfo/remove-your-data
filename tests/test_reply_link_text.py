@@ -37,9 +37,22 @@ class LinkTextTests(unittest.TestCase):
 
     def test_check_links_rows_are_printable_and_bounded(self) -> None:
         for row in ryd_reply.check_links(HOSTILE, ["https://example.com/optout"]):
-            for key in ("url", "host"):
+            # The url keeps up to URL_RE's 2000-character cap (a verify token must stay whole);
+            # host is still short. Non-printables are stripped either way.
+            for key, bound in (("url", 2000), ("host", 200)):
                 self.assertTrue(printable_or_newline(row[key]), repr(row[key]))
-                self.assertLessEqual(len(row[key]), 200)
+                self.assertLessEqual(len(row[key]), bound)
+            self.assertIn("truncated", row)
+
+    def test_long_verify_token_link_comes_back_whole(self) -> None:
+        token = "t" * 300
+        url = f"https://www.example.com/verify?token={token}"
+        rows = ryd_reply.check_links(f"Confirm here: {url}", ["https://example.com/optout"])
+        self.assertEqual(rows[0]["url"], url)
+        self.assertIs(rows[0]["truncated"], False)
+        self.assertTrue(rows[0]["ok_to_open"])
+        out = {"reply_class": "verify_link", "also_matched": []}
+        self.assertTrue(any("example.com" in line for line in ryd_reply.guidance_for(out, rows)))
 
     def test_unparsed_host_fallback_is_safe(self) -> None:
         rows = ryd_reply.check_links("see https://[bad\x1b[31m/x", [])
