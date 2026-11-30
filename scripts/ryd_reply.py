@@ -265,8 +265,11 @@ def normalize(text: str) -> str:
 
 
 def strip_dashes(text: str) -> str:
-    """User-facing letters use commas where a source template used a dash."""
-    return text.replace("\u2014", ", ").replace("\u2013", ", ").replace("--", ", ")
+    """User-facing letters use commas where a source template used a dash.
+
+    Run it on template source only. A name such as "Smith-Jones" or a URL with "--" is data.
+    """
+    return re.sub(r"[ \t]*(?:\u2014|\u2013|--)[ \t]*", ", ", text)
 
 
 def classify(text: str) -> dict[str, Any]:
@@ -1341,20 +1344,63 @@ def _listing_status(con: Any, listing_id: int | None) -> str | None:
 
 
 def _render_file(name: str, mapping: dict[str, str]) -> str:
-    body = (TEMPLATES / name).read_text(encoding="utf-8")
-    text = Template(body).safe_substitute(mapping)
-    return strip_dashes(text).strip() + "\n"
+    body = strip_dashes((TEMPLATES / name).read_text(encoding="utf-8"))
+    return Template(body).safe_substitute(mapping).strip() + "\n"
+
+
+RIGHT_CLAUSES = {
+    "delete": "delete the personal information you publish about {s}",
+    "opt_out": "stop selling or sharing the personal information you hold about {s}",
+    "access": "give me a copy of the personal information you hold about {s}",
+    "correct": "correct the personal information you hold about {s}",
+    "portability": "give me a portable copy of the personal information you hold about {s}",
+}
+
+
+def _rights_phrase(rights: list[str], subject: str) -> str:
+    clauses = [RIGHT_CLAUSES[r].format(s=subject) for r in RIGHT_CLAUSES if r in rights]
+    clauses = clauses or [RIGHT_CLAUSES["delete"].format(s=subject)]
+    return clauses[0] if len(clauses) == 1 else ", ".join(clauses[:-1]) + " and " + clauses[-1]
+
+
+def _window_phrase(kind: str, row: dict[str, Any]) -> str:
+    """The response period in the letter's own words. The internal basis stays in the queue."""
+    if kind == "final_notice":
+        after = row.get("wait_anchor")
+        return "the response period I allowed after my follow-up" + (f" of {after}" if after else "")
+    began = f" that began on {row['received_on']}" if row.get("received_on") else ""
+    days, day_type = row.get("wait_days"), row.get("wait_day_type")
+    if days:
+        unit = "business-day" if day_type == "business" else "day"
+        cite = f" ({row['wait_cite']})" if row.get("wait_cite") else ""
+        return f"the {days}-{unit} response period{cite}{began}"
+    return f"the response period{began}"
 
 
 def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None = None) -> str:
     listing = row.get("listing_url") or "the listing recorded in the local ledger"
     received = row.get("received_on") or "the date recorded in the local ledger"
+    name = row.get("name") or "the person"
+    sender = row.get("sender") or "self"
+    if sender == "parent":
+        subject, identity, signoff = f"my child, {name}", (
+            "I am the parent or legal guardian of the person this record is about."), f"On behalf of {name}"
+    elif sender == "agent":
+        subject, identity, signoff = name, (
+            "I am the authorized agent of the person this record is about."), f"On behalf of {name}"
+    else:
+        subject, identity, signoff = "me", "I am the person this record is about.", name
     mapping = {
         "broker": row.get("broker") or "the broker",
-        "name": row.get("name") or "the person",
+        "name": name,
         "received_on": received,
         "basis": basis or "deadline unverified",
         "listing": listing,
+        "listing_line": f"\nListing: {row['listing_url']}" if row.get("listing_url") else "",
+        "rights_phrase": _rights_phrase(list(row.get("rights") or ["delete"]), subject),
+        "identity_line": identity,
+        "signoff": signoff,
+        "window": _window_phrase(kind, row),
     }
     if kind == "follow_up":
         body = _render_file("follow-up.md", mapping)
@@ -1377,6 +1423,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     idx = source.find("Subject:")
     letter = source[idx:] if idx >= 0 else source
     letter = letter.replace("```text", "").replace("```", "")
+    letter = strip_dashes(letter)
     letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "only what the listing already shows", letter)
     replacements = {
         "[broker]": mapping["broker"],
@@ -1395,7 +1442,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     }
     for old, new in replacements.items():
         letter = letter.replace(old, new)
-    letter = strip_dashes(letter).strip()
+    letter = letter.strip()
     note = (
         f"{NOT_LEGAL}\n\n"
         "Do not send this unless the person approves it. "
@@ -1422,7 +1469,8 @@ def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
         sender=row.get("sender") or "self", reply_to=row.get("inbox"),
     )
     header = f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. Basis: {basis}\n\n"
-    return header + strip_dashes(text)
+    # The appeal templates and packs carry no dashes; stripping here would mangle the name.
+    return header + text
 
 
 def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[str, Any]:
