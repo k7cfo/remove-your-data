@@ -19,6 +19,7 @@ import json
 import os
 import re
 import struct
+import unicodedata
 import zlib
 from datetime import datetime, timezone
 from typing import Any
@@ -65,9 +66,17 @@ def human_delta(iso: str | None, now: datetime) -> str:
     return f"{n}{unit} overdue" if late else f"in {n}{unit}"
 
 
-def clean(text: Any, limit: int = 40) -> str:
-    """Untrusted DB text -> single-line, no markdown/table/control characters."""
+_BARE_URL = re.compile(r"\bwww\.\S*|\b[\w-]+(?:\.[\w-]+)+/\S*", re.I)
+
+
+def clean(text: Any, limit: int | None = 40) -> str:
+    """Untrusted DB text -> single-line, no markdown/table/control characters.
+
+    Scheme URLs and scheme-less ``www.`` / ``host.tld/path`` strings are dropped;
+    ``limit=None`` keeps the full length (used for identity keys, never display).
+    """
     s = re.sub(r"\b[a-zA-Z][\w+.-]*://\S*", " ", str(text or ""))
+    s = _BARE_URL.sub(" ", s)
     s = "".join(ch if ch.isprintable() else " " for ch in s)
     for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\"):
         s = s.replace(bad, " ")
@@ -103,13 +112,15 @@ def ledger_digest(report: dict[str, Any]) -> str:
 def card_model(report: dict[str, Any], *, names: str = "label",
                now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    # Key by the full cleaned name so brokers sharing a prefix stay separate;
+    # the display name is cut to 40 chars only when the row is built.
     by_vendor: dict[str, dict[str, Any]] = {}
     for l in report["listings"]:
-        v = by_vendor.setdefault(clean(l.get("broker") or "Unknown vendor"),
+        v = by_vendor.setdefault(clean(l.get("broker") or "Unknown vendor", None) or "Unknown vendor",
                                  {"statuses": [], "due": None})
         v["statuses"].append(l["status"])
     for c in report["open_clocks"]:
-        name = clean(c.get("broker") or "")
+        name = clean(c.get("broker") or "", None)
         if name in by_vendor:
             d = _parse(c["due_at_utc"])
             if d and (by_vendor[name]["due"] is None or d < by_vendor[name]["due"]):
@@ -119,7 +130,7 @@ def card_model(report: dict[str, Any], *, names: str = "label",
         worst = min(v["statuses"], key=ROLLUP_ORDER.index)
         due = v["due"]
         vendors.append({
-            "vendor": name, "status": worst, "listings": len(v["statuses"]),
+            "vendor": clean(name), "status": worst, "listings": len(v["statuses"]),
             "next_due": due.strftime("%Y-%m-%dT%H:%M:%SZ") if due else None,
             "due_in": human_delta(due.isoformat(), now) if due else "-",
             "overdue": bool(due and due <= now),
@@ -164,7 +175,7 @@ def _next_sentence(m: dict[str, Any]) -> str:
     )
 
 
-def _summary_line(m: dict[str, Any]) -> str:
+def _summary_line(m: dict[str, Any], *, with_next: bool = True) -> str:
     c = m["counts"]
     parts = [f"{c['gone']} gone"]
     pending = c["filed"] + c["pending_verify"] + c["pending_drop"]
@@ -176,7 +187,8 @@ def _summary_line(m: dict[str, Any]) -> str:
         parts.append(f"{c['leftover']} leftover")
     if c["blocked"]:
         parts.append(f"{c['blocked']} blocked (needs you)")
-    return f"{m['total']} listings: " + ", ".join(parts) + ". " + _next_sentence(m)
+    line = f"{m['total']} listings: " + ", ".join(parts) + "."
+    return line + " " + _next_sentence(m) if with_next else line
 
 
 def render_md(m: dict[str, Any], *, emoji: bool = True) -> str:
@@ -198,12 +210,25 @@ def render_md(m: dict[str, Any], *, emoji: bool = True) -> str:
     return "\n".join(out) + "\n"
 
 
+def _ascii(s: str) -> str:
+    """Fold to ASCII (accents stripped, 'u' for u-umlaut); anything else becomes '?'."""
+    out = []
+    for ch in s:
+        if ch.isascii():
+            out.append(ch)
+            continue
+        folded = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode()
+        out.append(folded or "?")
+    return "".join(out)
+
+
 def render_text(m: dict[str, Any]) -> str:
     """Plain monospace fallback (iMessage/SMS/terminal): no markdown, ASCII only."""
-    w = max([len(v["vendor"]) for v in m["vendors"][:MAX_ROWS]] + [6])
-    out = [f"TAKEDOWN STATUS - {m['who']}" + (" (SAMPLE)" if m["sample"] else ""), _summary_line(m), ""]
-    for v in m["vendors"][:MAX_ROWS]:
-        out.append(f"{ASCII_MARK[v['status']]} {v['vendor']:<{w}}  {LABEL[v['status']]:<12}  {v['due_in']}")
+    names = [_ascii(v["vendor"]) for v in m["vendors"][:MAX_ROWS]]
+    w = max([len(n) for n in names] + [6])
+    out = [f"TAKEDOWN STATUS - {_ascii(m['who'])}" + (" (SAMPLE)" if m["sample"] else ""), _summary_line(m), ""]
+    for v, name in zip(m["vendors"][:MAX_ROWS], names):
+        out.append(f"{ASCII_MARK[v['status']]} {name:<{w}}  {LABEL[v['status']]:<12}  {v['due_in']}")
     if len(m["vendors"]) > MAX_ROWS:
         out.append(f"... +{len(m['vendors']) - MAX_ROWS} more")
     out.append(f"\nledger {m['as_of_utc']} #{m['digest']}")
@@ -340,7 +365,7 @@ class StdCanvas:
     def _san(s: str) -> str:
         return "".join(c if c in GLYPH else "?" for c in s.upper())
 
-    def text_width(self, s: str, scale: int) -> int:
+    def text_width(self, s: str, scale: int, bold: bool = False) -> int:
         n = len(self._san(s))
         return max(0, n * 6 * scale - scale)
 
@@ -430,6 +455,22 @@ def make_canvas(w: int, h: int, bg: tuple[int, int, int], backend: str = "auto")
     return StdCanvas(w, h, bg)
 
 
+def _fit(c: Any, s: str, scale: int, maxw: int, bold: bool = False) -> str:
+    """Truncate ``s`` with '...' until it fits ``maxw`` pixels at ``scale``."""
+    if c.text_width(s, scale, bold) <= maxw:
+        return s
+    while s and c.text_width(s + "...", scale, bold) > maxw:
+        s = s[:-1]
+    return s + "..."
+
+
+def _fit_scale(c: Any, s: str, scale: int, maxw: int, bold: bool = False) -> tuple[str, int]:
+    """Drop to a smaller scale before truncating; returns (text, scale)."""
+    while scale > 1 and c.text_width(s, scale, bold) > maxw:
+        scale -= 1
+    return _fit(c, s, scale, maxw, bold), scale
+
+
 def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto") -> tuple[bytes, str]:
     """Returns (png_bytes, backend_used). 960px wide, height grows with rows."""
     t = THEMES[theme]
@@ -444,27 +485,25 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
     who = m["who"].upper() + ("  SAMPLE DATA" if m["sample"] else "")
     c.text(W - PAD - c.text_width(who, S), y + 6, who, S, t["mute"])
     y += 70
-    summary = _summary_line(m)
-    sc = S + 1
-    while sc > 1 and c.text_width(summary, sc) > W - 2 * PAD:
-        sc -= 1
-    while len(summary) > 4 and c.text_width(summary, sc) > W - 2 * PAD:
-        summary = summary[:-4] + "..."
+    # the What's-next sentence has its own line below, so it is not repeated here
+    summary, sc = _fit_scale(c, _summary_line(m, with_next=False), S + 1, W - 2 * PAD)
     c.text(PAD, y, summary, sc, t["mute"])
     y += 28
-    nxt = _next_sentence(m).upper()
-    while len(nxt) > 4 and c.text_width(nxt, S) > W - 2 * PAD:
-        nxt = nxt[:-4] + "..."
-    c.text(PAD, y, nxt, S, t["fg"])
+    nxt, nsc = _fit_scale(c, _next_sentence(m).upper(), S, W - 2 * PAD)
+    c.text(PAD, y, nxt, nsc, t["fg"])
     y += 24 + 14
     # stacked progress bar, one segment per status, sized by listing count
     bar_w, bar_h = W - 2 * PAD, 22
     c.rect(PAD, y, bar_w, bar_h, t["line"])
     present = [st for st in ("gone", "filed", "pending_verify", "pending_drop", "found", "leftover", "blocked")
                if m["counts"][st]]
-    total, x = max(m["total"], 1), PAD
+    total, x = max(sum(m["counts"][st] for st in present), 1), PAD
     for idx, st in enumerate(present):
-        seg = bar_w - (x - PAD) if idx == len(present) - 1 else max(4, round(bar_w * m["counts"][st] / total))
+        # reserve 4px for every segment still to come so the widths sum to the
+        # track exactly and the last one (blocked) is never squeezed out
+        left = len(present) - idx - 1
+        remaining = bar_w - (x - PAD)
+        seg = remaining if left == 0 else min(max(4, round(bar_w * m["counts"][st] / total)), remaining - 4 * left)
         c.rect(x, y, seg, bar_h, STATUS_RGB[st])
         x += seg
     y += bar_h + 30
@@ -479,11 +518,12 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
         if i % 2 == 0:
             c.rect(PAD - 10, y - 6, W - 2 * PAD + 20, ROW_H - 4, t["panel"])
         c.rect(cols[0], y + 4, 10, 24, STATUS_RGB[v["status"]])
-        c.text(cols[0] + 22, y + 6, v["vendor"][:16 if c.kind == "stdlib" else 22], S + 1, t["fg"], bold=True)
+        c.text(cols[0] + 22, y + 6, _fit(c, v["vendor"], S + 1, cols[1] - cols[0] - 22 - 12, True),
+               S + 1, t["fg"], bold=True)
         c.text(cols[1], y + 6, LABEL[v["status"]], S + 1, STATUS_RGB[v["status"]], bold=True)
         c.text(cols[2], y + 6, str(v["listings"]), S + 1, t["fg"])
-        c.text(cols[3], y + 6, v["due_in"][:12], S + 1,
-               STATUS_RGB["blocked"] if v["overdue"] else t["fg"])
+        due, dsc = _fit_scale(c, v["due_in"], S + 1, W - PAD - cols[3])
+        c.text(cols[3], y + 6, due, dsc, STATUS_RGB["blocked"] if v["overdue"] else t["fg"])
         y += ROW_H
     if extra > 0:
         c.text(cols[0] + 22, y + 6, f"+{extra} MORE VENDORS", S + 1, t["mute"])

@@ -194,5 +194,122 @@ class CardTests(unittest.TestCase):
         self.assertEqual(wal_before, wal.stat().st_size if wal.exists() else 0)
 
 
+class RecordingCanvas(rr.StdCanvas):
+    """StdCanvas that remembers every (text, scale) drawn, so layout can be asserted."""
+
+    def __init__(self, *a: object, **k: object) -> None:
+        super().__init__(*a, **k)  # type: ignore[arg-type]
+        self.drawn: list[tuple[str, int]] = []
+
+    def text(self, x: int, y: int, s: str, scale: int, color: tuple[int, int, int], **_: object) -> None:
+        self.drawn.append((s, scale))
+        super().text(x, y, s, scale, color)
+
+
+class LayoutTests(unittest.TestCase):
+    """Card layout regressions on synthetic ledgers (no workspace needed)."""
+
+    NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    QUEUE = {"counts": {"needs_you": 5, "waiting": 3, "overdue": 1, "gone": 3}}
+
+    def model(self, counts: dict[str, int] | None = None, brokers: tuple[tuple[str, str], ...] = (),
+              clocks: tuple[tuple[str, str], ...] = ()) -> dict:
+        report = {
+            "listings": [{"id": i, "broker": b, "status": st, "updated_at_utc": "2026-11-01T00:00:00Z"}
+                         for i, (b, st) in enumerate(brokers, 1)],
+            "open_clocks": [{"id": i, "broker": b, "status": "open", "due_at_utc": d}
+                            for i, (b, d) in enumerate(clocks, 1)],
+            "counts": counts or {}, "log": [], "person": None, "settings": {}, "queue": self.QUEUE,
+        }
+        return rr.card_model(report, now=self.NOW)
+
+    def render(self, m: dict) -> tuple[bytes, RecordingCanvas]:
+        made: list[RecordingCanvas] = []
+
+        def factory(w: int, h: int, bg: tuple[int, int, int], backend: str = "auto") -> RecordingCanvas:
+            made.append(RecordingCanvas(w, h, bg))
+            return made[0]
+
+        with mock.patch.object(rr, "make_canvas", factory):
+            png, _ = rr.render_png(m, backend="stdlib")
+        return png, made[0]
+
+    def test_progress_bar_shows_every_status_inside_the_track(self) -> None:
+        counts = {"gone": 1000, "filed": 1, "pending_verify": 1, "pending_drop": 1,
+                  "found": 1, "leftover": 1, "blocked": 1}
+        png, _ = self.render(self.model(counts))
+        w, _, raw = png_info(png)
+        y = 40 + 70 + 28 + 24 + 14 + 11  # PAD + title + summary + next + gap, mid-bar
+        row = raw[y * (1 + w * 3) + 1:(y + 1) * (1 + w * 3)]
+        px = [tuple(row[i * 3:i * 3 + 3]) for i in range(w)]
+        for st in ("gone", "filed", "pending_verify", "found", "leftover", "blocked"):
+            self.assertIn(rr.STATUS_RGB[st], px, st)
+        bar = [i for i, c in enumerate(px) if c in rr.STATUS_RGB.values()]
+        self.assertEqual((min(bar), max(bar)), (40, w - 40 - 1))
+        self.assertEqual(px[w - 41], rr.STATUS_RGB["blocked"])
+
+    def test_realistic_card_text_is_not_ellipsized(self) -> None:
+        m = self.model({"gone": 3, "found": 2, "filed": 4, "leftover": 1, "blocked": 2, "pending_verify": 1})
+        _, c = self.render(m)
+        self.assertFalse([s for s, _ in c.drawn if s.endswith("...")], c.drawn)
+        shown = [s for s, _ in c.drawn]
+        self.assertIn("WHAT'S NEXT: 5 NEED YOU, 3 WAITING ON A BROKER, 1 OVERDUE, 3 CONFIRMED GONE.", shown)
+        # the next-sentence is drawn once (its own line), not also inside the summary
+        self.assertEqual(sum("WHAT'S NEXT" in s.upper() for s in shown), 1)
+
+    def test_long_text_is_truncated_with_ellipsis_that_fits(self) -> None:
+        brokers = (("Spokeo Public Records Inc", "found"), ("Spokeo Public Records LLC", "found"))
+        clocks = (("Spokeo Public Records Inc", "2000-01-01T00:00:00Z"),)
+        m = self.model({"found": 2}, brokers, clocks)
+        self.assertIn("overdue", m["vendors"][0]["due_in"])
+        _, c = self.render(m)
+        names = [s for s, _ in c.drawn if s.startswith("Spokeo")]
+        self.assertEqual(len(names), 2)
+        self.assertTrue(all(n.endswith("...") for n in names))
+        for s, sc in c.drawn:
+            self.assertLessEqual(c.text_width(s, sc), 960 - 40 + 1, s)
+
+    def test_overdue_days_label_is_not_clipped_mid_word(self) -> None:
+        m = self.model({"found": 1}, (("Acme", "found"),), (("Acme", "1990-01-01T00:00:00Z"),))
+        self.assertRegex(m["vendors"][0]["due_in"], r"^\d{5}d overdue$")
+        _, c = self.render(m)
+        self.assertIn(m["vendors"][0]["due_in"], [s for s, _ in c.drawn])
+
+    def test_fit_helper_appends_ellipsis_within_width(self) -> None:
+        c = rr.StdCanvas(10, 10, (0, 0, 0))
+        self.assertEqual(rr._fit(c, "short", 3, 500), "short")
+        out = rr._fit(c, "x" * 60, 3, 200)
+        self.assertTrue(out.endswith("..."))
+        self.assertLessEqual(c.text_width(out, 3), 200)
+
+    def test_brokers_sharing_a_40_char_prefix_stay_separate(self) -> None:
+        a, b = "x" * 45 + "A", "x" * 45 + "B"
+        m = self.model({"gone": 1, "filed": 1}, ((a, "gone"), (b, "filed")),
+                       ((b, "2026-12-01T00:00:00Z"),))
+        self.assertEqual(len(m["vendors"]), 2)
+        self.assertEqual(sorted(v["status"] for v in m["vendors"]), ["filed", "gone"])
+        self.assertEqual([v["listings"] for v in m["vendors"]], [1, 1])
+        due = [v for v in m["vendors"] if v["next_due"]]
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0]["status"], "filed")
+        self.assertTrue(all(len(v["vendor"]) <= 40 for v in m["vendors"]))
+
+    def test_text_render_is_ascii_and_aligned(self) -> None:
+        m = self.model({"gone": 1, "filed": 1},
+                       (("M\u00fcller Daten GmbH", "gone"), ("\u65e5\u672c\u30c7\u30fc\u30bf", "filed")))
+        text = rr.render_text(m)
+        self.assertTrue(text.isascii())
+        self.assertIn("Muller Daten GmbH", text)
+        lines = [ln for ln in text.splitlines() if ln.startswith("[")]
+        self.assertEqual(len({ln.index(LABEL) for ln in lines for LABEL in ("GONE", "FILED") if LABEL in ln}), 1)
+
+    def test_scheme_less_url_is_not_shown_as_a_vendor(self) -> None:
+        for raw in ("www.spokeo.com/john-smith/123", "spokeo.com/john-smith/123"):
+            self.assertEqual(rr.clean(raw), "")
+        m = self.model({"found": 1}, (("www.spokeo.com/john-smith/123", "found"),))
+        self.assertEqual(m["vendors"][0]["vendor"], "Unknown vendor")
+        self.assertEqual(rr.clean("Spokeo Inc./Acme"), "Spokeo Inc./Acme")
+
+
 if __name__ == "__main__":
     unittest.main()
