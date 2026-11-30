@@ -2315,7 +2315,12 @@ def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> Non
     Handler.allow_remote_preview = remote_preview
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"Dashboard http://{host}:{port}/  (db {db})", file=sys.stderr)
-    httpd.serve_forever()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+    finally:
+        httpd.server_close()
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -3377,8 +3382,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:  # a non-UTF-8 terminal must not turn a broker name into a crash
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        # Python docs recipe: park stdout on devnull so the exit-time flush stays quiet.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (AttributeError, ValueError, OSError):
+            pass
+        return 1
+    except (sqlite3.Error, OSError) as exc:  # includes FileNotFoundError, PermissionError
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
