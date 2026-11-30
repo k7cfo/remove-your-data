@@ -83,6 +83,27 @@ class ContrastTests(unittest.TestCase):
                      r"\.callout strong\s*\{[^}]*color:\s*var\(--accent-text\)"):
             self.assertRegex(CSS, rule)
 
+    def test_callout_text_meets_aa_on_the_tinted_surface(self) -> None:
+        tokens = parse_tokens(CSS)
+        tint = re.fullmatch(r"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)",
+                            tokens["--accent-subtle"].strip())
+        self.assertTrue(tint, tokens["--accent-subtle"])
+        *rgb, alpha = (float(v) for v in tint.groups())
+        # Callout text colours come from the rules themselves, not an assumed token.
+        strong = re.search(r"\.callout strong\s*\{[^}]*color:\s*var\((--[\w-]+)\)", CSS)
+        span = re.search(r"\.callout span\s*\{[^}]*color:\s*var\((--[\w-]+)\)", CSS)
+        self.assertTrue(strong and span)
+        for mode, label in ((0, "light"), (1, "dark")):
+            for bg in BACKGROUNDS:
+                base = resolve(tokens, bg, mode)
+                mixed = "#" + "".join(
+                    f"{round(c * alpha + int(base[1 + 2 * i:3 + 2 * i], 16) * (1 - alpha)):02x}"
+                    for i, c in enumerate(rgb))
+                for rule in (strong, span):
+                    with self.subTest(mode=label, bg=bg, token=rule.group(1)):
+                        fg = resolve(tokens, rule.group(1), mode)
+                        self.assertGreaterEqual(ratio(fg, mixed), AA, f"{fg} on callout tint {mixed}")
+
     def test_blocked_is_a_distinct_hue_from_pending(self) -> None:
         tokens = parse_tokens(CSS)
         for mode in (0, 1):
