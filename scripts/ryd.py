@@ -2121,7 +2121,10 @@ def write_private_bytes(path: Path, data: bytes) -> None:
             raise OSError(errno.ELOOP, f"refusing to write through a symlink: {path}") from None
         raise
     with os.fdopen(fd, "wb") as stream:
-        os.fchmod(stream.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+        if hasattr(os, "fchmod"):
+            os.fchmod(stream.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+        else:
+            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
         stream.write(data)
 
 
@@ -3056,6 +3059,12 @@ def cmd_law_request(args: argparse.Namespace) -> int:
     db = _law_db(args)
     if db is None:
         return 1
+    if args.out:
+        try:
+            check_out_path(args.out, args.workspace)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
     try:
         rights = laws.parse_rights(args.rights)
         with connect(db, readonly=False) as con:
@@ -3078,7 +3087,6 @@ def cmd_law_request(args: argparse.Namespace) -> int:
             print(f"#   {c['name']} due {c['due']}", file=sys.stderr)
     if args.out:
         try:
-            check_out_path(args.out, args.workspace)
             write_private_text(args.out, out["text"])
         except (ValueError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)

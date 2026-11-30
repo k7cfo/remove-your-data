@@ -124,6 +124,21 @@ class OutPathSafetyTests(support.WorkspaceCase):
         self.assertEqual(code, 0)
         self.assertTrue(stdout.strip())
 
+    def test_law_request_refused_out_records_nothing(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            con.commit()
+        argv = self.ws("law-request", "--person-id", str(pid), "--controller", "Acme",
+                       "--out", str(self.db))
+        for _ in range(2):
+            code, _, err = run(argv)
+            self.assertEqual(code, 1)
+            self.assertIn("error:", err)
+            self.assertIn("ledger", err)
+        with ryd.connect(self.db, readonly=True) as con:
+            n = con.execute("SELECT COUNT(*) FROM privacy_request").fetchone()[0]
+        self.assertEqual(n, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
