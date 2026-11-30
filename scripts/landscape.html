@@ -214,7 +214,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
     if (timer !== null) window.clearInterval(timer);
     timer = null;
     play.textContent = 'Play';
-    play.setAttribute('aria-label', 'Play recorded history');
     play.setAttribute('aria-pressed', 'false');
   }
 
@@ -251,7 +250,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
     if (motion.matches || document.hidden) return;
     if (index === history.length) show(0);
     play.textContent = 'Pause';
-    play.setAttribute('aria-label', 'Pause recorded history');
     play.setAttribute('aria-pressed', 'true');
     timer = window.setInterval(function () {
       show(index + 1);

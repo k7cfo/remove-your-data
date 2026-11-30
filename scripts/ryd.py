@@ -1267,7 +1267,7 @@ def listing_cards(rows: list[dict[str, Any]]) -> str:
 def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: str) -> str:
     if not people:
         return ""
-    bits = ['<nav class="people">']
+    bits = ['<nav class="people" aria-label="People">']
     for person in people:
         on = " on" if selected_id == person["id"] else ""
         skip = ""
@@ -1443,7 +1443,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
 </head>
 <body class="{body_cls}">
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       {sample_chip}
@@ -1787,12 +1787,12 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
                 '<form method="post" action="/roster" class="inline">'
                 '<input type="hidden" name="action" value="toggle_scan">'
                 '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit">{scan}</button>'
+                '<button type="submit" aria-label="{scan}: {val}">{scan}</button>'
                 "</form>"
                 '<form method="post" action="/roster" class="inline">'
                 '<input type="hidden" name="action" value="delete_ident">'
                 '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit" class="danger">remove</button>'
+                '<button type="submit" class="danger" aria-label="remove: {val}">remove</button>'
                 "</form>"
                 "</li>".format(
                     off=off,
@@ -1839,7 +1839,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
 </head>
 <body>
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       <a href="/">report</a>
@@ -1942,7 +1942,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
 </head>
 <body>
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       <a href="/">report</a>

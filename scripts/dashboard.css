@@ -9,14 +9,15 @@
   --surface-raised: light-dark(#f0f0f0, #1a1a1a);
   --border: light-dark(#e8e8e8, #222222);
   --border-visible: light-dark(#cccccc, #333333);
-  --text-disabled: light-dark(#999999, #666666);
+  --text-disabled: light-dark(#6b6b6b, #8a8a8a);
   --text-secondary: light-dark(#666666, #999999);
   --text-primary: light-dark(#1a1a1a, #e8e8e8);
   --text-display: light-dark(#000000, #ffffff);
   --accent: #d71921;
   --accent-subtle: rgba(215, 25, 33, 0.15);
-  --success: light-dark(#3a8049, #4a9e5c);
-  --warning: light-dark(#b58a2b, #d4a843);
+  --accent-text: light-dark(#c4141c, #ff4d55);
+  --success: light-dark(#2f6f3c, #4a9e5c);
+  --warning: light-dark(#8a6200, #d4a843);
   --interactive: light-dark(#007aff, #5b9bf6);
 
   --bg: var(--black);
@@ -26,10 +27,10 @@
   --faint: var(--text-disabled);
   --line: var(--border);
   --gone: var(--success);
-  --bad: var(--accent);
+  --bad: var(--accent-text);
   --warn: var(--warning);
   --pending: var(--text-secondary);
-  --blocked: var(--text-disabled);
+  --blocked: light-dark(#6d2fd6, #b794f6);
   --serif: "Space Grotesk", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --sans: "Space Grotesk", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: "Space Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -39,6 +40,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body {
   font: 14px/1.45 var(--sans);
@@ -88,7 +90,7 @@ body.shot .gear, body.shot .theme-toggle { display: none; }
   border: 2px solid var(--border-visible); padding: 3px 8px;
   font: 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
 }
-.chip.sample { color: var(--accent); border-color: var(--accent); }
+.chip.sample { color: var(--accent-text); border-color: var(--accent); }
 .masthead {
   display: grid; grid-template-columns: 1.2fr 1fr 1fr;
   gap: 16px; margin: 28px 0 32px; align-items: stretch;
@@ -153,7 +155,7 @@ h1 {
   border: 2px solid var(--accent); padding: 12px 16px; margin: 0 0 24px;
   background: var(--accent-subtle);
 }
-.callout strong { font: 700 16px/1.3 var(--sans); color: var(--accent); }
+.callout strong { font: 700 16px/1.3 var(--sans); color: var(--accent-text); }
 .callout span { color: var(--muted); font: 12px/1.4 var(--mono); }
 h2 {
   margin: 28px 0 10px;
@@ -250,7 +252,7 @@ footer {
 }
 .ident:last-child { border-bottom: 0; }
 .ident.off { opacity: 0.45; }
-.ident span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ident span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline { display: inline; margin: 0; }
 .ident button, .form-row button {
   font: 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
