@@ -1177,9 +1177,11 @@ def record_reply(
             "SELECT evidence_path FROM broker_reply WHERE case_id = ? AND evidence_sha256 = ? ORDER BY id LIMIT 1",
             (int(existing["id"]), sha256_text(text)),
         ).fetchone()
-        if seen is not None:
+        corrected = bool(received_on) and parse_day(received_on).isoformat() != (existing.get("received_on") or "")
+        if seen is not None and not corrected:
             # Same message again: nothing new to record, so no new rows and no
-            # rewritten evidence file.
+            # rewritten evidence file. An explicit, different received_on is a
+            # correction and is recorded.
             public = plan_case(_context_from_case(con, existing), today)["public"]
             public["case_id"] = int(existing["id"])
             return {

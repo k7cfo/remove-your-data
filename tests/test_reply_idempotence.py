@@ -66,6 +66,19 @@ class IdempotenceTests(support.WorkspaceCase):
         self.assertEqual(again["note"], "already recorded")
         self.assertEqual(self.counts(), before)
 
+    def test_corrected_received_date_is_not_swallowed_as_a_duplicate(self) -> None:
+        pid, bid = self.seed()
+        first = self.record(pid, bid, REMOVED, received_on="2026-02-20")
+        again = self.record(pid, bid, REMOVED, received_on="2026-02-25")
+        self.assertNotEqual(again.get("note"), "already recorded")
+        self.assertEqual(again["case_id"], first["case_id"])
+        with ryd.connect(self.db, readonly=True) as con:
+            got = con.execute("SELECT received_on FROM broker_case WHERE id = ?", (first["case_id"],)).fetchone()[0]
+        self.assertEqual(got, "2026-02-25")
+        # The same corrected date again is a true duplicate.
+        third = self.record(pid, bid, REMOVED, received_on="2026-02-25")
+        self.assertEqual(third["note"], "already recorded")
+
     def test_a_different_message_is_still_recorded(self) -> None:
         pid, bid = self.seed()
         first = self.record(pid, bid, REMOVED)
