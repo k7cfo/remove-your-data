@@ -131,6 +131,16 @@ class CardTests(unittest.TestCase):
                 self.assertEqual(rr.clean(raw), "Unknown vendor")
         self.assertEqual(rr.clean("Acme 916_555_0142 Data"), "Acme Data")
         self.assertEqual(rr.clean("Acme @ Home"), "Acme Home")
+
+    def test_slash_is_a_delimiter_only_when_it_hides_a_phone(self) -> None:
+        for raw, want in (
+            ("916/555/0142", "Unknown vendor"),
+            ("Acme 916/555/0142 Data", "Acme Data"),
+            ("Spokeo Inc./Acme", "Spokeo Inc./Acme"),
+            ("AT/T Data", "AT/T Data"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
         self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
 
     def test_vendor_rolls_up_to_worst_listing_status(self) -> None:

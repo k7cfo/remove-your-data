@@ -86,9 +86,15 @@ def clean(text: Any, limit: int = 40) -> str:
     s = re.sub(r"\b[a-zA-Z][\w+.-]*://\S*", " ", s)
     s = "".join(ch if ch.isprintable() else " " for ch in s)
     # Delimiters become spaces BEFORE redaction, so 916|555|0142 or 916_555_0142 is still a phone.
-    for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\", "/", "\u00b7"):
+    for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\", "\u00b7"):
         s = s.replace(bad, " ")
-    redacted = _redact_contact(s)
+    # "/" is a delimiter only when it hides a phone (916/555/0142); "Spokeo Inc./Acme" keeps it.
+    spaced = s.replace("/", " ")
+    probe = _redact_contact(spaced)
+    if probe != spaced:
+        s, redacted = spaced, probe
+    else:
+        redacted = _redact_contact(s)
     if redacted != s and not redacted.strip():
         return "Unknown vendor"
     s = redacted
