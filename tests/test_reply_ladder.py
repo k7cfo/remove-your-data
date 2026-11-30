@@ -153,6 +153,37 @@ class LadderTests(unittest.TestCase):
         self.assertTrue(any("No appeal is available in this pack" in g for g in out_ca["guidance"]))
         self.assertTrue(any("regulator complaint" in g for g in out_ca["guidance"]))
 
+    def test_mark_sent_on_a_listing_less_case_spares_other_listings_clocks(self) -> None:
+        for listing in (self.lid, None):
+            ryd_reply.open_filed(
+                self.con, person_id=self.pid, broker_id=self.bid, received_on="2026-01-02",
+                today=date(2026, 1, 3), listing_id=listing,
+            )
+        ryd_reply.prepare_next(self.con, today=date(2026, 2, 20), person_id=self.pid)
+        before = self.con.execute(
+            "SELECT id FROM clock WHERE listing_id = ? AND status = 'open'", (self.lid,)).fetchall()
+        self.assertTrue(before)
+        ryd_reply.mark_sent(self.con, case_id=2, today=date(2026, 2, 21))
+        after = self.con.execute(
+            "SELECT id FROM clock WHERE listing_id = ? AND status = 'open'", (self.lid,)).fetchall()
+        self.assertEqual([tuple(r) for r in after], [tuple(r) for r in before])
+        self.assertEqual(self.con.execute(
+            "SELECT COUNT(*) FROM clock WHERE listing_id IS NULL AND status = 'done'").fetchone()[0], 1)
+
+    def test_next_regenerates_a_draft_whose_hash_no_longer_matches(self) -> None:
+        ryd_reply.record_reply(
+            self.con, workspace=self.ws, person_id=self.pid, broker_id=self.bid, listing_id=self.lid,
+            text="We have received your request.", today=date(2026, 1, 20), received_on="2026-01-05",
+        )
+        ryd_reply.prepare_next(self.con, today=date(2026, 2, 20), person_id=self.pid)
+        self.con.execute("UPDATE broker_case SET draft_text = draft_text || 'edited' WHERE id = 1")
+        with self.assertRaises(ValueError):
+            ryd_reply.mark_sent(self.con, case_id=1, today=date(2026, 3, 1))
+        queue = ryd_reply.prepare_next(self.con, today=date(2026, 2, 20), person_id=self.pid)
+        self.assertNotIn("edited", queue["items"][0]["draft_text"])
+        sent = ryd_reply.mark_sent(self.con, case_id=1, today=date(2026, 3, 1))
+        self.assertEqual(sent["status"], "sent")
+
 
 if __name__ == "__main__":
     unittest.main()

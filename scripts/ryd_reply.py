@@ -1488,10 +1488,11 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
             row = _materialize(con, row, today, when)
             case_id = int(row["case_id"])
             current = con.execute(
-                "SELECT draft_kind, draft_status, draft_text FROM broker_case WHERE id = ?",
+                "SELECT draft_kind, draft_status, draft_text, draft_sha256 FROM broker_case WHERE id = ?",
                 (case_id,),
             ).fetchone()
-            if current and current["draft_status"] == "awaiting_approval" and current["draft_kind"] == kind and current["draft_text"]:
+            if (current and current["draft_status"] == "awaiting_approval" and current["draft_kind"] == kind
+                    and current["draft_text"] and sha256_text(current["draft_text"]) == current["draft_sha256"]):
                 text = current["draft_text"]
             else:
                 text = render_draft(kind, row, plan["public"]["due_basis"] or "", today)
@@ -1555,6 +1556,8 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
     if ctx.get("listing_id"):
         done_sql += " AND (listing_id = ? OR listing_id IS NULL)"
         done_args.append(ctx["listing_id"])
+    else:
+        done_sql += " AND listing_id IS NULL"  # a listing-less case must not close another listing's clocks
     con.execute(done_sql, done_args)
     if kind != "appeal" and rung >= 3:
         basis = REGULATOR_SENT_BASIS
