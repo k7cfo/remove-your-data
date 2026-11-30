@@ -241,6 +241,11 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def default_today() -> date:
+    """The date commands use when --on is omitted. The one place that decides it (UTC here)."""
+    return utcnow().date()
+
+
 def utc_iso(dt: datetime | None = None) -> str:
     return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
 

@@ -70,6 +70,18 @@ class NextPreviewTests(support.WorkspaceCase):
         code, out = self.cli("mark-sent", "--workspace", ws, "--case-id", "1")
         self.assertEqual(code, 0, out)
 
+    def test_default_today_is_the_single_source_of_today(self) -> None:
+        # Changing default_today() (e.g. to the local date) alone moves both the default and the
+        # persist-vs-preview decision.
+        real = ryd._reply_module()
+        ws = str(self.workspace)
+        with mock.patch.object(real, "default_today", return_value=dt.date(2027, 1, 20)):
+            code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2027-01-20")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("nothing saved", out)
+            code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2027-01-21")
+            self.assertIn("nothing saved", out)
+
 
 if __name__ == "__main__":
     unittest.main()
