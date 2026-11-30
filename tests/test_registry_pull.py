@@ -49,6 +49,9 @@ class RegistryTests(unittest.TestCase):
             "https://x.example,": "x.example",
             "user@mail.example": "mail.example",
             "https://Bücher.example": "xn--bcher-kva.example",
+            "example.рф": "example.xn--p1ai",
+            "xn--e1afmkfd.xn--p1ai": "xn--e1afmkfd.xn--p1ai",
+            "-bad.example": "",
         }
         for raw, want in cases.items():
             with self.subTest(raw=raw):

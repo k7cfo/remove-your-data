@@ -37,7 +37,7 @@ HOST_RE = re.compile(
     r"https?://[^\s)|]+|[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
 )
 CELL_SPLIT_RE = re.compile(r"[;,\s]+")
-VALID_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
+VALID_HOST_RE = re.compile(r"^(?=.{1,253}$)(?!-)([a-z0-9-]{1,63}\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
 
 
 def host_of(value: str) -> str:
