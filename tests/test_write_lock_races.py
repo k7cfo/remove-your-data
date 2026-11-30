@@ -159,8 +159,8 @@ class ReplyRaceTests(RaceCase):
             case_id = reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-01-05")["case_id"]
             con.execute(
                 "UPDATE broker_case SET draft_kind = 'follow_up', draft_status = 'awaiting_approval', "
-                "draft_text = 'draft' WHERE id = ?",
-                (case_id,),
+                "draft_text = 'draft', draft_sha256 = ? WHERE id = ?",  # as production stores it
+                (reply.sha256_text("draft"), case_id),
             )
             con.commit()
             clocks = int(con.execute("SELECT COUNT(*) FROM clock").fetchone()[0])
