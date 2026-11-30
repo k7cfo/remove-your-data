@@ -2184,6 +2184,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _database_error(self, exc: sqlite3.Error) -> None:
+        # Log the class only: the message can carry a path or SQL text.
+        sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
+        self._send(500, b"database error\n", "text/plain; charset=utf-8")
+
     def _redirect(self, location: str) -> None:
         body = b""
         self.send_response(303)
@@ -2209,6 +2214,9 @@ class Handler(BaseHTTPRequestHandler):
         except FileNotFoundError:
             self._send(404, b"database not found\n", "text/plain; charset=utf-8")
             return
+        except sqlite3.Error as exc:
+            self._database_error(exc)
+            return
         if path in ("/", "/index.html"):
             html = render_html(report, live=True, hero=hero)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
@@ -2227,8 +2235,12 @@ class Handler(BaseHTTPRequestHandler):
             html = render_settings(report, flash=flash)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/export.csv":
-            with connect(self.db_path, readonly=True) as con:
-                body = render_evidence_csv(con, pid)
+            try:
+                with connect(self.db_path, readonly=True) as con:
+                    body = render_evidence_csv(con, pid)
+            except sqlite3.Error as exc:
+                self._database_error(exc)
+                return
             self._send(
                 200,
                 body.encode("utf-8"),
