@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -695,6 +696,17 @@ class LedgerTests(unittest.TestCase):
         self.con = ryd.connect(self.db, readonly=False)
         tables = {r[0] for r in self.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertTrue({"residency_attestation", "privacy_request", "privacy_request_clock"} <= tables)
+
+
+class LawValidateWarningsTests(unittest.TestCase):
+    def test_warning_scan_survives_recursion_error(self) -> None:
+        laws = ryd._laws_module()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(laws, "pack_warnings", side_effect=RecursionError("deep")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ryd.main(["law-validate"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("packs valid", out.getvalue())
 
 
 class FilingModeTests(unittest.TestCase):

@@ -2937,7 +2937,7 @@ def cmd_law_validate(args: argparse.Namespace) -> int:
         try:
             for note in laws.pack_warnings(laws.load_pack_file(path)):
                 print(f"{path.name}: warning: {note}", file=sys.stderr)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):  # a pathologically nested pack
             pass
     print(f"{len(results) - len(bad)}/{len(results)} packs valid")
     return 1 if bad else 0
