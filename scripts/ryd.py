@@ -3089,7 +3089,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
         elif not args.filed:
             print("pass --text, --file, or --filed", file=sys.stderr)
             return 2
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on else mod.local_today()
         with connect(db, readonly=False) as con:
             migrate(con)
             person_id, broker_id = _resolve_reply_target(con, args)
@@ -3128,7 +3128,7 @@ def cmd_recheck(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on else mod.local_today()
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.recheck(con, case_id=args.case_id, outcome=args.outcome, today=today, note=args.note or "")
@@ -3153,7 +3153,7 @@ def cmd_mark_sent(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on else mod.local_today()
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.mark_sent(con, case_id=args.case_id, today=today, step=args.step)
@@ -3176,7 +3176,7 @@ def cmd_next(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on else mod.local_today()
         with connect(db, readonly=False) as con:
             migrate(con)
             queue = mod.prepare_next(con, today=today, person_id=args.person_id)

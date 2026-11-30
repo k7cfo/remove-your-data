@@ -241,6 +241,11 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def local_today() -> date:
+    """Default "today" for the reply loop: the person's calendar day, like the law commands."""
+    return datetime.now().date()
+
+
 def utc_iso(dt: datetime | None = None) -> str:
     return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -907,7 +912,7 @@ def _table(con: Any, name: str) -> bool:
 
 def build_queue(con: Any, *, today: date | None = None, person_id: int | None = None) -> dict[str, Any]:
     """Privacy-safe what's-next groups. Does not write and does not include draft text."""
-    today = today or utcnow().date()
+    today = today or local_today()
     groups = {key: [] for key in BUCKETS}
     if not _table(con, "broker_case"):
         return {"as_of": today.isoformat(), "counts": {k: 0 for k in BUCKETS}, "groups": groups, "items": []}
@@ -1011,7 +1016,7 @@ def open_filed(
     rights: list[str] | None = None,
 ) -> dict[str, Any]:
     """Record that an opt-out or letter was sent and no reply has arrived."""
-    today = today or utcnow().date()
+    today = today or local_today()
     received = parse_day(received_on).isoformat()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
@@ -1145,7 +1150,7 @@ def record_reply(
 ) -> dict[str, Any]:
     if not (text or "").strip():
         raise ValueError("reply text is empty")
-    today = today or utcnow().date()
+    today = today or local_today()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
     listing = _listing(con, listing_id, person_id)
@@ -1265,7 +1270,7 @@ def recheck(
     """Record a fresh search or URL check. ``missing`` is the only path to gone."""
     if outcome not in ("missing", "present"):
         raise ValueError("outcome must be missing or present")
-    today = today or utcnow().date()
+    today = today or local_today()
     case = con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone()
     if case is None:
         raise ValueError(f"no case {case_id}")
@@ -1363,7 +1368,7 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
     elif kind == "regulator":
         body = _render_regulator(mapping)
     elif kind == "appeal":
-        body = _render_appeal(row, basis, today or utcnow().date())
+        body = _render_appeal(row, basis, today or local_today())
     else:
         raise ValueError(f"unknown draft {kind}")
     if NOT_LEGAL not in body:
@@ -1460,7 +1465,7 @@ def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[
 
 def prepare_next(con: Any, *, today: date | None = None, person_id: int | None = None) -> dict[str, Any]:
     """Compute the queue, store any draft as awaiting approval, and do not send it."""
-    today = today or utcnow().date()
+    today = today or local_today()
     when = f"{today.isoformat()}T12:00:00Z"
     if not _table(con, "broker_case"):
         raise ValueError("ledger has no broker_case table; run init or a write command so the schema migrates")
@@ -1506,7 +1511,7 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
 
 def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | None = None) -> dict[str, Any]:
     """Record that the person sent the current draft. This program does not send it."""
-    today = today or utcnow().date()
+    today = today or local_today()
     case = con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone()
     if case is None:
         raise ValueError(f"no case {case_id}")
