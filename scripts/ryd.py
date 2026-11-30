@@ -1557,7 +1557,7 @@ def render_landscape(report: dict[str, Any]) -> str:
         default=0,
     )
     peak = max(peak, max(counts["exposed"] for counts in data["current"].values()), 1)
-    for code, label, (x, y) in zip(REGION_CODES, REGION_LABELS, REGION_ANCHORS):
+    for code, label, (x, y) in zip(REGION_CODES, REGION_LABELS, REGION_ANCHORS, strict=True):
         counts = data["current"][code]
         exposed, gone = counts["exposed"], counts["gone"]
         radius = 32 * (exposed / peak) ** 0.5
@@ -2163,8 +2163,8 @@ class Handler(BaseHTTPRequestHandler):
     allow_remote_preview = False
     server_version = "ryd-dashboard/0.1"
 
-    def log_message(self, fmt: str, *args: Any) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        sys.stderr.write("%s - %s\n" % (self.address_string(), format % args))
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
@@ -2185,7 +2185,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _redirect(self, location: str) -> None:
-        body = b""
         self.send_response(303)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
@@ -2193,7 +2192,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
-        self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802
         if not trusted_request_host(self):

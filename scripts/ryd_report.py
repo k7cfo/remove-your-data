@@ -470,7 +470,7 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
     y += bar_h + 30
     # header
     cols = (PAD, PAD + 335, PAD + 565, PAD + 690)
-    for cx, head in zip(cols, ("VENDOR", "STATUS", "LISTINGS", "NEXT CHECK")):
+    for cx, head in zip(cols, ("VENDOR", "STATUS", "LISTINGS", "NEXT CHECK"), strict=True):
         c.text(cx, y, head, S, t["mute"])
     y += 22
     c.rect(PAD, y, W - 2 * PAD, 2, t["line"])
