@@ -1599,11 +1599,11 @@ def format_queue(queue: dict[str, Any]) -> str:
     counts = queue["counts"]
     lines.append(
         f"{counts['needs_you']} need you, {counts['waiting']} waiting on a broker, "
-        f"{counts['overdue']} overdue cases, {counts['gone']} confirmed gone."
+        f"{counts['overdue']} overdue case{'s' if counts['overdue'] != 1 else ''}, {counts['gone']} confirmed gone."
     )
     if queue.get("overdue_clocks"):
         n = queue["overdue_clocks"]
-        lines.append(f"{n} overdue clock{'s' if n != 1 else ''} not tied to a reply case: see ryd.py recap.")
+        lines.append(f"{n} past-due clock{'s' if n != 1 else ''} in the ledger (see ryd.py recap).")
     for key in BUCKETS:
         rows = queue["groups"][key]
         lines.append(f"{BUCKET_LABEL[key]} ({len(rows)})")

@@ -93,14 +93,28 @@ class NextOverdueClockTests(WorkspaceCase):
         self.assertEqual(queue["counts"], {"needs_you": 0, "waiting": 0, "overdue": 0, "gone": 0})
         text = ryd_reply.format_queue(queue)
         self.assertIn("0 overdue cases", text)
-        self.assertIn("2 overdue clocks not tied to a reply case: see ryd.py recap.", text)
+        self.assertIn("2 past-due clocks in the ledger (see ryd.py recap)", text)
+        self.assertNotIn("not tied to a reply case", text)
 
     def test_no_clock_line_when_nothing_is_overdue(self) -> None:
         with ryd.connect(self.db, readonly=False) as con:
             _person(con, "Pat Example")
             queue = ryd_reply.prepare_next(con, today=date(2026, 1, 30))
         self.assertEqual(queue["overdue_clocks"], 0)
-        self.assertNotIn("overdue clock", ryd_reply.format_queue(queue))
+        self.assertNotIn("past-due clock", ryd_reply.format_queue(queue))
+
+    def test_plurals_are_grammatical(self) -> None:
+        def render(cases: int, clocks: int) -> str:
+            queue = {"as_of": "2026-01-30", "counts": {"needs_you": 0, "waiting": 0, "overdue": cases, "gone": 0},
+                     "groups": {k: [] for k in ryd_reply.BUCKETS}, "overdue_clocks": clocks}
+            return ryd_reply.format_queue(queue)
+
+        one, many = render(1, 1), render(2, 2)
+        self.assertIn("1 overdue case,", one)
+        self.assertNotIn("1 overdue cases", one)
+        self.assertIn("1 past-due clock in the ledger (see ryd.py recap)", one)
+        self.assertIn("2 overdue cases,", many)
+        self.assertIn("2 past-due clocks in the ledger", many)
 
 
 if __name__ == "__main__":
