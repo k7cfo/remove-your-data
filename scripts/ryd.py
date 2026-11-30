@@ -1195,21 +1195,8 @@ def table(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def human_delta(iso: str | None, now: datetime) -> str:
-    dt = parse_utc(iso)
-    if not dt:
-        return "—"
-    secs = int((dt - now).total_seconds())
-    overdue = secs < 0
-    secs = abs(secs)
-    if secs < 90:
-        return "just now" if overdue else "now"
-    if secs < 3600:
-        label = f"{secs // 60}m"
-    elif secs < 86400:
-        label = f"{secs // 3600}h"
-    else:
-        label = f"{secs // 86400}d"
-    return f"{label} overdue" if overdue else f"in {label}"
+    """One implementation, shared with the recap in ryd_report.py."""
+    return _report_module().human_delta(iso, now)
 
 
 def status_bar(counts: dict[str, int], total: int) -> str:
@@ -1475,7 +1462,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
       </div>
     </div>
     <div class="panel {pulse_cls}">
-      <p class="eyebrow">Next legal clock</p>
+      <p class="eyebrow">Next clock</p>
       <p class="big">{escape(pulse_big)}</p>
       <p class="pulse-note">{escape(pulse_note)}</p>
     </div>
@@ -1510,7 +1497,7 @@ def _next_html(report: dict[str, Any]) -> str:
     summary = (
         f"{int(counts.get('needs_you', 0))} need you · "
         f"{int(counts.get('waiting', 0))} waiting on a broker · "
-        f"{int(counts.get('overdue', 0))} overdue · "
+        f"{int(counts.get('overdue', 0))} overdue cases · "
         f"{int(counts.get('gone', 0))} confirmed gone"
     )
     labels = (

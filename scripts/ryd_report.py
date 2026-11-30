@@ -60,8 +60,12 @@ def human_delta(iso: str | None, now: datetime) -> str:
     secs = int((dt - now).total_seconds())
     late, secs = secs < 0, abs(secs)
     if secs < 90:
-        return "now"
-    n, unit = (secs // 60, "m") if secs < 3600 else (secs // 3600, "h") if secs < 86400 else (secs // 86400, "d")
+        return "just overdue" if late else "now"
+    # Round up for a future time (never promise less time than there is), down
+    # for a past one (never claim more lateness than there is). Hours below 72h
+    # so 47h is not shown as 1d.
+    step, unit = (60, "m") if secs < 3600 else (3600, "h") if secs < 72 * 3600 else (86400, "d")
+    n = secs // step if late else -(-secs // step)
     return f"{n}{unit} overdue" if late else f"in {n}{unit}"
 
 
@@ -160,7 +164,7 @@ def _next_sentence(m: dict[str, Any]) -> str:
     n = _next_counts(m)
     return (
         f"What's next: {n['needs_you']} need you, {n['waiting']} waiting on a broker, "
-        f"{n['overdue']} overdue, {n['gone']} confirmed gone."
+        f"{n['overdue']} overdue cases, {n['gone']} confirmed gone."
     )
 
 
@@ -230,7 +234,7 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         lines.append("NEXT: intake incomplete - resume at the next unanswered question.")
     od = report.get("overdue", [])
     if od:
-        lines.append(f"OVERDUE ({len(od)}):")
+        lines.append(f"OVERDUE CLOCKS ({len(od)}):")
         for c in od[:5]:
             lines.append(f"  clock#{c['id']} {clean(c['kind'])} {clean(c.get('broker') or '-')} {human_delta(c['due_at_utc'], now)}")
     up = [c for c in report.get("open_clocks", []) if not c.get("overdue")][:3]
