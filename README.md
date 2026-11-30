@@ -150,7 +150,7 @@ python3 scripts/ryd.py init      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recap     --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown" --image   # PNG card
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
-python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --file "$HOME/privacy-takedown/evidence/reply.txt"
+python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --case-id 1 --file "$HOME/privacy-takedown/evidence/reply.txt"
 python3 scripts/ryd.py next      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recheck   --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing
 python3 scripts/ryd.py mark-sent --workspace "$HOME/privacy-takedown" --case-id 1
