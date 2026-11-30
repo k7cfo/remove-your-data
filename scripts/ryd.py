@@ -13,6 +13,7 @@ import os
 import sqlite3
 import stat
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2162,6 +2163,7 @@ class Handler(BaseHTTPRequestHandler):
     db_path: Path
     allow_remote_preview = False
     server_version = "ryd-dashboard/0.1"
+    timeout = 15  # socket timeout: a client that stalls mid-request cannot hold a thread forever
 
     def log_message(self, fmt: str, *args: Any) -> None:
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -2204,6 +2206,12 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         hero = (qs.get("hero") or ["0"])[0] in ("1", "true", "yes")
         pid = person_query(qs)
+        if path == "/health":
+            self._send(200, b"ok\n", "text/plain; charset=utf-8")
+            return
+        if path not in ("/", "/index.html", "/report.html", "/landscape", "/roster", "/settings", "/export.csv"):
+            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+            return
         try:
             report = report_from_db(self.db_path, pid)
         except FileNotFoundError:
@@ -2234,8 +2242,6 @@ class Handler(BaseHTTPRequestHandler):
                 body.encode("utf-8"),
                 "text/csv; charset=utf-8",
             )
-        elif path == "/health":
-            self._send(200, b"ok\n", "text/plain; charset=utf-8")
         else:
             self._send(404, b"not found\n", "text/plain; charset=utf-8")
 
@@ -2330,7 +2336,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     if args.demo:
-        workspace = Path(args.workspace) if args.workspace else Path("/tmp/ryd-demo")
+        workspace = Path(args.workspace) if args.workspace else Path(tempfile.mkdtemp(prefix="ryd-demo-"))
+        print(f"# demo workspace: {workspace}", file=sys.stderr)
         db = init_workspace(workspace)
         with connect(db, readonly=False) as con:
             if con.execute("SELECT COUNT(*) FROM person").fetchone()[0] == 0:
