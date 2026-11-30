@@ -44,6 +44,14 @@ REGION_ANCHORS = (
 )
 RELATIONSHIPS = ("self", "spouse", "partner", "child", "parent", "other")
 CONSENT = ("self", "parent_of_minor", "authorized_agent", "unconfirmed")
+# Allow-list used by every consent gate: anything else (typos, case, blanks,
+# NULL) counts as not consented. Keep in sync with ryd_reply.CONSENT_OK.
+CONSENT_OK = ("self", "parent_of_minor", "authorized_agent")
+
+
+def consent_ok(basis: object) -> bool:
+    """True only for an exact, known consented basis; fails closed otherwise."""
+    return basis in CONSENT_OK
 IDENT_KINDS = (
     "name",
     "alias",
@@ -210,6 +218,17 @@ def migrate(con: sqlite3.Connection) -> None:
         )
         ensure_column(con, "person", "active", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(con, "person", "drop_filed", "INTEGER NOT NULL DEFAULT 0")
+        # Stray values must not read as consented: normalise once (idempotent).
+        con.execute(
+            "UPDATE person SET consent_basis = 'unconfirmed' "
+            f"WHERE consent_basis IS NULL OR consent_basis NOT IN ({','.join('?' * len(CONSENT))})",
+            CONSENT,
+        )
+        con.execute(
+            "UPDATE person SET relationship = 'other' "
+            f"WHERE relationship IS NULL OR relationship NOT IN ({','.join('?' * len(RELATIONSHIPS))})",
+            RELATIONSHIPS,
+        )
     if "identifier" in tables:
         ensure_column(con, "identifier", "scan", "INTEGER NOT NULL DEFAULT 1")
     if "clock" in tables:
@@ -904,7 +923,7 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
         for person in list_people(con):
             if args.person_id and person["id"] != args.person_id:
                 continue
-            if not person.get("active", 1) or person.get("consent_basis") == "unconfirmed" \
+            if not person.get("active", 1) or not consent_ok(person.get("consent_basis")) \
                     or not person.get("intake_complete", 0):
                 continue
             for row in serpapi_check(list_idents(con, person["id"]), engines, api_key=api_key, budget=budget):
@@ -1271,7 +1290,7 @@ def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: s
     for person in people:
         on = " on" if selected_id == person["id"] else ""
         skip = ""
-        if person.get("consent_basis") == "unconfirmed" or not person.get("active", 1):
+        if not consent_ok(person.get("consent_basis")) or not person.get("active", 1):
             skip = " skip"
         base = {"roster": "/roster", "landscape": "/landscape"}.get(current, "/")
         href = f"{base}?p={person['id']}"
@@ -1821,7 +1840,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
     )
     flash_html = f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     consent_note = ""
-    if person and person.get("consent_basis") == "unconfirmed":
+    if person and not consent_ok(person.get("consent_basis")):
         consent_note = (
             '<p class="callout"><strong>Not scanned.</strong>'
             "<span>Set consent: they authorized you, or you are the parent of a minor. "
@@ -2038,7 +2057,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         for person in targets:
             if not person.get("active", 1):
                 continue
-            if person.get("consent_basis") == "unconfirmed":
+            if not consent_ok(person.get("consent_basis")):
                 print(f"# skip {person['legal_name']} (unconfirmed consent)", file=sys.stderr)
                 continue
             if not person.get("intake_complete", 0):
@@ -2481,7 +2500,7 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
     if filing:
         if not person.get("active", 1):
             raise ValueError("person is inactive")
-        if person.get("consent_basis") == "unconfirmed":
+        if not consent_ok(person.get("consent_basis")):
             raise ValueError("consent is unconfirmed; confirm it on the roster first")
         if not person.get("intake_complete", 0):
             raise ValueError("intake is incomplete; finish intake first")
@@ -2495,8 +2514,8 @@ def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
     if region not in laws.US_REGIONS:
         raise ValueError(f"{region or '(none)'} is not a US state or DC")
     person = law_person(con, person_id, filing=False)
-    basis = person.get("consent_basis") or "self"
-    if not person.get("active", 1) or basis == "unconfirmed":
+    basis = person.get("consent_basis")
+    if not person.get("active", 1) or not consent_ok(basis):
         raise ValueError("attestation needs an active person with confirmed consent")
     on = laws.parse_date(attested_on or local_today().isoformat()).isoformat()
     who = {"self": "The person", "parent_of_minor": "The parent or guardian",
@@ -2545,9 +2564,9 @@ def person_inbox(con: sqlite3.Connection, person_id: int) -> str | None:
 
 def default_filing_mode(person: dict[str, Any]) -> str | None:
     """Mode used when no record-filer note exists. Family files as the person (household inbox)."""
-    roster = person.get("consent_basis") or "self"
+    roster = person.get("consent_basis")
     rel = person.get("relationship") or "self"
-    if roster == "unconfirmed":
+    if not consent_ok(roster):
         return None
     if roster == "self" or rel == "self":
         return "self"

@@ -30,6 +30,9 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates"
 NOT_LEGAL = "This is not legal advice."
+# Consented bases; mirrors ryd.CONSENT_OK (a test keeps them in sync). Anything
+# else, including blanks and stray casing, fails closed.
+CONSENT_OK = ("self", "parent_of_minor", "authorized_agent")
 
 REPLY_CLASSES = (
     "bounced",
@@ -733,7 +736,7 @@ def _person(con: Any, person_id: int) -> dict[str, Any]:
     person = dict(row)
     if not person.get("active", 1):
         raise ValueError("person is inactive")
-    if person.get("consent_basis") == "unconfirmed":
+    if person.get("consent_basis") not in CONSENT_OK:
         raise ValueError("consent is unconfirmed")
     if not person.get("intake_complete", 0):
         raise ValueError("intake is incomplete")
@@ -830,7 +833,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
 def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
     person = dict(con.execute("SELECT * FROM person WHERE id = ?", (req["person_id"],)).fetchone())
     broker = _broker(con, int(req["broker_id"]))
-    if not person.get("active", 1) or person.get("consent_basis") == "unconfirmed" or not person.get("intake_complete", 0):
+    if not person.get("active", 1) or person.get("consent_basis") not in CONSENT_OK or not person.get("intake_complete", 0):
         raise ValueError("skip")
     return {
         "case_id": None,
