@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+We do not take removal requests by email. Please use our opt-out form.
+
+Example Broker
+sam.example@example.com

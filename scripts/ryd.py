@@ -1119,6 +1119,7 @@ def load_report(
         "drop_filed": drop_filed,
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": sum(1 for row in emails if not row["handled"]),
+        "queue": _safe_queue(con, pid, now.date()),
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
             not in (None, "0", "")
@@ -1130,6 +1131,29 @@ def load_report(
         + counts["leftover"]
         + counts["blocked"],
     }
+
+
+def _reply_module():
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import ryd_reply  # noqa: PLC0415
+    return ryd_reply
+
+
+def _safe_queue(con: sqlite3.Connection, person_id: int | None, today: date) -> dict[str, Any]:
+    """Read-only what's-next groups. Missing tables (old snapshots) yield an empty queue."""
+    try:
+        return _reply_module().public_queue(
+            _reply_module().build_queue(con, today=today, person_id=person_id)
+        )
+    except sqlite3.Error:
+        return {
+            "as_of": today.isoformat(),
+            "counts": {"needs_you": 0, "waiting": 0, "overdue": 0, "gone": 0},
+            "groups": {"needs_you": [], "waiting": [], "overdue": [], "gone": []},
+            "items": [],
+        }
 
 
 def cadence_label(hours: int | None) -> str:
@@ -1457,6 +1481,8 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
     </div>
   </section>
   {callout}
+  <h2>What's next</h2>
+  {_next_html(report)}
   <h2>Listings</h2>
   {listing_cards(report["listings"])}
   <div class="below">
@@ -1474,6 +1500,44 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
 </body>
 </html>
 """
+
+
+def _next_html(report: dict[str, Any]) -> str:
+    """Local dashboard groups. Vendor, status, and due date only."""
+    queue = report.get("queue") or {}
+    counts = queue.get("counts") or {}
+    groups = queue.get("groups") or {}
+    summary = (
+        f"{int(counts.get('needs_you', 0))} need you · "
+        f"{int(counts.get('waiting', 0))} waiting on a broker · "
+        f"{int(counts.get('overdue', 0))} overdue · "
+        f"{int(counts.get('gone', 0))} confirmed gone"
+    )
+    labels = (
+        ("needs_you", "Needs you"),
+        ("waiting", "Waiting on broker"),
+        ("overdue", "Overdue"),
+        ("gone", "Confirmed gone"),
+    )
+    blocks = [f"<p>{escape(summary)}. Nothing is sent automatically.</p>"]
+    for key, label in labels:
+        rows = groups.get(key) or []
+        body = []
+        for row in rows[:8]:
+            due = row.get("due_in") or ""
+            action = row.get("action") or ""
+            broker = row.get("broker") or ""
+            flag = "draft ready" if row.get("draft_ready") else ""
+            body.append(
+                "<li>" + escape(" · ".join(part for part in (broker, action, due, flag) if part)) + "</li>"
+            )
+        if not body:
+            body.append("<li>none</li>")
+        extra = len(rows) - 8
+        if extra > 0:
+            body.append(f"<li>+{extra} more</li>")
+        blocks.append(f"<h3>{escape(label)}</h3><ul>{''.join(body)}</ul>")
+    return "\n".join(blocks)
 
 
 def script_json(value: Any) -> str:
@@ -2986,6 +3050,147 @@ def cmd_law_event(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reply_db(args: argparse.Namespace) -> Path | None:
+    db = _law_db(args)
+    return db
+
+
+def _resolve_reply_target(con: sqlite3.Connection, args: argparse.Namespace) -> tuple[int, int]:
+    """Return (person_id, broker_id) from a case id or from explicit flags."""
+    if getattr(args, "case_id", None):
+        row = con.execute(
+            "SELECT person_id, broker_id FROM broker_case WHERE id = ?", (args.case_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no case {args.case_id}")
+        if args.person_id and int(args.person_id) != int(row["person_id"]):
+            raise ValueError("case belongs to a different person")
+        if args.broker and args.broker.strip():
+            bid = broker_id_for(con, args.broker.strip())
+            if bid != int(row["broker_id"]):
+                raise ValueError("case belongs to a different broker")
+        return int(row["person_id"]), int(row["broker_id"])
+    if not args.person_id or not args.broker:
+        raise ValueError("pass --case-id, or --person-id and --broker")
+    return int(args.person_id), broker_id_for(con, args.broker.strip())
+
+
+def cmd_reply(args: argparse.Namespace) -> int:
+    db = _reply_db(args)
+    if db is None:
+        return 1
+    mod = _reply_module()
+    try:
+        text, from_domain = "", ""
+        if args.file:
+            text, from_domain = mod.read_message(args.file)
+        elif args.text:
+            text = args.text
+        elif not args.filed:
+            print("pass --text, --file, or --filed", file=sys.stderr)
+            return 2
+        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        with connect(db, readonly=False) as con:
+            migrate(con)
+            person_id, broker_id = _resolve_reply_target(con, args)
+            if args.filed:
+                if not args.received:
+                    raise ValueError("pass --received YYYY-MM-DD, the date the broker got the request")
+                out = mod.open_filed(
+                    con, person_id=person_id, broker_id=broker_id, received_on=args.received,
+                    today=today, listing_id=args.listing_id, request_id=args.request_id,
+                )
+            else:
+                out = mod.record_reply(
+                    con, workspace=args.workspace, person_id=person_id, broker_id=broker_id,
+                    text=text, today=today, received_on=args.received, listing_id=args.listing_id,
+                    request_id=args.request_id, case_id=args.case_id, from_domain=from_domain,
+                )
+            con.commit()
+    except (ValueError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if args.json:
+        shown = {k: v for k, v in out.items() if k != "links"}
+        shown["links"] = [
+            {"host": link["host"], "ok_to_open": link["ok_to_open"], "reason": link["reason"]}
+            for link in out.get("links") or []
+        ]
+        print(json.dumps(shown, indent=2, sort_keys=True))
+    else:
+        sys.stdout.write(mod.format_reply(out))
+    return 0
+
+
+def cmd_recheck(args: argparse.Namespace) -> int:
+    db = _reply_db(args)
+    if db is None:
+        return 1
+    mod = _reply_module()
+    try:
+        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        with connect(db, readonly=False) as con:
+            migrate(con)
+            out = mod.recheck(con, case_id=args.case_id, outcome=args.outcome, today=today, note=args.note or "")
+            con.commit()
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    out.pop("person", None)
+    if args.json:
+        print(json.dumps(out, indent=2, sort_keys=True))
+    else:
+        print(
+            f"case {out['case_id']}: {out['previous_status']} -> {out['status']} ({out['action']}). "
+            "Nothing was sent."
+        )
+    return 0
+
+
+def cmd_mark_sent(args: argparse.Namespace) -> int:
+    db = _reply_db(args)
+    if db is None:
+        return 1
+    mod = _reply_module()
+    try:
+        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        with connect(db, readonly=False) as con:
+            migrate(con)
+            out = mod.mark_sent(con, case_id=args.case_id, today=today, step=args.step)
+            con.commit()
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(out, indent=2, sort_keys=True))
+    else:
+        print(out["note"])
+        if out.get("due_on"):
+            print(f"next due {out['due_on']}: {out['due_basis']}")
+    return 0
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    db = _reply_db(args)
+    if db is None:
+        return 1
+    mod = _reply_module()
+    try:
+        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        with connect(db, readonly=False) as con:
+            migrate(con)
+            queue = mod.prepare_next(con, today=today, person_id=args.person_id)
+            con.commit()
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(queue, indent=2, sort_keys=True))
+    else:
+        sys.stdout.write(mod.format_queue(queue))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="ryd",
@@ -3073,6 +3278,45 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--backend", choices=("auto", "pillow", "stdlib"), default="auto")
     rp.add_argument("--no-emoji", action="store_true")
     rp.set_defaults(func=cmd_report)
+
+    ry = sub.add_parser("reply", help="classify a broker reply and update the case")
+    ry.add_argument("--workspace", type=Path, required=True)
+    ry.add_argument("--case-id", type=int)
+    ry.add_argument("--person-id", type=int)
+    ry.add_argument("--broker")
+    ry.add_argument("--listing-id", type=int)
+    ry.add_argument("--request-id", type=int)
+    ry.add_argument("--text", help="pasted reply text")
+    ry.add_argument("--file", type=Path, help="a .eml or .txt reply")
+    ry.add_argument("--received", help="YYYY-MM-DD the broker received the request")
+    ry.add_argument("--on", help="YYYY-MM-DD the reply arrived (default today)")
+    ry.add_argument("--filed", action="store_true", help="record a sent opt-out that has no reply yet")
+    ry.add_argument("--json", action="store_true")
+    ry.set_defaults(func=cmd_reply)
+
+    rk = sub.add_parser("recheck", help="record a fresh search or URL check")
+    rk.add_argument("--workspace", type=Path, required=True)
+    rk.add_argument("--case-id", type=int, required=True)
+    rk.add_argument("--outcome", required=True, choices=("missing", "present"))
+    rk.add_argument("--on", help="YYYY-MM-DD of the check (default today)")
+    rk.add_argument("--note", default="")
+    rk.add_argument("--json", action="store_true")
+    rk.set_defaults(func=cmd_recheck)
+
+    ms = sub.add_parser("mark-sent", help="record that the person sent the current draft")
+    ms.add_argument("--workspace", type=Path, required=True)
+    ms.add_argument("--case-id", type=int, required=True)
+    ms.add_argument("--step", choices=("follow_up", "final_notice", "regulator", "appeal"))
+    ms.add_argument("--on", help="YYYY-MM-DD the person sent it (default today)")
+    ms.add_argument("--json", action="store_true")
+    ms.set_defaults(func=cmd_mark_sent)
+
+    nx = sub.add_parser("next", help="what's next: needs you, waiting, overdue, confirmed gone")
+    nx.add_argument("--workspace", type=Path, required=True)
+    nx.add_argument("--person-id", type=int)
+    nx.add_argument("--on", help="YYYY-MM-DD to plan as of (default today)")
+    nx.add_argument("--json", action="store_true")
+    nx.set_defaults(func=cmd_next)
 
     lv = sub.add_parser("law-validate", help="check US state law packs against the schema")
     lv.add_argument("--packs", type=Path, help="pack directory (default laws/packs)")

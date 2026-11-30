@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+Thanks for the note about the weather in the sample city. Have a good week.
+
+Example Broker
+sam.example@example.com

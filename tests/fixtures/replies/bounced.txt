@@ -1,0 +1,8 @@
+From: Mail Delivery System <mailer-daemon@example.com>
+To: sam.example@example.com
+Subject: Undeliverable: opt-out for Sam Example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Your message was not delivered. This is a permanent error.
+The mailbox is unavailable.

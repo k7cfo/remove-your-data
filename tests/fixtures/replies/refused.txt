@@ -1,0 +1,6 @@
+Hello Sam Example,
+
+We are unable to delete the information you asked about. Your request is denied.
+
+Example Broker
+sam.example@example.com

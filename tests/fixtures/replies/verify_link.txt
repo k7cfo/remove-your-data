@@ -1,0 +1,7 @@
+Hello Sam Example,
+
+Click this link to verify your email and confirm your opt-out:
+https://www.example.com/optout/confirm?token=sample
+
+Example Broker
+sam.example@example.com
