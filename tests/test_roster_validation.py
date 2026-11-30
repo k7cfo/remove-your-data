@@ -32,6 +32,15 @@ class NormalizeTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(ryd.normalize_ident("phone", raw), "4045550100")
 
+    def test_phone_hash_extension_is_cut(self) -> None:
+        for raw in ("+1 404 555 0100 #12", "404-555-0100#9"):
+            with self.subTest(raw=raw):
+                self.assertEqual(ryd.normalize_ident("phone", raw), "4045550100")
+
+    def test_unparseable_keep_value_does_not_raise(self) -> None:
+        self.assertEqual(ryd.normalize_ident("keep_host", "["), "[")
+        self.assertEqual(ryd.normalize_ident("keep_url", "["), "[")
+
     def test_keep_host_reduces_to_a_bare_host(self) -> None:
         for raw in (
             "example.com",

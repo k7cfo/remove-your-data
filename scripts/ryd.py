@@ -641,7 +641,7 @@ def normalize_ident(kind: str, value: str) -> str:
     # accents) so the same identifier typed two ways is stored once.
     text = " ".join(unicodedata.normalize("NFKC", value).strip().split())
     if kind == "phone":
-        digits = "".join(c for c in PHONE_EXT_RE.sub("", text) if c in "0123456789")
+        digits = "".join(c for c in PHONE_EXT_RE.sub("", text.split("#", 1)[0]) if c in "0123456789")
         # +1 404 555 0100 and 404-555-0100 are the same US number.
         if len(digits) == 11 and digits.startswith("1"):
             digits = digits[1:]
@@ -651,10 +651,16 @@ def normalize_ident(kind: str, value: str) -> str:
     if kind in KEEP_KINDS:
         raw = text.casefold()
         if kind == "keep_url":
-            parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+            try:
+                parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+            except ValueError:
+                return raw.rstrip("/")  # unparseable (e.g. "["): keep the typed text as before
             return (parsed.geturl() if "://" in raw else raw).rstrip("/")
         # keep_host: reduce any URL, host:port or user@host form to a bare host.
-        host = (urlparse(raw if "://" in raw else f"//{raw}").hostname or "").rstrip(".")
+        try:
+            host = (urlparse(raw if "://" in raw else f"//{raw}").hostname or "").rstrip(".")
+        except ValueError:
+            host = raw.rstrip(".")  # unparseable (e.g. "["): keep the typed text as before
         if host.startswith("www."):
             host = host[4:]
         return host
