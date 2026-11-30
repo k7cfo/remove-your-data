@@ -1392,7 +1392,7 @@ def _select_legal_basis(letter: str, region: str) -> str:
     chosen: list[str] = []
     if region == "CA":
         chosen = [b for b in bullets if b.startswith("- California")]
-    elif region:
+    elif region in _laws().US_REGIONS:
         chosen = [b for b in bullets if b.startswith("- Other US")]
     if chosen:
         replacement = "Legal basis:\n" + "\n".join(chosen) + "\n"
@@ -1423,9 +1423,9 @@ def _render_regulator(mapping: dict[str, str]) -> str:
         "[url]": mapping["listing"],
         "[city, region]": "as shown on the listing",
         "[phone last 4 / street, only if shown]": "only what the listing already shows",
-        "[date, request id, mailbox used]": "see the local ledger",
-        "[date, or \"broker never sent a link\"]": "see the local ledger",
-        "[date, destination, message-id]": "see the local ledger",
+        "[date, request id, mailbox used]": "[date and form used]",
+        "[date, or \"broker never sent a link\"]": "[date verified, or broker never sent a link]",
+        "[date, destination, message-id]": "[date and where it was sent]",
         "[date, what is still shown]": "recheck still shows the listing",
         "[state]": "the person's state of residence",
         "[name as listed]": mapping["name"],
@@ -1437,6 +1437,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     note = (
         f"{NOT_LEGAL}\n\n"
         "Do not send this unless the person approves it. "
+        "Fill the bracketed lines before sending. "
         f"Basis: {mapping['basis']}\n\n"
     )
     return note + letter + "\n"

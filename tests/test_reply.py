@@ -308,6 +308,22 @@ class LoopTests(unittest.TestCase):
             self.assertIn(label, unknown)
         self.assertNotIn("keep the lines", unknown)
 
+    def test_regulator_basis_is_us_only_for_us_regions_and_placeholders_are_bracketed(self) -> None:
+        row = {
+            "broker": "Example Broker", "name": "Sam Example",
+            "listing_url": "https://x.test/a", "received_on": "2026-01-02",
+        }
+        for region in ("ON", "EU"):
+            text = ryd_reply.render_draft("regulator", {**row, "region": region}, "basis")
+            for label in ("California resident", "Other US", "EU/EEA"):
+                self.assertIn(label, text, region)
+        tx = ryd_reply.render_draft("regulator", {**row, "region": "GA"}, "basis")
+        self.assertIn("Other US", tx)
+        self.assertNotIn("EU/EEA", tx)
+        self.assertNotIn("local ledger", tx)
+        self.assertIn("[date and form used]", tx)
+        self.assertIn("Fill the bracketed lines", tx)
+
     def test_business_day_opt_out_clock(self) -> None:
         expected = ryd_laws.compute_clocks(
             ryd_laws.load_packs()["us-ca"], "2026-01-02", ["opt_out"],
