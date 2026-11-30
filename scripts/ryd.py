@@ -2498,7 +2498,7 @@ def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
     basis = person.get("consent_basis") or "self"
     if not person.get("active", 1) or basis == "unconfirmed":
         raise ValueError("attestation needs an active person with confirmed consent")
-    on = laws.parse_date(attested_on or local_today().isoformat()).isoformat()
+    on = laws.parse_date(attested_on if attested_on is not None else local_today().isoformat()).isoformat()
     who = {"self": "The person", "parent_of_minor": "The parent or guardian",
            "authorized_agent": "The household helper or authorized agent, on the person's word,"}[basis]
     statement = f"{who} stated the person is a resident of {laws.US_REGIONS[region]}."
@@ -2754,7 +2754,7 @@ def create_law_request(
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
     out = {"id": rid, "text": text, "plan": plan, "clocks": []}
-    if received_on:
+    if received_on is not None:
         out["clocks"] = law_request_event(con, rid, "received", received_on, packs=packs)["clocks"]
     return out
 
@@ -3037,7 +3037,7 @@ def cmd_law_event(args: argparse.Namespace) -> int:
                 print(out["text"])
                 return 0
             res = law_request_event(con, args.request_id, args.event,
-                                    args.date or local_today().isoformat())
+                                    args.date if args.date is not None else local_today().isoformat())
             con.commit()
     except (ValueError, laws.LawError) as exc:
         print(exc, file=sys.stderr)

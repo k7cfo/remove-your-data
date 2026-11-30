@@ -92,6 +92,19 @@ class CliBoundsTests(support.WorkspaceCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn("expected YYYY-MM-DD", err)
 
+    def test_empty_law_dates_are_rejected_not_today_or_ignored(self) -> None:
+        pid = self.person()
+        ws = str(self.workspace)
+        for argv in (
+            ("attest-residency", "--person-id", str(pid), "--region", "GA", "--confirm", "--on", ""),
+            ("law-event", "--request-id", "1", "--event", "closed", "--date", ""),
+            ("law-request", "--person-id", str(pid), "--controller", "Acme", "--received", ""),
+        ):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_cli(argv[0], "--workspace", ws, *argv[1:])
+                self.assertNotEqual(code, 0)
+                self.assertIn("expected YYYY-MM-DD", err)
+
 
 if __name__ == "__main__":
     unittest.main()
