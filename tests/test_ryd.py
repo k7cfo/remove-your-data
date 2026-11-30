@@ -7,6 +7,7 @@ import http.client
 import importlib.util
 import io
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -114,12 +115,15 @@ class WorkspaceTests(WorkspaceCase):
 
     def test_workspace_inside_clone_is_refused(self) -> None:
         target = REPO / "privacy-takedown-test"
+        self.addCleanup(shutil.rmtree, target, ignore_errors=True)
         with self.assertRaisesRegex(ValueError, "outside this git clone"):
             ryd.init_workspace(target)
         self.assertFalse(target.exists())
 
     def test_real_workspace_cannot_preview_off_loopback(self) -> None:
-        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False):
+        # If the guard regresses, serve() must not bind and block CI in serve_forever.
+        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False), \
+                mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=AssertionError("must not bind")):
             with self.assertRaises(SystemExit) as raised:
                 ryd.serve(self.db, "0.0.0.0", 0, allow_preview=True)
         self.assertEqual(raised.exception.code, 2)

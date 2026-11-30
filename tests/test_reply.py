@@ -230,6 +230,7 @@ class LoopTests(unittest.TestCase):
         with self.connect() as con:
             ryd.create_law_request(
                 con, pid, "Example Broker", rights=["delete"], received_on="2026-01-05",
+                today=date(2026, 3, 1),
             )
             con.commit()
             queue = ryd_reply.build_queue(con, today=date(2026, 1, 10), person_id=pid)

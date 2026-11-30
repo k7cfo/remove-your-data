@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -520,7 +521,9 @@ class LedgerTests(unittest.TestCase):
 
         def run(*argv):
             out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            # Pin "today" so pack selection (review_by) cannot expire under the test.
+            with mock.patch.object(ryd, "local_today", return_value=date(2026, 11, 2)), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = ryd.main(list(argv))
             return code, out.getvalue(), err.getvalue()
 
