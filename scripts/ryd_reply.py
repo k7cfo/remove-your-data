@@ -217,7 +217,11 @@ RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
 RELIST_DAYS = 90
-URL_RE = re.compile(r"https?://[^\s<>\"']+")
+# No whitespace, control, bidi or zero-width characters, and a length cap, so a
+# hostile message cannot smuggle terminal escapes or 10 kB of text into a link.
+URL_RE = re.compile(
+    r"https?://[^\s<>\"'\x00-\x1f\x7f-\x9f​-‏ -‮⁠-⁯﻿]{1,2000}"
+)
 STATUS_FOR = {
     "removed": "claimed_removed",
     "no_record": "needs_you",
@@ -252,6 +256,16 @@ def parse_day(value: str | date | None, fallback: date | None = None) -> date:
             raise ValueError("missing date")
         return fallback
     return laws.parse_date(value)
+
+
+def display_safe(text: Any, limit: int = 80) -> str:
+    """Printable, single-line, bounded text for anything taken from a message."""
+    hidden = "​‎‏⁠﻿"
+    clean = "".join(ch if ch.isprintable() and ch not in hidden else " " for ch in str(text or ""))
+    clean = " ".join(clean.split())
+    if len(clean) > limit:
+        clean = clean[: max(limit - 3, 0)] + "..."
+    return clean
 
 
 def sha256_text(text: str) -> str:
@@ -409,10 +423,12 @@ def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
     allowed.discard("")
     rows = []
     for url in extract_urls(text):
-        host = _host(url)
-        reg = registrable(host)
+        raw_host = _host(url)
+        reg = registrable(raw_host)
+        host = display_safe(raw_host)
+        url = display_safe(url, 200)
         if not host:
-            rows.append({"url": url, "host": "", "ok_to_open": False, "reason": "unparsed host"})
+            rows.append({"url": display_safe(url, 200), "host": "", "ok_to_open": False, "reason": "unparsed host"})
             continue
         if reg in SHORTENERS or host in SHORTENERS:
             rows.append({
@@ -449,7 +465,7 @@ def guidance_for(result: dict[str, Any], links: list[dict[str, Any]]) -> list[st
         lines.extend(VERIFY_GUIDANCE)
         for link in links:
             flag = "open only if you re-check the host" if link["ok_to_open"] else "do not open"
-            lines.append(f"{flag}: {link['host'] or link['url']} ({link['reason']})")
+            lines.append(f"{flag}: {display_safe(link['host'] or link['url'])} ({link['reason']})")
     if cls == "unknown":
         lines.extend(UNKNOWN_GUIDANCE)
     if cls == "use_form":
@@ -1560,12 +1576,12 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
 def format_reply(out: dict[str, Any]) -> str:
     lines = [
         f"case {out['case_id']}: {out.get('reply_class') or 'filed'} -> {out.get('status')}",
-        f"explanation: {out.get('explanation', '')}",
+        f"explanation: {display_safe(out.get('explanation', ''), 200)}",
     ]
     if out.get("matched_phrases"):
-        lines.append("matched: " + "; ".join(out["matched_phrases"]))
+        lines.append("matched: " + display_safe("; ".join(out["matched_phrases"]), 200))
     for row in out.get("also_matched") or []:
-        lines.append(f"also matched: {row['reply_class']} ({row['phrase']})")
+        lines.append(f"also matched: {display_safe(row['reply_class'], 40)} ({display_safe(row['phrase'])})")
     nxt = out.get("next") or {}
     if nxt:
         lines.append(
