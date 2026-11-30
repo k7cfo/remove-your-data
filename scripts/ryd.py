@@ -117,14 +117,18 @@ def utc_iso(dt: datetime | None = None) -> str:
 def parse_utc(value: str | None) -> datetime | None:
     if not value:
         return None
-    raw = value.strip().replace("Z", "+00:00")
+    raw = value.strip().replace("Z", "+00:00").replace("z", "+00:00")
     try:
         dt = datetime.fromisoformat(raw)
-    except ValueError:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+
+
+def is_paused(settings: dict[str, str]) -> bool:
+    return _report_module().is_paused(settings)
 
 
 def connect(db: Path, readonly: bool) -> sqlite3.Connection:
@@ -254,6 +258,8 @@ def get_settings(con: sqlite3.Connection) -> dict[str, str]:
     for key in SETTINGS_DEFAULTS:
         if key in rows and rows[key] not in (None, ""):
             out[key] = str(rows[key])
+    if out["refresh_seconds"] not in ("0", "15", "30", "60", "120"):
+        out["refresh_seconds"] = SETTINGS_DEFAULTS["refresh_seconds"]
     return out
 
 
@@ -888,7 +894,7 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=True) as con:
         settings = get_settings(con)
-        if settings.get("paused") in ("1", "true", "yes"):
+        if is_paused(settings):
             print("# paused=1", file=sys.stderr)
             return 0
         if settings.get("anonymity_mode") == "max" and not args.allow_max:
@@ -996,8 +1002,8 @@ def load_report(
           c.id, c.kind, c.legal_basis, c.started_at_utc, c.due_at_utc,
           c.status, c.notes, b.name AS broker, l.url AS listing_url
         FROM clock c
-        LEFT JOIN broker b ON b.id = c.broker_id
         LEFT JOIN listing l ON l.id = c.listing_id
+        LEFT JOIN broker b ON b.id = COALESCE(c.broker_id, l.broker_id)
     """
     clocks_sql += " WHERE c.person_id = ?"
     clock_args: tuple[Any, ...] = (pid,)
@@ -1014,7 +1020,7 @@ def load_report(
         )
         if clock["status"] in ("open", "overdue"):
             open_clocks.append(clock)
-            if clock["overdue"] or clock["status"] == "overdue":
+            if clock["overdue"]:
                 overdue.append(clock)
     listings: list[dict[str, Any]] = []
     leftovers: list[dict[str, Any]] = []
@@ -1092,6 +1098,12 @@ def load_report(
                 (pid,),
             )
         ]
+    unhandled_mail = 0
+    if pid:
+        unhandled_mail = con.execute(
+            "SELECT COUNT(*) FROM email_event WHERE person_id = ? AND handled = 0",
+            (pid,),
+        ).fetchone()[0]
     drop_filed = bool(person and person.get("drop_filed"))
     next_due = None
     for clock in open_clocks:
@@ -1118,7 +1130,7 @@ def load_report(
         "log": log,
         "drop_filed": drop_filed,
         "next_due": utc_iso(next_due) if next_due else None,
-        "unhandled_mail": sum(1 for row in emails if not row["handled"]),
+        "unhandled_mail": unhandled_mail,
         "queue": _safe_queue(con, pid, now.date()),
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
@@ -1355,7 +1367,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         "report",
     )
     scans = ident_line(report.get("identifiers") or [])
-    paused = settings.get("paused") in ("1", "true", "yes")
+    paused = is_paused(settings)
     pause_banner = (
         '<div class="callout"><strong>Routine paused.</strong>'
         "<span>The agent should not search or file until you unpause in Settings.</span></div>"
@@ -1926,7 +1938,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
             ("120", "2 min"),
         )
     )
-    paused = settings.get("paused") in ("1", "true", "yes")
+    paused = is_paused(settings)
     flash_html = (
         f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     )
@@ -2020,7 +2032,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=True) as con:
         settings = get_settings(con)
-        if settings.get("paused") in ("1", "true", "yes"):
+        if is_paused(settings):
             print("# paused=1 — unpause with: ryd.py settings --paused 0", file=sys.stderr)
             return 0
         for key, _how in load_dead_urls():
@@ -2153,9 +2165,10 @@ def trusted_request_host(handler: BaseHTTPRequestHandler) -> bool:
 def person_query(qs: dict[str, list[str]]) -> int | None:
     raw = (qs.get("p") or [None])[0]
     try:
-        return int(raw) if raw else None
+        n = int(raw) if raw else None
     except (TypeError, ValueError):
         return None
+    return n if n is not None and 0 < n < 2**63 else None
 
 
 class Handler(BaseHTTPRequestHandler):

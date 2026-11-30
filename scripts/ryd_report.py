@@ -43,14 +43,20 @@ RELATION_LABEL = {"self": "You", "spouse": "Spouse", "partner": "Partner",
 MAX_ROWS = 12
 
 
+def is_paused(settings: dict[str, Any] | None) -> bool:
+    return str((settings or {}).get("paused") or "").strip().lower() in ("1", "true", "yes")
+
+
 def _parse(iso: str | None) -> datetime | None:
     if not iso:
         return None
     try:
-        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-    except ValueError:
+        dt = datetime.fromisoformat(iso.strip().replace("Z", "+00:00").replace("z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError, AttributeError):
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def human_delta(iso: str | None, now: datetime) -> str:
@@ -138,7 +144,7 @@ def card_model(report: dict[str, Any], *, names: str = "label",
         "next_due_utc": report.get("next_due"),
         "overdue_clocks": len(report.get("overdue", [])),
         "open_leftovers": len(report.get("leftovers", [])),
-        "paused": report.get("settings", {}).get("paused") == "1",
+        "paused": is_paused(report.get("settings")),
         "next_counts": {
             key: int((report.get("queue") or {}).get("counts", {}).get(key, 0))
             for key in ("needs_you", "waiting", "overdue", "gone")
@@ -218,10 +224,13 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     """Session-start recap. Short, deterministic, includes the honesty rules."""
     now = now or datetime.now(timezone.utc)
     s = report.get("settings", {})
+    who = report.get("person") or {}
+    cadence = who.get("cadence_hours") or s.get("cadence_hours", "?")
+    anonymity = who.get("anonymity_mode") or s.get("anonymity_mode", "?")
     lines = [
         f"RYD RECAP  ledger #{m['digest']}  as of {m['as_of_utc']}",
         f"people: {len(report['people'])}  | focus: {m['who']} | paused: {'yes' if m['paused'] else 'no'} | "
-        f"cadence: {s.get('cadence_hours', '?')}h | anonymity: {s.get('anonymity_mode', '?')}",
+        f"cadence: {cadence}h | anonymity: {anonymity}",
         f"state: {_summary_line(m)}",
     ]
     if not report["people"]:
