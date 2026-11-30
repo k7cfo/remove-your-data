@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-ct",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -13,12 +13,12 @@
   "law": {
     "name": "Connecticut Data Privacy Act",
     "citation": "Conn. Gen. Stat. 42-515 et seq.",
-    "law_version": "as read 2026-10-29",
+    "law_version": "as read 2026-11-30",
     "effective_date": "2023-07-01",
     "effective_date_source": "CT-stat"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,41 +29,49 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Deletion scope now cites P.A. 26-64 sec. 13 (42-518(a)(3) as amended, effective 2026-10-01: also collated or for-sale public information and inferences from it) with an explanatory note; recorded the two rights added by P.A. 25-113 sec. 8 (profiling explanation, list of third-party buyers; effective 2026-07-01) in notes because rights.* has no slot for them; CT-stat now supports effective_date (its History lines say P.A. 22-15 effective July 1, 2023). Response, extension and appeal clocks (45/45/60) re-read in the amended text and unchanged. All three sources re-fetched, hashes unchanged."
     }
   ],
   "sources": [
     {
       "id": "CT-stat",
-      "title": "Connecticut General Statutes chapter 743jj (current)",
+      "title": "Connecticut General Statutes chapter 743jj (current; shows text before P.A. 25-113 and 26-64, see the 2026 Supplement note on the page)",
       "url": "https://www.cga.ct.gov/current/pub/chap_743jj.htm",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "ff6266b5a7ba0087ec489b463e1cff1cca3dd7be874a488aec01585d5396e633",
       "supports": [
         "response",
         "extension",
         "appeal",
         "delete_scope",
-        "authorized_agent"
+        "authorized_agent",
+        "effective_date"
       ]
     },
     {
       "id": "CT-pa25",
       "title": "Connecticut Public Act 25-113",
       "url": "https://www.cga.ct.gov/2025/ACT/PA/PDF/2025PA-00113-R00SB-01295-PA.PDF",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "bd8bf2c8453c5cd1b74cb5c1e14fcd1851ecd71a9defcdd771b87dfe091a474a",
       "supports": [
-        "amendments"
+        "amendments",
+        "rights_added"
       ]
     },
     {
       "id": "CT-pa26",
       "title": "Connecticut Public Act 26-64",
       "url": "https://www.cga.ct.gov/2026/ACT/PA/PDF/2026PA-00064-R00SB-00004-PA.PDF",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "dadca977dba5e7b6c29ef47d258a97c05ade1af6567d41b3656773eb5be6edc6",
       "supports": [
-        "amendments"
+        "amendments",
+        "delete_scope"
       ]
     }
   ],
@@ -104,8 +112,9 @@
   },
   "deletion_scope": {
     "value": "all_personal_data",
-    "source": "CT-stat",
-    "cite": "42-518(a)"
+    "source": "CT-pa26",
+    "cite": "42-518(a)(3), as amended by P.A. 26-64 sec. 13 (effective 2026-10-01)",
+    "note": "From 2026-10-01 deletion also covers (B) publicly available information that is collated and combined to create a consumer profile made available on a publicly accessible web site, or is made available for sale, and (C) any inference generated from that information. This matters for people-search profiles built from public records."
   },
   "clocks": {
     "response": {
@@ -140,6 +149,8 @@
   },
   "notes": [
     "PA 25-113 changed applicability thresholds from 2026-07-01; response and appeal clocks unchanged.",
-    "PA 26-64 amends 42-518(a) effective 2026-10-01 and adds a data-broker mechanism from 2028-10-01 (not modeled)."
+    "PA 26-64 amends 42-518(a) effective 2026-10-01 and adds a data-broker mechanism from 2028-10-01 (not modeled).",
+    "P.A. 25-113 sec. 8 (effective 2026-07-01) adds to 42-518(a): (6) if personal data were processed for profiling in furtherance of an automated decision with a legal or similarly significant effect, the right (if feasible) to question the result and be informed of the reason, and (7) the right to obtain a list of the third parties to which the controller has sold the consumer's personal data (or, if no such list is kept, all third parties to which it has sold personal data). The pack's rights table has no slot for these two; they are not requested by the generated letters.",
+    "P.A. 26-64 sec. 13 (effective 2026-10-01) rewrites 42-518(a)(3) so the right to delete reaches collated or for-sale public information and inferences drawn from it (see deletion_scope.note). Only subsection (a) is amended: the 45-day response, single 45-day extension and 60-day appeal answer are unchanged in the amended text. The chapter page cited as CT-stat still shows the earlier wording; the two Public Acts are the controlling source for these amendments."
   ]
 }
