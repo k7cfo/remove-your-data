@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
+from __future__ import annotations
+
+import contextlib
+import io
+import unittest
+
+import test_ryd as support
+
+
+ryd = support.ryd
+
+
+class NextPreviewTests(support.WorkspaceCase):
+    def cli(self, *argv: str) -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ryd.main(list(argv))
+        return code, out.getvalue() + err.getvalue()
+
+    def setUp(self) -> None:
+        super().setUp()
+        with self.connect() as con:
+            self.pid = support.add_primary(con)
+            con.commit()
+        ws = str(self.workspace)
+        self.cli("attest-residency", "--workspace", ws, "--person-id", str(self.pid), "--region", "CA", "--confirm")
+        code, out = self.cli("reply", "--workspace", ws, "--person-id", str(self.pid), "--broker", "Acme",
+                             "--filed", "--received", "2026-11-30")
+        self.assertEqual(code, 0, out)
+
+    def state(self) -> tuple:
+        with self.connect(readonly=True) as con:
+            return (
+                [tuple(r) for r in con.execute("SELECT id, draft_kind, draft_status, silence_rung FROM broker_case")],
+                con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0],
+            )
+
+    def test_future_on_previews_without_writing(self) -> None:
+        ws = str(self.workspace)
+        before = self.state()
+        code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2027-01-20")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 overdue", out)
+        self.assertEqual(self.state(), before)
+        code, out = self.cli("mark-sent", "--workspace", ws, "--case-id", "1")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("no draft is awaiting approval", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

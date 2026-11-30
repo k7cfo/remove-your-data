@@ -1458,8 +1458,22 @@ def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[
     return row
 
 
-def prepare_next(con: Any, *, today: date | None = None, person_id: int | None = None) -> dict[str, Any]:
-    """Compute the queue, store any draft as awaiting approval, and do not send it."""
+def prepare_next(
+    con: Any, *, today: date | None = None, person_id: int | None = None, persist: bool = True,
+) -> dict[str, Any]:
+    """Compute the queue, store any draft as awaiting approval, and do not send it.
+
+    With persist=False (a preview as of another date) nothing is written: the same
+    work runs inside a savepoint that is rolled back, so the queue and draft text
+    are returned but no case, draft or action_log row survives.
+    """
+    if not persist:
+        con.execute("SAVEPOINT next_preview")
+        try:
+            return prepare_next(con, today=today, person_id=person_id, persist=True)
+        finally:
+            con.execute("ROLLBACK TO next_preview")
+            con.execute("RELEASE next_preview")
     today = today or utcnow().date()
     when = f"{today.isoformat()}T12:00:00Z"
     if not _table(con, "broker_case"):

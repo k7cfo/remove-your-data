@@ -3179,7 +3179,8 @@ def cmd_next(args: argparse.Namespace) -> int:
         today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
-            queue = mod.prepare_next(con, today=today, person_id=args.person_id)
+            queue = mod.prepare_next(con, today=today, person_id=args.person_id,
+                                     persist=today == mod.utcnow().date())
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
