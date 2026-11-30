@@ -39,7 +39,7 @@ ALLOWED_SCHEMES = ("https",)
 MAX_BYTES = 5_000_000
 FETCH_DEADLINE_S = 30.0
 FIELD_LIMIT = 1_000_000
-PRINTABLE_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
+PRINTABLE_HOST_RE = re.compile(r"^[a-z0-9._-]+$")  # underscore is not valid DNS but is used in practice
 
 HOST_RE = re.compile(
     r"https?://[^\s)|]+|[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
@@ -112,14 +112,21 @@ def fetch_csv(url: str, deadline_s: float | None = None) -> str:
 
 
 def hosts_from_csv(body: str) -> set[str]:
+    return hosts_and_skipped(body)[0]
+
+
+def hosts_and_skipped(body: str) -> tuple[set[str], int]:
+    """Hosts in the CSV plus how many rows the parser had to skip (csv.Error does not
+    resync inside a quoted field, so one bad row can swallow the rows after it)."""
     csv.field_size_limit(FIELD_LIMIT)
+    skipped = 0
     reader = csv.DictReader(io.StringIO(body), dialect=csv.excel)
     hosts: set[str] = set()
     try:
         if not reader.fieldnames:
-            return hosts
+            return hosts, skipped
     except csv.Error:
-        return hosts
+        return hosts, 1
     fields = [f for f in reader.fieldnames if f]
     urlish = [
         f
@@ -133,6 +140,7 @@ def hosts_from_csv(body: str) -> set[str]:
         except StopIteration:
             break
         except csv.Error:
+            skipped += 1
             continue  # one oversized or malformed row must not abort the run
         for key in use:
             val = (row.get(key) or "").strip()
@@ -144,7 +152,7 @@ def hosts_from_csv(body: str) -> set[str]:
                 continue
             if host:
                 hosts.add(host)
-    return hosts
+    return hosts, skipped
 
 
 def printable_host(host: str) -> str:
@@ -188,17 +196,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"# failed {args.fallback}: {exc2}", file=sys.stderr)
                 return 1
 
-    registry = hosts_from_csv(body)
+    registry, skipped = hosts_and_skipped(body)
     if not registry and args.fallback and src != args.fallback:
         print(f"# empty {src}; trying {args.fallback}", file=sys.stderr)
         try:
             body = fetch_csv(args.fallback)
             src = args.fallback
-            registry = hosts_from_csv(body)
+            registry, skipped = hosts_and_skipped(body)
         except Exception as exc:
             print(f"# failed {args.fallback}: {exc}", file=sys.stderr)
             return 1
 
+    if skipped:
+        print(f"# skipped {skipped} rows", file=sys.stderr)
+        if not registry:
+            print("# no hosts found and rows were skipped: the registry file looks damaged", file=sys.stderr)
+            return 1
     missing = sorted(h for h in registry if h not in known)
     print(f"# source {src}")
     print(f"# registry hosts {len(registry)}")

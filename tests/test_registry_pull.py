@@ -174,6 +174,35 @@ class CsvHardeningTests(unittest.TestCase):
             self.assertIn("ok.example", text.splitlines())
             self.assertIn("xn--bad-cma.example", text.splitlines())
 
+    def test_swallowed_rows_are_counted_and_total_loss_fails(self) -> None:
+        body = 'Name,Website\nbad,"' + "a" * 1_200_000 + '\nmore\n"\ngood1,https://good1.example/\n'
+        hosts, skipped = registry_pull.hosts_and_skipped(body)
+        self.assertEqual(hosts, set())
+        self.assertGreaterEqual(skipped, 1)
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            path = Path(tmp) / "r.csv"
+            path.write_text(body, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = registry_pull.main(["--csv", str(path), "--fallback", str(path)])
+            self.assertNotEqual(rc, 0)
+            self.assertRegex(err.getvalue(), r"# skipped \d+ rows")
+
+    def test_partial_skip_reports_but_succeeds(self) -> None:
+        body = "Name,Website\nbad," + "a" * 1_200_000 + "\ngood,https://good.example/\n"
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            path = Path(tmp) / "r.csv"
+            path.write_text(body, encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = registry_pull.main(["--csv", str(path), "--fallback", str(path)])
+            self.assertEqual(rc, 0)
+            self.assertIn("good.example", out.getvalue())
+            self.assertIn("# skipped 1 rows", err.getvalue())
+
+    def test_underscore_hosts_are_printed(self) -> None:
+        self.assertEqual(registry_pull.printable_host("my_broker.example"), "my_broker.example")
+
     def test_printable_host(self) -> None:
         self.assertEqual(registry_pull.printable_host("a-b.example"), "a-b.example")
         self.assertEqual(registry_pull.printable_host("a\nb.example"), "")
