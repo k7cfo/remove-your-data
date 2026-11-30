@@ -287,6 +287,10 @@ CREATE INDEX IF NOT EXISTS idx_broker_reply_case ON broker_reply(case_id);
 CREATE INDEX IF NOT EXISTS idx_listing_status ON listing(person_id, status);
 CREATE INDEX IF NOT EXISTS idx_clock_due ON clock(status, due_at_utc);
 CREATE INDEX IF NOT EXISTS idx_action_when ON action_log(occurred_at_utc);
+CREATE INDEX IF NOT EXISTS idx_clock_person ON clock(person_id, due_at_utc);
+CREATE INDEX IF NOT EXISTS idx_email_event_person ON email_event(person_id, received_at_utc);
+CREATE INDEX IF NOT EXISTS idx_action_person ON action_log(person_id, occurred_at_utc);
+CREATE INDEX IF NOT EXISTS idx_leftover_open ON leftover(listing_id) WHERE open = 1;
 CREATE INDEX IF NOT EXISTS idx_ident_person ON identifier(person_id, kind);
 CREATE INDEX IF NOT EXISTS idx_filing_authority_person ON filing_authority(person_id);
 CREATE INDEX IF NOT EXISTS idx_privacy_request_person ON privacy_request(person_id, broker_id);
@@ -321,7 +325,10 @@ SELECT
   l.url AS listing_url,
   b.name AS broker,
   c.notes,
-  c.person_id
+  c.person_id,
+  c.listing_id,
+  c.started_at_utc,
+  (c.due_at_utc <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) AS is_overdue
 FROM clock c
 JOIN person p ON p.id = c.person_id
 LEFT JOIN listing l ON l.id = c.listing_id
