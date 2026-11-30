@@ -2791,6 +2791,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
     req = get_law_request(con, request_id)
     rights = json.loads(req["rights"])
     result: dict[str, Any] = {"request_id": request_id, "event": event, "clocks": [], "note": ""}
+    if req["closed_on"] and event in ("received", "closed"):
+        raise ValueError(f"request {request_id} was closed on {req['closed_on']}; no further events can be recorded")
+    if event in ("extended", "closed") and req["received_on"] and day < req["received_on"]:
+        raise ValueError(f"the {event} date {day} is earlier than the receipt date {req['received_on']}")
     if event == "received":
         if req["received_on"]:
             raise ValueError(f"request {request_id} already has a receipt date {req['received_on']}")
