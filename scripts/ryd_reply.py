@@ -764,12 +764,16 @@ def _broker(con: Any, broker_id: int) -> dict[str, Any]:
     return dict(row)
 
 
-def _listing(con: Any, listing_id: int | None, person_id: int) -> dict[str, Any] | None:
+def _listing(
+    con: Any, listing_id: int | None, person_id: int, broker_id: int | None = None
+) -> dict[str, Any] | None:
     if not listing_id:
         return None
     row = con.execute("SELECT * FROM listing WHERE id = ?", (listing_id,)).fetchone()
     if row is None or int(row["person_id"]) != int(person_id):
         raise ValueError("listing is not on this person's ledger")
+    if broker_id is not None and row["broker_id"] is not None and int(row["broker_id"]) != int(broker_id):
+        raise ValueError("listing belongs to a different broker")
     return dict(row)
 
 
@@ -905,6 +909,12 @@ def _table(con: Any, name: str) -> bool:
     return row is not None
 
 
+def _item_key(item: dict[str, Any]) -> tuple[Any, ...]:
+    """One order for queue rows, so repeated `next` prints the same list."""
+    return (item.get("due_on") or "9999", (item.get("broker") or "").lower(), item.get("case_id") or 0,
+            item.get("request_id") or 0, item.get("listing_id") or 0)
+
+
 def build_queue(con: Any, *, today: date | None = None, person_id: int | None = None) -> dict[str, Any]:
     """Privacy-safe what's-next groups. Does not write and does not include draft text."""
     today = today or utcnow().date()
@@ -917,12 +927,12 @@ def build_queue(con: Any, *, today: date | None = None, person_id: int | None = 
         groups[public["bucket"]].append(public)
         items.append(public)
     for key in BUCKETS:
-        groups[key].sort(key=lambda r: (r.get("due_on") or "9999", (r.get("broker") or "").lower(), r.get("case_id") or 0))
+        groups[key].sort(key=_item_key)
     return {
         "as_of": today.isoformat(),
         "counts": {key: len(groups[key]) for key in BUCKETS},
         "groups": groups,
-        "items": items,
+        "items": sorted(items, key=_item_key),
     }
 
 
@@ -1015,7 +1025,7 @@ def open_filed(
     received = parse_day(received_on).isoformat()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
-    listing = _listing(con, listing_id, person_id)
+    listing = _listing(con, listing_id, person_id, broker_id)
     req = _request(con, request_id)
     if req and int(req["person_id"]) != int(person_id):
         raise ValueError("privacy request is for a different person")
@@ -1148,8 +1158,12 @@ def record_reply(
     today = today or utcnow().date()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
-    listing = _listing(con, listing_id, person_id)
+    listing = _listing(con, listing_id, person_id, broker_id)
     req = _request(con, request_id)
+    if req and int(req["person_id"]) != int(person_id):
+        raise ValueError("privacy request is for a different person")
+    if req and int(req["broker_id"]) != int(broker_id):
+        raise ValueError("privacy request is for a different broker")
     result = classify(text)
     status = status_for(result)
     links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
@@ -1493,12 +1507,12 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
     for item in prepared:
         groups[item["bucket"]].append(item)
     for key in BUCKETS:
-        groups[key].sort(key=lambda r: (r.get("due_on") or "9999", (r.get("broker") or "").lower(), r.get("case_id") or 0))
+        groups[key].sort(key=_item_key)
     return {
         "as_of": today.isoformat(),
         "counts": {key: len(groups[key]) for key in BUCKETS},
         "groups": groups,
-        "items": prepared,
+        "items": sorted(prepared, key=_item_key),
         "sent": False,
         "note": "Nothing was sent. Drafts are awaiting the person's approval.",
     }
