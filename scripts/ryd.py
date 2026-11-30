@@ -219,6 +219,15 @@ def migrate(con: sqlite3.Connection) -> None:
         ensure_column(con, "person", "active", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(con, "person", "drop_filed", "INTEGER NOT NULL DEFAULT 0")
         # Stray values must not read as consented: normalise once (idempotent).
+        # Case and padding variants of a known value keep their meaning first.
+        con.execute(
+            "UPDATE person SET consent_basis = lower(trim(consent_basis)) "
+            "WHERE consent_basis IS NOT NULL AND consent_basis != lower(trim(consent_basis))"
+        )
+        con.execute(
+            "UPDATE person SET relationship = lower(trim(relationship)) "
+            "WHERE relationship IS NOT NULL AND relationship != lower(trim(relationship))"
+        )
         con.execute(
             "UPDATE person SET consent_basis = 'unconfirmed' "
             f"WHERE consent_basis IS NULL OR consent_basis NOT IN ({','.join('?' * len(CONSENT))})",

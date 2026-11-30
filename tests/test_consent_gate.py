@@ -121,8 +121,32 @@ class ConsentGateTests(support.WorkspaceCase):
             kept = con.execute(
                 "SELECT consent_basis, relationship FROM person WHERE id = ?", (good,)
             ).fetchone()
-        self.assertEqual((row[0], row[1]), ("unconfirmed", "other"))
+        self.assertEqual((row[0], row[1]), ("unconfirmed", "spouse"))
         self.assertEqual((kept[0], kept[1]), ("self", "self"))
+
+    def test_migrate_keeps_case_variants_and_rewrites_only_garbage(self) -> None:
+        cases = [
+            (" SELF ", " SELF ", "self", "self"),
+            ("Unconfirmed", "SPOUSE", "unconfirmed", "spouse"),
+            ("garbage", "garbage", "unconfirmed", "other"),
+        ]
+        with self.connect() as con:
+            ids = []
+            for i, (basis, rel, _b, _r) in enumerate(cases):
+                pid = support.add_primary(con, name=f"Case Example {i}")
+                con.execute(
+                    "UPDATE person SET consent_basis = ?, relationship = ? WHERE id = ?",
+                    (basis, rel, pid),
+                )
+                ids.append(pid)
+            con.commit()
+        with self.connect() as con:
+            ryd.migrate(con)
+            for pid, (_a, _b, want_basis, want_rel) in zip(ids, cases):
+                row = con.execute(
+                    "SELECT consent_basis, relationship FROM person WHERE id = ?", (pid,)
+                ).fetchone()
+                self.assertEqual((row[0], row[1]), (want_basis, want_rel))
 
 
 if __name__ == "__main__":
