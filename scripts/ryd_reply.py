@@ -22,6 +22,7 @@ import re
 import stat
 from datetime import date, datetime, timedelta, timezone
 from email import policy
+from functools import lru_cache
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -44,7 +45,19 @@ REPLY_CLASSES = (
     "unknown",
 )
 
-# First matching class wins. Phrases are lowercase substrings.
+# A bare mention of a form ("we received your online form submission") is not a request to use one,
+# so a form phrase needs a verb that asks the person to use it.
+_FORM_ASKS = ("please use", "please submit", "please complete", "please fill out", "you must use", "kindly use")
+_FORM_DETS = ("our", "the", "this")
+_FORM_NOUNS = (
+    "opt-out form", "opt out form", "online form", "web form", "privacy request form",
+    "suppression form", "form",
+)
+_FORM_PHRASES = tuple(
+    f"{ask} {det} {noun}" for ask in _FORM_ASKS for det in _FORM_DETS for noun in _FORM_NOUNS
+) + ("use the form",)
+
+# First matching class wins. Phrases are lowercase and match whole words only.
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("bounced", (
         "undeliverable",
@@ -102,6 +115,13 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "we are unable to delete",
         "cannot delete",
         "unable to delete",
+        "unable to remove",
+        "not able to remove",
+        "not able to delete",
+        "will not remove",
+        "cannot remove",
+        "can't remove",
+        "could not remove",
     )),
     ("removed", (
         "has been removed",
@@ -119,6 +139,13 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "information has been deleted",
         "request has been completed",
         "erasure is complete",
+        "was removed",
+        "is removed",
+        "was deleted",
+        "is deleted",
+        "have taken down",
+        "has been taken down",
+        "have been taken down",
     )),
     ("verify_link", (
         "verify your email",
@@ -134,24 +161,20 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "confirm your opt out",
         "complete your verification",
     )),
-    ("use_form", (
-        "opt-out form",
-        "opt out form",
-        "please use our form",
-        "use the form",
-        "online form",
-        "privacy request form",
-        "submit the form",
-        "web form",
-        "suppression form",
-    )),
+    ("use_form", _FORM_PHRASES),
     ("needs_more_info", (
-        "more information",
-        "additional information",
+        "we need more information",
+        "we need additional information",
+        "we need more details",
+        "we need some more information",
+        "need more information from you",
+        "more information is required",
+        "more information is needed",
+        "additional information is required",
+        "additional information is needed",
         "please provide",
         "please reply with",
         "insufficient information",
-        "more details",
         "please clarify",
         "we need the following",
     )),
@@ -269,18 +292,65 @@ def strip_dashes(text: str) -> str:
     return text.replace("\u2014", ", ").replace("\u2013", ", ").replace("--", ", ")
 
 
+_QUOTE_CUTS = (
+    re.compile(r"(?im)^[ \t]*-{2,}[ \t]*(?:original|forwarded) message[ \t]*-{2,}[ \t]*$"),
+    re.compile(r"(?im)^on\s[^\n]{0,200}(?:\n[^\n]{0,100})?\bwrote:[ \t]*$"),
+)
+# Words that make a removal claim a promise or a condition rather than a fact.
+_FUTURE_CUE = re.compile(
+    r"\b(?:once|when|until|if|after|before|as soon as|will be|will notify|will let you know|"
+    r"will confirm|will send|so that)\b"
+)
+_NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|without|nor)\b")
+_SENTENCE_END = re.compile(r"[.!?;](?:\s|$)")
+WINDOW = 40
+
+
+def strip_quoted(text: str) -> str:
+    """Drop quoted original text: ``>`` lines and anything after an original-message marker."""
+    text = text or ""
+    for rx in _QUOTE_CUTS:
+        match = rx.search(text)
+        if match:
+            text = text[:match.start()]
+    kept = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
+    return kept if kept.strip() else (text if text.strip() else "")
+
+
+@lru_cache(maxsize=None)
+def _phrase_rx(phrase: str) -> re.Pattern[str]:
+    return re.compile(r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])")
+
+
+def _sentence_bounds(low: str, start: int, end: int) -> tuple[int, int]:
+    left = 0
+    for m in _SENTENCE_END.finditer(low, 0, start):
+        left = m.end()
+    nxt = _SENTENCE_END.search(low, end)
+    return left, (nxt.start() + 1 if nxt else len(low))
+
+
+def _hit_ok(cls: str, low: str, start: int, end: int) -> bool:
+    """False when this occurrence is negated, conditional, or a promise about the future."""
+    if cls not in ("removed", "needs_id"):
+        return True
+    left, right = _sentence_bounds(low, start, end)
+    before = low[max(left, start - WINDOW):start]
+    if cls == "removed":
+        if any(phrase in low[left:right] for phrase in REMOVED_BLOCK):
+            return False
+        return _FUTURE_CUE.search(before) is None
+    return _NEGATED_ID.search(before) is None
+
+
 def classify(text: str) -> dict[str, Any]:
     """Return the winning class, the phrases that fired, and any other hits."""
-    low = normalize(text or "")
+    low = normalize(strip_quoted(text or ""))
     hits: list[tuple[str, str]] = []
-    blocked_removed = any(phrase in low for phrase in REMOVED_BLOCK)
     for cls, phrases in RULES:
         for phrase in phrases:
-            if phrase not in low:
-                continue
-            if cls == "removed" and blocked_removed:
-                continue
-            hits.append((cls, phrase))
+            if any(_hit_ok(cls, low, m.start(), m.end()) for m in _phrase_rx(phrase).finditer(low)):
+                hits.append((cls, phrase))
     if not hits:
         return {
             "reply_class": "unknown",
@@ -314,8 +384,9 @@ def status_for(result: dict[str, Any]) -> str:
     """Map a classification to a case status. Removal is a claim, not gone."""
     winner = result["reply_class"]
     also = {row["reply_class"] for row in result.get("also_matched") or []}
-    if winner in ("bounced", "needs_id", "no_record", "refused", "unknown"):
+    if winner in ("bounced", "refused", "unknown"):
         return STATUS_FOR[winner]
+    # A clear removal sentence outranks an ID or no-record phrase that happened to sit beside it.
     if winner == "removed" or "removed" in also:
         return "claimed_removed"
     return STATUS_FOR[winner]
