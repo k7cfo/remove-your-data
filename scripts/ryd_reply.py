@@ -255,9 +255,10 @@ def parse_day(value: str | date | None, fallback: date | None = None) -> date:
 
 
 def check_not_future(day: date, label: str, today: date) -> None:
-    """Reject a date after ``today``. One day of slack when ``today`` is the real
-    UTC date, so a local calendar date ahead of UTC is not refused."""
-    limit = today + timedelta(days=1) if today == utcnow().date() else today
+    """Reject a date after ``today``. When ``today`` is the real UTC or local calendar
+    date, a date equal to either calendar date is accepted (they can differ by a day)."""
+    utc_today, local_today = utcnow().date(), datetime.now().date()
+    limit = max(utc_today, local_today) if today in (utc_today, local_today) else today
     if day > limit:
         raise ValueError(f"{label} {day.isoformat()} is after {today.isoformat()}; use the date it really happened")
 
@@ -1162,9 +1163,10 @@ def record_reply(
     result = classify(text)
     status = status_for(result)
     links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
-    guide = guidance_for(result, links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
+    guide_links = links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
         row["reply_class"] == "verify_link" for row in result["also_matched"]
-    ) else [])
+    ) else []
+    guide = guidance_for(result, guide_links)
     when = f"{today.isoformat()}T12:00:00Z"
     if received_on:
         check_not_future(parse_day(received_on), "received date", today)
@@ -1191,7 +1193,7 @@ def record_reply(
                 "matched_phrases": result["matched_phrases"],
                 "also_matched": result["also_matched"],
                 "explanation": result["explanation"],
-                "guidance": guide,
+                "guidance": guidance_for(result, guide_links),  # self-contained: no later-defined name
                 "links": links,
                 "evidence_path": seen["evidence_path"],
                 "next": public,

@@ -94,6 +94,15 @@ class FutureDateTests(support.WorkspaceCase):
             rc = ryd.main([*argv, "--workspace", str(self.workspace)])
         return rc, err.getvalue()
 
+    def test_either_calendar_date_is_never_refused(self) -> None:
+        from datetime import datetime, timedelta
+        utc_today, local_today = ryd_reply.utcnow().date(), datetime.now().date()
+        for today in (utc_today, local_today):
+            for day in (utc_today, local_today):
+                ryd_reply.check_not_future(day, "date", today)  # must not raise
+        with self.assertRaises(ValueError):
+            ryd_reply.check_not_future(max(utc_today, local_today) + timedelta(days=2), "date", utc_today)
+
     def test_receipt_before_on_date_is_refused(self) -> None:
         with ryd.connect(self.db, readonly=False) as con:
             pid = support.add_primary(con)
@@ -113,24 +122,24 @@ class FutureDateTests(support.WorkspaceCase):
             )
 
     def test_future_on_dates_are_refused_on_the_cli(self) -> None:
-        rc, err = self.cli("mark-sent", "--case-id", "1", "--on", "2999-01-01")
+        rc, err = self.cli("mark-sent", "--case-id", "1", "--on", "2099-01-01")
         self.assertEqual(rc, 1)
-        self.assertIn("sent date 2999-01-01", err)
-        rc, err = self.cli("reply", "--case-id", "1", "--text", REMOVED, "--on", "2999-01-01")
+        self.assertIn("sent date 2099-01-01", err)
+        rc, err = self.cli("reply", "--case-id", "1", "--text", REMOVED, "--on", "2099-01-01")
         self.assertEqual(rc, 1)
-        self.assertIn("--on date 2999-01-01", err)
+        self.assertIn("--on date 2099-01-01", err)
 
     def test_future_receipt_is_refused_by_law_commands(self) -> None:
         rc, err = self.cli("law-request", "--person-id", "1", "--controller", "Example Broker",
-                           "--received", "2999-01-01")
+                           "--received", "2099-01-01")
         self.assertEqual(rc, 1)
-        self.assertIn("received date 2999-01-01", err)
-        rc, err = self.cli("law-event", "--request-id", "1", "--event", "received", "--date", "2999-01-01")
+        self.assertIn("received date 2099-01-01", err)
+        rc, err = self.cli("law-event", "--request-id", "1", "--event", "received", "--date", "2099-01-01")
         self.assertEqual(rc, 1)
-        self.assertIn("receipt date 2999-01-01", err)
+        self.assertIn("receipt date 2099-01-01", err)
 
     def test_next_preview_in_the_future_stays_allowed(self) -> None:
-        rc, err = self.cli("next", "--on", "2999-01-01")
+        rc, err = self.cli("next", "--on", "2099-01-01")
         self.assertEqual(rc, 0, err)
 
 
