@@ -2996,6 +2996,9 @@ def cmd_law_request(args: argparse.Namespace) -> int:
         return 1
     try:
         rights = laws.parse_rights(args.rights)
+        if args.received:
+            _reply_module().check_not_future(
+                laws.parse_date(args.received), "received date", local_today())
         with connect(db, readonly=False) as con:
             out = create_law_request(con, args.person_id, args.controller, rights=rights,
                                      on=laws.parse_date(args.on) if args.on else None,
@@ -3028,6 +3031,9 @@ def cmd_law_event(args: argparse.Namespace) -> int:
     if db is None:
         return 1
     try:
+        if args.event == "received" and args.date:
+            _reply_module().check_not_future(
+                laws.parse_date(args.date), "receipt date", local_today())
         with connect(db, readonly=False) as con:
             if args.event == "appeal":
                 out = create_law_appeal(con, args.request_id)
@@ -3090,6 +3096,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
             print("pass --text, --file, or --filed", file=sys.stderr)
             return 2
         today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        mod.check_not_future(today, "--on date", mod.utcnow().date())
         with connect(db, readonly=False) as con:
             migrate(con)
             person_id, broker_id = _resolve_reply_target(con, args)
@@ -3154,6 +3161,7 @@ def cmd_mark_sent(args: argparse.Namespace) -> int:
     mod = _reply_module()
     try:
         today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        mod.check_not_future(today, "sent date", mod.utcnow().date())
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.mark_sent(con, case_id=args.case_id, today=today, step=args.step)

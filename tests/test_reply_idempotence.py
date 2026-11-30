@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
+"""Recording the same message twice is a no-op; future receipt and sent dates are refused."""
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import test_ryd as support  # noqa: E402
+import ryd_reply  # noqa: E402
+
+ryd = support.ryd
+REMOVED = "Your data has been removed from our site."
+
+
+class IdempotenceTests(support.WorkspaceCase):
+    def seed(self) -> tuple[int, int]:
+        with ryd.connect(self.db, readonly=False) as con:
+            pid = support.add_primary(con)
+            bid = ryd.broker_id_for(con, "Example Broker")
+            con.commit()
+        return pid, bid
+
+    def counts(self) -> tuple[int, int]:
+        with ryd.connect(self.db, readonly=True) as con:
+            return (
+                con.execute("SELECT COUNT(*) FROM broker_reply").fetchone()[0],
+                con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0],
+            )
+
+    def record(self, pid: int, bid: int, text: str, **kw):
+        with ryd.connect(self.db, readonly=False) as con:
+            out = ryd_reply.record_reply(
+                con, workspace=self.workspace, person_id=pid, broker_id=bid, text=text,
+                today=date(2026, 3, 1), **kw,
+            )
+            con.commit()
+        return out
+
+    def test_same_message_three_times_adds_one_row(self) -> None:
+        pid, bid = self.seed()
+        first = self.record(pid, bid, REMOVED)
+        after_first = self.counts()
+        self.assertNotIn("note", first)
+        for _ in range(2):
+            again = self.record(pid, bid, REMOVED, case_id=first["case_id"])
+            self.assertEqual(again["note"], "already recorded")
+            self.assertEqual(again["case_id"], first["case_id"])
+            self.assertEqual(again["reply_class"], first["reply_class"])
+            self.assertEqual(again["status"], first["status"])
+            self.assertEqual(again["evidence_path"], first["evidence_path"])
+            self.assertEqual(self.counts(), after_first)
+        self.assertIn("note: already recorded", ryd_reply.format_reply(again))
+
+    def test_same_message_without_case_id_is_found_by_broker(self) -> None:
+        pid, bid = self.seed()
+        self.record(pid, bid, REMOVED)
+        before = self.counts()
+        again = self.record(pid, bid, REMOVED)
+        self.assertEqual(again["note"], "already recorded")
+        self.assertEqual(self.counts(), before)
+
+    def test_a_different_message_is_still_recorded(self) -> None:
+        pid, bid = self.seed()
+        first = self.record(pid, bid, REMOVED)
+        before = self.counts()
+        self.record(pid, bid, "We could not find any record of you.", case_id=first["case_id"])
+        self.assertEqual(self.counts()[0], before[0] + 1)
+
+
+class FutureDateTests(support.WorkspaceCase):
+    def cli(self, *argv: str) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = ryd.main([*argv, "--workspace", str(self.workspace)])
+        return rc, err.getvalue()
+
+    def test_receipt_before_on_date_is_refused(self) -> None:
+        with ryd.connect(self.db, readonly=False) as con:
+            pid = support.add_primary(con)
+            bid = ryd.broker_id_for(con, "Example Broker")
+            with self.assertRaisesRegex(ValueError, "received date 2026-11-01 is after 0001-01-01"):
+                ryd_reply.open_filed(
+                    con, person_id=pid, broker_id=bid, received_on="2026-11-01", today=date(1, 1, 1),
+                )
+            with self.assertRaisesRegex(ValueError, "received date"):
+                ryd_reply.record_reply(
+                    con, workspace=self.workspace, person_id=pid, broker_id=bid, text=REMOVED,
+                    today=date(2026, 3, 1), received_on="2026-03-05",
+                )
+            # Same day and earlier are fine.
+            ryd_reply.open_filed(
+                con, person_id=pid, broker_id=bid, received_on="2026-03-01", today=date(2026, 3, 1),
+            )
+
+    def test_future_on_dates_are_refused_on_the_cli(self) -> None:
+        rc, err = self.cli("mark-sent", "--case-id", "1", "--on", "2999-01-01")
+        self.assertEqual(rc, 1)
+        self.assertIn("sent date 2999-01-01", err)
+        rc, err = self.cli("reply", "--case-id", "1", "--text", REMOVED, "--on", "2999-01-01")
+        self.assertEqual(rc, 1)
+        self.assertIn("--on date 2999-01-01", err)
+
+    def test_future_receipt_is_refused_by_law_commands(self) -> None:
+        rc, err = self.cli("law-request", "--person-id", "1", "--controller", "Example Broker",
+                           "--received", "2999-01-01")
+        self.assertEqual(rc, 1)
+        self.assertIn("received date 2999-01-01", err)
+        rc, err = self.cli("law-event", "--request-id", "1", "--event", "received", "--date", "2999-01-01")
+        self.assertEqual(rc, 1)
+        self.assertIn("receipt date 2999-01-01", err)
+
+    def test_next_preview_in_the_future_stays_allowed(self) -> None:
+        rc, err = self.cli("next", "--on", "2999-01-01")
+        self.assertEqual(rc, 0, err)
+
+
+if __name__ == "__main__":
+    unittest.main()

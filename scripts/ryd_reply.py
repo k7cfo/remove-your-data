@@ -254,6 +254,14 @@ def parse_day(value: str | date | None, fallback: date | None = None) -> date:
     return laws.parse_date(value)
 
 
+def check_not_future(day: date, label: str, today: date) -> None:
+    """Reject a date after ``today``. One day of slack when ``today`` is the real
+    UTC date, so a local calendar date ahead of UTC is not refused."""
+    limit = today + timedelta(days=1) if today == utcnow().date() else today
+    if day > limit:
+        raise ValueError(f"{label} {day.isoformat()} is after {today.isoformat()}; use the date it really happened")
+
+
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -1012,6 +1020,7 @@ def open_filed(
 ) -> dict[str, Any]:
     """Record that an opt-out or letter was sent and no reply has arrived."""
     today = today or utcnow().date()
+    check_not_future(parse_day(received_on), "received date", today)
     received = parse_day(received_on).isoformat()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
@@ -1157,11 +1166,37 @@ def record_reply(
         row["reply_class"] == "verify_link" for row in result["also_matched"]
     ) else [])
     when = f"{today.isoformat()}T12:00:00Z"
-    evidence = _save_evidence(workspace, text, today)
+    if received_on:
+        check_not_future(parse_day(received_on), "received date", today)
     existing = _find_open_case(
         con, case_id=case_id, person_id=person_id, broker_id=broker_id,
         listing_id=listing_id, request_id=request_id,
     )
+    if existing:
+        seen = con.execute(
+            "SELECT evidence_path FROM broker_reply WHERE case_id = ? AND evidence_sha256 = ? ORDER BY id LIMIT 1",
+            (int(existing["id"]), sha256_text(text)),
+        ).fetchone()
+        if seen is not None:
+            # Same message again: nothing new to record, so no new rows and no
+            # rewritten evidence file.
+            public = plan_case(_context_from_case(con, existing), today)["public"]
+            public["case_id"] = int(existing["id"])
+            return {
+                "case_id": int(existing["id"]),
+                "reply_class": result["reply_class"],
+                "status": existing["status"],
+                "matched_phrases": result["matched_phrases"],
+                "also_matched": result["also_matched"],
+                "explanation": result["explanation"],
+                "guidance": guide,
+                "links": links,
+                "evidence_path": seen["evidence_path"],
+                "next": public,
+                "ask_user": result["reply_class"] == "unknown" or public["ask_user"],
+                "note": "already recorded",
+            }
+    evidence = _save_evidence(workspace, text, today)
     received = received_on or (existing.get("received_on") if existing else None) or (req.get("received_on") if req else None)
     if received:
         received = parse_day(received).isoformat()
@@ -1562,6 +1597,8 @@ def format_reply(out: dict[str, Any]) -> str:
         f"case {out['case_id']}: {out.get('reply_class') or 'filed'} -> {out.get('status')}",
         f"explanation: {out.get('explanation', '')}",
     ]
+    if out.get("note"):
+        lines.append(f"note: {out['note']}")
     if out.get("matched_phrases"):
         lines.append("matched: " + "; ".join(out["matched_phrases"]))
     for row in out.get("also_matched") or []:
