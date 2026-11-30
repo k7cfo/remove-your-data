@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import email
 import hashlib
+import html
 import json
 import os
 import re
@@ -321,6 +322,46 @@ def status_for(result: dict[str, Any]) -> str:
     return STATUS_FOR[winner]
 
 
+_HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
+_HTML_SKIP_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL)
+# A plain part shorter than this is often a stub ("view this email in an HTML client").
+STUB_PLAIN_CHARS = 200
+
+
+def _html_to_text(markup: str) -> tuple[str, list[str]]:
+    """Visible text with entities decoded, plus the http(s) href values the tags would have hidden."""
+    links = []
+    for match in _HREF_RE.finditer(markup):
+        url = html.unescape(next(g for g in match.groups() if g is not None)).strip()
+        if url.lower().startswith(("http://", "https://")) and url not in links:
+            links.append(url)
+    text = re.sub(r"<[^>]+>", " ", _HTML_SKIP_RE.sub(" ", markup))
+    return html.unescape(text), links
+
+
+def _part_text(part: Any) -> str:
+    """Decode one text part. An unknown charset decodes the payload alone, never the whole raw message."""
+    try:
+        payload = part.get_content()
+    except Exception:
+        payload = None
+    if isinstance(payload, str):
+        return payload
+    data = part.get_payload(decode=True)
+    if not isinstance(data, bytes):
+        return ""
+    charset = part.get_content_charset() or "utf-8"
+    try:
+        return data.decode(charset, errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
+
+
+def _with_links(text: str, links: list[str]) -> str:
+    missing = [url for url in links if url not in text]
+    return text + ("\n" + "\n".join(missing) if missing else "")
+
+
 def parse_eml(raw: bytes) -> tuple[str, str]:
     msg = email.message_from_bytes(raw, policy=policy.default)
     subject = str(msg.get("subject") or "")
@@ -329,36 +370,35 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
     if "@" in sender:
         from_domain = sender.rsplit("@", 1)[-1].strip().strip(">").lower()
     ctype = (msg.get_content_type() or "").lower()
+    dsn = ctype.startswith("multipart/report")
+    plain: list[str] = []
+    markup: list[str] = []
+    for part in (msg.walk() if msg.is_multipart() else [msg]):
+        if part.is_multipart() or part.get_content_maintype() != "text":
+            continue
+        kind = part.get_content_type()
+        if kind == "text/plain":
+            plain.append(_part_text(part))
+        elif kind == "text/html":
+            markup.append(_part_text(part))
+    html_text, links = "", []
+    for chunk in markup:
+        text, found = _html_to_text(chunk)
+        html_text += "\n" + text
+        links.extend(url for url in found if url not in links)
+    body = "\n".join(plain).strip()
+    if not body:
+        body = html_text.strip()
+    elif markup and (len(body) < STUB_PLAIN_CHARS or classify(body)["reply_class"] == "unknown"):
+        body = body + "\n" + html_text.strip()
+    body = _with_links(body, links).strip() if (body or links) else ""
+    # A message with no body is empty, whatever its subject says.
+    if not body and not dsn:
+        return "", from_domain
     chunks = [f"Subject: {subject}"]
-    if ctype.startswith("multipart/report"):
+    if dsn:
         chunks.append("[dsn] multipart/report")
-    if msg.is_multipart():
-        plain, html = [], []
-        for part in msg.walk():
-            if part.get_content_maintype() == "multipart":
-                continue
-            try:
-                payload = part.get_content()
-            except Exception:
-                payload = ""
-            if not isinstance(payload, str):
-                continue
-            kind = part.get_content_type()
-            if kind == "text/plain":
-                plain.append(payload)
-            elif kind == "text/html":
-                html.append(re.sub(r"<[^>]+>", " ", payload))
-        chunks.append("\n".join(plain or html))
-    else:
-        try:
-            body = msg.get_content()
-        except Exception:
-            body = raw.decode("utf-8", errors="replace")
-        if not isinstance(body, str):
-            body = raw.decode("utf-8", errors="replace")
-        if msg.get_content_type() == "text/html":
-            body = re.sub(r"<[^>]+>", " ", body)
-        chunks.append(body)
+    chunks.append(body)
     return "\n".join(chunks), from_domain
 
 
