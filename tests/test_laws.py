@@ -712,6 +712,19 @@ class FilingModeTests(unittest.TestCase):
         revoked = self.con.execute("SELECT revoked_at_utc FROM filing_authority WHERE id = ?", (first,)).fetchone()[0]
         self.assertIsNotNone(revoked)
 
+    def test_junk_consent_is_refused_by_record_filer_and_resolve_filing(self) -> None:
+        for junk in ("unconfirmed", "maybe", "", "Authorized_Agent", "authorized_agent "):
+            with self.subTest(consent=junk):
+                pid = self.person(name=f"Junk {len(junk)}", inbox=None)
+                self.con.execute("UPDATE person SET consent_basis = ? WHERE id = ?", (junk, pid))
+                with self.assertRaises(ValueError):
+                    ryd.record_filer(self.con, pid, mode="household_inbox")
+                person = dict(self.con.execute("SELECT * FROM person WHERE id = ?", (pid,)).fetchone())
+                out = ryd.resolve_filing(self.con, person)
+                self.assertIsNone(out["mode"])
+                self.assertIn("consent is unconfirmed", out["error"])
+                self.assertIsNone(ryd.current_filer(self.con, pid))
+
     def test_self_mode_for_primary_only(self) -> None:
         pid = self.person()
         with self.assertRaises(ValueError):

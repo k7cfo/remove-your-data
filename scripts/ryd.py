@@ -2599,8 +2599,10 @@ def record_filer(
     """
     laws = _laws_module()
     person = law_person(con, person_id, filing=False)
+    if not consent_ok(person.get("consent_basis")):  # junk or NULL consent fails closed, like every other gate
+        raise ValueError("consent is unconfirmed; confirm it on the roster first")
     rel = person.get("relationship") or "self"
-    is_self = (person.get("consent_basis") or "self") == "self" or rel == "self"
+    is_self = person.get("consent_basis") == "self" or rel == "self"
     errs = laws.check_filing(mode=mode, self_filer=is_self)
     if errs:
         raise ValueError("; ".join(errs))
@@ -2636,7 +2638,8 @@ def current_filer(con: sqlite3.Connection, person_id: int) -> dict[str, Any] | N
 def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str, Any]:
     """How a request for this person is filed: mode, letter sender, inbox, and any blocker."""
     laws = _laws_module()
-    out: dict[str, Any] = {"mode": default_filing_mode(person), "sender": None, "authority_id": None,
+    mode = default_filing_mode(person) if consent_ok(person.get("consent_basis")) else None  # explicit gate
+    out: dict[str, Any] = {"mode": mode, "sender": None, "authority_id": None,
                            "inbox": None, "filer": None, "error": None, "tips": []}
     auth = current_filer(con, person["id"]) if out["mode"] else None
     if auth:
