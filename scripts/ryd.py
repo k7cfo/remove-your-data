@@ -3177,14 +3177,16 @@ def cmd_next(args: argparse.Namespace) -> int:
     mod = _reply_module()
     try:
         today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        persist = not args.on or today == mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
-            queue = mod.prepare_next(con, today=today, person_id=args.person_id,
-                                     persist=today == mod.utcnow().date())
+            queue = mod.prepare_next(con, today=today, person_id=args.person_id, persist=persist)
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
+    if not persist:
+        print(f"preview as of {today.isoformat()}: nothing saved", file=sys.stderr)
     if args.json:
         print(json.dumps(queue, indent=2, sort_keys=True))
     else:

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import unittest
+from unittest import mock
 
 import test_ryd as support
 
@@ -43,10 +45,30 @@ class NextPreviewTests(support.WorkspaceCase):
         code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2027-01-20")
         self.assertEqual(code, 0, out)
         self.assertIn("1 overdue", out)
+        self.assertIn("preview as of 2027-01-20: nothing saved", out)
         self.assertEqual(self.state(), before)
         code, out = self.cli("mark-sent", "--workspace", ws, "--case-id", "1")
         self.assertNotEqual(code, 0, out)
         self.assertIn("no draft is awaiting approval", out)
+
+    def test_omitted_on_always_persists_even_if_default_date_is_not_utc_today(self) -> None:
+        # Simulate a default "today" (e.g. the local date) that differs from the UTC date:
+        # the first utcnow() call (the default date) is one day behind every later call.
+        real = ryd._reply_module()
+        calls = {"n": 0}
+
+        def fake_utcnow() -> dt.datetime:
+            calls["n"] += 1
+            day = 20 if calls["n"] == 1 else 21
+            return dt.datetime(2027, 1, day, 12, 0, 0, tzinfo=dt.timezone.utc)
+
+        ws = str(self.workspace)
+        with mock.patch.object(real, "utcnow", fake_utcnow):
+            code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("nothing saved", out)
+        code, out = self.cli("mark-sent", "--workspace", ws, "--case-id", "1")
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":
