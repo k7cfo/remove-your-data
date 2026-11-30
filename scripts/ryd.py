@@ -10,9 +10,11 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import stat
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -630,25 +632,33 @@ def seed_demo(con: sqlite3.Connection) -> None:
     con.commit()
 
 
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+PHONE_EXT_RE = re.compile(r"(?i)[\s,;]*(?:ext\.?|extension|x)\s*\d+\s*$")
+
+
 def normalize_ident(kind: str, value: str) -> str:
-    text = " ".join(value.strip().split())
+    # NFKC folds width/compatibility forms (fullwidth digits and "@", NFD
+    # accents) so the same identifier typed two ways is stored once.
+    text = " ".join(unicodedata.normalize("NFKC", value).strip().split())
     if kind == "phone":
-        return "".join(c for c in text if c.isdigit())
+        digits = "".join(c for c in PHONE_EXT_RE.sub("", text) if c in "0123456789")
+        # +1 404 555 0100 and 404-555-0100 are the same US number.
+        if len(digits) == 11 and digits.startswith("1"):
+            digits = digits[1:]
+        return digits
     if kind == "email":
-        return text.lower()
+        return text.casefold()
     if kind in KEEP_KINDS:
-        raw = text.lower()
-        if "://" in raw or kind == "keep_url":
+        raw = text.casefold()
+        if kind == "keep_url":
             parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-            if kind == "keep_url":
-                return (parsed.geturl() if "://" in raw else raw).rstrip("/")
-            host = (parsed.hostname or raw).lower()
-        else:
-            host = raw.split("/")[0]
+            return (parsed.geturl() if "://" in raw else raw).rstrip("/")
+        # keep_host: reduce any URL, host:port or user@host form to a bare host.
+        host = (urlparse(raw if "://" in raw else f"//{raw}").hostname or "").rstrip(".")
         if host.startswith("www."):
             host = host[4:]
         return host
-    return text.lower()
+    return text.casefold()
 
 
 def list_people(con: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -1652,6 +1662,8 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
     value = value.strip()
     if not value:
         raise ValueError("Identifier value required.")
+    if not con.execute("SELECT 1 FROM person WHERE id = ?", (person_id,)).fetchone():
+        raise ValueError(f"No such person {person_id}.")
     n = con.execute(
         "SELECT COUNT(*) FROM identifier WHERE person_id = ?",
         (person_id,),
@@ -1662,6 +1674,8 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
     if not norm:
         raise ValueError("Could not normalize that value.")
     if kind == "email":
+        if not EMAIL_RE.fullmatch(norm):
+            raise ValueError("That does not look like an email address.")
         taken = con.execute(
             "SELECT person_id FROM identifier WHERE kind = 'email' AND normalized = ?",
             (norm,),
@@ -1683,6 +1697,15 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
         refresh_family_intake(con, person_id)
 
 
+def check_consent_fits(relationship: str, consent: str) -> None:
+    """Parent-of-minor consent only makes sense for a child on the roster."""
+    if consent == "parent_of_minor" and relationship != "child":
+        raise ValueError(
+            "parent_of_minor consent applies only to the relationship 'child'. "
+            "Use authorized_agent for an adult."
+        )
+
+
 def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
     if n >= MAX_PEOPLE:
@@ -1696,6 +1719,7 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     consent = fields.get("consent_basis", "unconfirmed")
     if consent not in CONSENT or consent == "self":
         consent = "unconfirmed"
+    check_consent_fits(rel, consent)
     primary = con.execute(
         "SELECT * FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
     ).fetchone()
@@ -1755,8 +1779,12 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         rel = con.execute(
             "SELECT relationship FROM person WHERE id = ?", (pid,)
         ).fetchone()
-        if rel and rel["relationship"] != "self" and consent == "self":
+        if not rel:
+            raise ValueError(f"No such person {pid}.")
+        if rel["relationship"] != "self" and consent == "self":
             raise ValueError("Only the primary subject uses self-consent. Use authorized agent or parent of minor.")
+        if rel["relationship"] != "self":
+            check_consent_fits(rel["relationship"], consent)
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
         )
