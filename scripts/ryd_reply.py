@@ -217,7 +217,7 @@ RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
 RELIST_DAYS = 90
-URL_RE = re.compile(r"https?://[^\s<>\"']+")
+URL_RE = re.compile(r"https?://[^\s<>\"'\[\]]+", re.I)
 STATUS_FOR = {
     "removed": "claimed_removed",
     "no_record": "needs_you",
@@ -376,7 +376,8 @@ def read_message(path: Path) -> tuple[str, str]:
 
 def _host(url: str) -> str:
     try:
-        host = (urlparse(url).hostname or "").lower().strip(".")
+        # Browsers treat a backslash as a slash in http(s) URLs; urlparse does not.
+        host = (urlparse(url.replace("\\", "/")).hostname or "").lower().strip(".")
     except ValueError:
         return ""
     if host.startswith("www."):
