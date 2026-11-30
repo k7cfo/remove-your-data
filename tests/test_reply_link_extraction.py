@@ -33,6 +33,10 @@ class LinkGuardBypassTests(unittest.TestCase):
         self.assertEqual([r["host"] for r in rows], ["broker.com", "evil.com"])
         self.assertEqual([r["ok_to_open"] for r in rows], [True, False])
 
+    def test_ipv6_literal_links_are_extracted(self) -> None:
+        urls = ryd_reply.extract_urls("verify https://[2001:db8::1]/x")
+        self.assertEqual(urls, ["https://[2001:db8::1]/x"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -217,7 +217,7 @@ RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
 RELIST_DAYS = 90
-URL_RE = re.compile(r"https?://[^\s<>\"'\[\]]+", re.I)
+URL_RE = re.compile(r"https?://(?:(?!\]\()[^\s<>\"'])+", re.I)
 STATUS_FOR = {
     "removed": "claimed_removed",
     "no_record": "needs_you",
