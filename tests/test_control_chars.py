@@ -34,6 +34,19 @@ class IdentifierTests(support.WorkspaceCase):
             ryd.add_identifier(con, pid, "alias", "Jané Doe-Smith")
             ryd.add_identifier(con, pid, "alias", "a" * 256)
 
+    def test_identifier_rejects_format_and_line_separator_characters(self) -> None:
+        bad = ["Jane\u2028Doe", "Jane\u2029Doe", "Jane\u200bDoe", "Jane\u061cDoe",
+               "Jane\ufeffDoe", "Jane\u00adDoe"]
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            for value in bad:
+                with self.subTest(value=ascii(value)):
+                    with self.assertRaises(ValueError):
+                        ryd.add_identifier(con, pid, "alias", value)
+            ryd.add_identifier(con, pid, "alias", "Jane Doe")  # ordinary space (Zs) stays
+            ryd.add_identifier(con, pid, "alias", "Jane\u00a0Doe-Smith")  # no-break space (Zs) stays
+            ryd.add_identifier(con, pid, "alias", "Jose\u0301 Nun\u0303ez")  # combining marks (Mn) stay
+
     def test_family_name_rejects_controls_and_length(self) -> None:
         with self.connect() as con:
             support.add_primary(con)

@@ -1656,6 +1656,8 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
     )
 
 
+# Controls, format characters (zero-width, soft hyphen, BOM, bidi marks) and line/paragraph separators.
+_REJECTED_CATEGORIES = frozenset(("Cc", "Cf", "Zl", "Zp"))
 _BIDI_CONTROLS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
@@ -1663,7 +1665,7 @@ def check_text(value: str, what: str, limit: int = 256) -> str:
     """Reject over-long values and control or bidi characters before they reach the db or agent-facing output."""
     if len(value) > limit:
         raise ValueError(f"{what} is longer than {limit} characters.")
-    if any(unicodedata.category(ch) == "Cc" or ch in _BIDI_CONTROLS for ch in value):
+    if any(unicodedata.category(ch) in _REJECTED_CATEGORIES or ch in _BIDI_CONTROLS for ch in value):
         raise ValueError(f"{what} contains a control character.")
     return value
 
