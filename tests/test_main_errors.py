@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -146,10 +147,18 @@ class MainErrorTests(support.WorkspaceCase):
         server.server_close.assert_called_once()
 
     def test_serve_port_in_use_is_one_line(self) -> None:
-        with mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=OSError(98, "Address already in use")):
-            code, _, err = run(self.ws("serve"))
-        self.assertEqual(code, 1)
-        self.assertIn("Address already in use", err)
+        # Alone, main() maps the OSError to exit 1; with the serve() bind-error PR it exits 2 itself.
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=OSError(98, "Address already in use")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = ryd.main(self.ws("serve"))
+            except SystemExit as exc:
+                code = exc.code
+        self.assertIn(code, (1, 2))
+        self.assertNotIn("Traceback", err.getvalue())
+        lines = [ln for ln in err.getvalue().splitlines() if re.search(r"Address already in use|Cannot listen on", ln)]
+        self.assertEqual(len(lines), 1, err.getvalue())  # one message line (ResourceWarning noise ignored)
 
 
 if __name__ == "__main__":
