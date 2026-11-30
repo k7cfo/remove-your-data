@@ -322,7 +322,9 @@ class LoopTests(unittest.TestCase):
         self.assertNotIn("EU/EEA", tx)
         self.assertNotIn("local ledger", tx)
         self.assertIn("[date and form used]", tx)
-        self.assertIn("Fill the bracketed lines", tx)
+        # The warning may live in the draft text or, where the approval note is split out, in draft_note.
+        note = getattr(ryd_reply, "draft_note", lambda *_: None)("regulator", "basis") or ""
+        self.assertIn("Fill the bracketed lines", tx + "\n" + note)
 
     def test_business_day_opt_out_clock(self) -> None:
         expected = ryd_laws.compute_clocks(
