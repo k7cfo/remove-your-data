@@ -138,6 +138,12 @@ def connect(db: Path, readonly: bool) -> sqlite3.Connection:
     return con
 
 
+def begin_write(con: sqlite3.Connection) -> None:
+    """Take the write lock before a check-then-insert, so two writers cannot both pass the check."""
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+
+
 def table_cols(con: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
 
@@ -1648,6 +1654,7 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
 
 
 def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: str) -> None:
+    begin_write(con)
     kind = kind if kind in IDENT_KINDS else "other"
     value = value.strip()
     if not value:
@@ -1684,6 +1691,7 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
 
 
 def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
+    begin_write(con)
     n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
     if n >= MAX_PEOPLE:
         raise ValueError("Household cap is 12 people.")
@@ -2628,6 +2636,7 @@ def broker_id_for(con: sqlite3.Connection, name: str) -> int:
     name = (name or "").strip()
     if not name:
         raise ValueError("controller name is required")
+    begin_write(con)
     row = con.execute("SELECT id FROM broker WHERE name = ?", (name,)).fetchone()
     if row:
         return int(row[0])

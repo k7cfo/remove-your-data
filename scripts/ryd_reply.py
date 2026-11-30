@@ -999,6 +999,12 @@ def _deadline_fields(row: dict[str, Any], today: date) -> dict[str, Any]:
     }
 
 
+def begin_write(con: Any) -> None:
+    """Take the write lock before a check-then-insert (same helper as ryd.py)."""
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+
+
 def open_filed(
     con: Any,
     *,
@@ -1011,6 +1017,7 @@ def open_filed(
     rights: list[str] | None = None,
 ) -> dict[str, Any]:
     """Record that an opt-out or letter was sent and no reply has arrived."""
+    begin_write(con)
     today = today or utcnow().date()
     received = parse_day(received_on).isoformat()
     person = _person(con, person_id)
@@ -1145,6 +1152,7 @@ def record_reply(
 ) -> dict[str, Any]:
     if not (text or "").strip():
         raise ValueError("reply text is empty")
+    begin_write(con)
     today = today or utcnow().date()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
@@ -1506,6 +1514,7 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
 
 def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | None = None) -> dict[str, Any]:
     """Record that the person sent the current draft. This program does not send it."""
+    begin_write(con)
     today = today or utcnow().date()
     case = con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone()
     if case is None:
