@@ -772,6 +772,22 @@ SERPAPI_DEFAULT_MONTHLY_CAP = 100  # well under the free plan's 250/mo
 SERPAPI_USAGE_FILE = "serpapi-usage.json"
 
 
+def _load_used(path: Path, month: str) -> int | None:
+    """Searches already used this month, 0 for another month, None when unreadable."""
+    try:
+        data = json.loads(path.read_text())
+    except (ValueError, OSError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("month") != month:
+        return 0
+    used = data.get("used")
+    if isinstance(used, bool) or not isinstance(used, int) or used < 0:
+        return None
+    return used
+
+
 class SerpBudget:
     """Hard monthly search budget persisted in the workspace (never in the repo)."""
 
@@ -782,12 +798,13 @@ class SerpBudget:
         self.used = 0
         self.remote_left = remote_left
         if path and path.exists():
-            try:
-                data = json.loads(path.read_text())
-                if data.get("month") == self.month:
-                    self.used = int(data.get("used", 0))
-            except (ValueError, OSError):
-                pass
+            used = _load_used(path, self.month)
+            if used is None:
+                # Fail closed: a corrupt file must not re-enable paid spend.
+                print("serpapi-usage.json unreadable; assuming the monthly cap is spent (delete it to reset)",
+                      file=sys.stderr)
+                used = cap
+            self.used = used
 
     @property
     def left(self) -> int:
