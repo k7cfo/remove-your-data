@@ -25,7 +25,7 @@ Use whatever this host already has. Do not install software they did not ask for
 | Browser / forms | Host browser MCP, Playwright, Puppeteer, Browser Use | Coach the official URL and fields; they click |
 | Search | Host web_search first. Then keyless DDG/Brave/Bing/Startpage/Yandex/SearXNG/Google isolated. APIs only if already configured (Exa, Firecrawl, Brave, Tavily). Catalog: `references/search.md`. Google Results about you is last failsafe (§7a), not a broker opt-out. | They paste listing URLs they already see |
 | Mail / OTP | AgentMail, else a mailbox they control. Consumer Gmail/Yahoo/Outlook fallback for brokers that reject agent domains | They click verify; never take their password |
-| Log / roster / routine | `init` then `/roster` + `/settings`, or `add-person` / `add-ident` / `pack` / `settings` | `templates/paper-log.md` outside the clone |
+| Log / roster / routine | `init` then `/roster` + `/settings`, or `add-primary` / `intake-complete` / `add-person` / `add-ident` / `pack` / `settings` | `templates/paper-log.md` outside the clone |
 
 ## Do not
 
@@ -55,7 +55,7 @@ Chat is the interface. `recap` first (session start, after context loss); `repor
 | `templates/paper-log.md` | No-Python workspace (roster, CSV log, clocks) |
 | `docs/PRIVACY.md` | What leaves the machine |
 | `scripts/schema.sql` | Legal log schema (`relist_90d`, roster `keep_host` / `keep_url`) |
-| `scripts/ryd.py` | `init` / `serve` / `export` / `add-person` / `add-ident` / `pack` / `settings` / `recap` / `report` / `reply` / `next` / `recheck` / `mark-sent` / `law-validate` / `record-filer` / `attest-residency` / `law-plan` / `law-request` / `law-event` |
+| `scripts/ryd.py` | `init` / `serve` / `export` / `add-primary` / `intake-complete` / `add-person` / `add-ident` / `pack` / `settings` / `recap` / `report` / `reply` / `next` / `recheck` / `mark-sent` / `law-validate` / `record-filer` / `attest-residency` / `law-plan` / `law-request` / `law-event` |
 | `scripts/ryd_laws.py` | Law pack loader, validator, pack selection, receipt-date clocks, request rendering |
 | `scripts/ryd_report.py` | Privacy-safe card model and renderers for `recap` / `report` (md, text, json, PNG) |
 | `scripts/registry_pull.py` | CA registry CSV hostname diff — not a spray list |

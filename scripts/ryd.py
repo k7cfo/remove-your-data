@@ -1719,6 +1719,52 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     return pid
 
 
+def add_primary_person(
+    con: sqlite3.Connection, name: str, country: str = "US", region: str | None = None
+) -> int:
+    """Create the primary (self) roster person; there can be only one."""
+    name = " ".join((name or "").split())
+    if not name:
+        raise ValueError("Name required.")
+    existing = con.execute(
+        "SELECT id FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
+    ).fetchone()
+    if existing:
+        raise ValueError(f"A primary person already exists (id {existing['id']}).")
+    country = (country or "US").strip().upper()
+    region = (region or "").strip().upper() or None
+    defaults = get_settings(con)
+    con.execute(
+        """
+        INSERT INTO person (
+          legal_name, residency_country, residency_region, timezone,
+          cadence_hours, anonymity_mode, household_scope, relationship,
+          consent_basis, active, drop_filed, intake_complete, created_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'self', 'self', 1, 0, 0, ?)
+        """,
+        (name, country, region, defaults["timezone"], int(defaults["cadence_hours"]),
+         defaults["anonymity_mode"], utc_iso()),
+    )
+    pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    add_identifier(con, pid, "name", name)
+    return pid
+
+
+def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
+    """Mark the primary's intake finished (SKILL.md: only after the nine questions)."""
+    row = con.execute(
+        "SELECT relationship FROM person WHERE id = ?", (person_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError(f"No such person {person_id}.")
+    if row["relationship"] != "self":
+        raise ValueError(
+            "Only the primary person is completed by hand; a family member completes "
+            "when they have a confirmed consent and their own email."
+        )
+    con.execute("UPDATE person SET intake_complete = 1 WHERE id = ?", (person_id,))
+
+
 def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     action = fields.get("action", "")
     if action == "add_ident":
@@ -2387,6 +2433,32 @@ def cmd_add_person(args: argparse.Namespace) -> int:
         print(exc, file=sys.stderr)
         return 1
     print(pid)
+    return 0
+
+
+def cmd_add_primary(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            pid = add_primary_person(con, args.name, args.country, args.region)
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(pid)
+    return 0
+
+
+def cmd_intake_complete(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            complete_intake(con, args.person_id)
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("ok")
     return 0
 
 
@@ -3225,6 +3297,18 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--relationship", default="other", choices=[r for r in RELATIONSHIPS if r != "self"])
     ap.add_argument("--consent", default="unconfirmed", choices=[c for c in CONSENT if c != "self"])
     ap.set_defaults(func=cmd_add_person)
+
+    apr = sub.add_parser("add-primary", help="create the primary person (SKILL.md section 1, intake)")
+    apr.add_argument("--workspace", type=Path, required=True)
+    apr.add_argument("--name", required=True)
+    apr.add_argument("--country", default="US", help="two-letter country code (default US)")
+    apr.add_argument("--region", help="state or province code, e.g. CA")
+    apr.set_defaults(func=cmd_add_primary)
+
+    ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after question 9)")
+    ic.add_argument("--workspace", type=Path, required=True)
+    ic.add_argument("--person-id", type=int, required=True)
+    ic.set_defaults(func=cmd_intake_complete)
 
     ai = sub.add_parser("add-ident", help="add alias/address/phone/email to a person")
     ai.add_argument("--workspace", type=Path, required=True)

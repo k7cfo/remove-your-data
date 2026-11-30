@@ -98,6 +98,7 @@ Aliases, addresses, phones, and family members live in the workspace, **not** in
 python3 scripts/ryd.py init --workspace "$WORKSPACE"
 python3 scripts/ryd.py serve --workspace "$WORKSPACE"
 # http://127.0.0.1:8765/roster
+python3 scripts/ryd.py add-primary --workspace "$WORKSPACE" --name "Janie Public" --country US --region GA   # prints person id 1
 python3 scripts/ryd.py add-ident --workspace "$WORKSPACE" --person-id 1 --kind alias --value "Janie Public"
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Alex Public" --relationship child --consent parent_of_minor
 python3 scripts/ryd.py pack --workspace "$WORKSPACE"
@@ -123,7 +124,7 @@ Primary person, required, this order:
 
 Then, still 1:1: aliases, prior addresses, extra phones, family. Optional: DOB / MAID / VIN only if DROP or a form needs them. They may say “skip” or “I’ll use /roster”.
 
-After Q2 you know residency; still finish Q3–Q9 before searching or filing. Write `person` + `identifier` as soon as you have name + residency (so a crashed turn does not lose it). `intake_complete=1` only after Q9. Confirm they are not asking you to impersonate.
+After Q2 you know residency; still finish Q3–Q9 before searching or filing. Write `person` + `identifier` as soon as you have name + residency (so a crashed turn does not lose it). `intake_complete=1` only after Q9 (`ryd.py intake-complete --workspace "$WORKSPACE" --person-id 1`). Confirm they are not asking you to impersonate.
 
 Family: add as **another `person` row**, not extra identifiers on the primary. Set `relationship` and `consent_basis`:
 
