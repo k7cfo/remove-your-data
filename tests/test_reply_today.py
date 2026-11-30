@@ -54,6 +54,11 @@ class LocalTodayTests(unittest.TestCase):
         self.assertEqual(stamp, "2026-03-01T23:30:00Z")
         self.assertEqual(ryd_reply.utcnow().tzinfo, timezone.utc)
 
+    def test_default_today_is_the_local_date(self) -> None:
+        self.assertEqual(ryd_reply.default_today(), ryd_reply.local_today())
+        with mock.patch.object(ryd_reply, "local_today", return_value=date(2026, 3, 4)):
+            self.assertEqual(ryd_reply.default_today(), date(2026, 3, 4))
+
     def test_module_fallbacks_use_local_today(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="ryd-today-")
         self.addCleanup(tmp.cleanup)

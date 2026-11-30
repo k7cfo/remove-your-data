@@ -246,6 +246,11 @@ def local_today() -> date:
     return datetime.now().date()
 
 
+def default_today() -> date:
+    """The date commands use when --on is omitted. Delegates to local_today(), the single source."""
+    return local_today()
+
+
 def utc_iso(dt: datetime | None = None) -> str:
     return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
 
