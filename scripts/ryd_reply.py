@@ -1377,7 +1377,9 @@ def draft_note(kind: str, basis: str) -> str | None:
     """Approval note shown above a regulator or appeal draft. It is never part of the letter."""
     if kind not in ("regulator", "appeal"):
         return None
-    return f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. Basis: {basis or 'deadline unverified'}"
+    fill = "Fill the bracketed lines before sending. " if kind == "regulator" else ""
+    return (f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. {fill}"
+            f"Basis: {basis or 'deadline unverified'}")
 
 
 def _render_regulator(mapping: dict[str, str]) -> str:

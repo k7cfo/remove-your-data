@@ -57,6 +57,9 @@ class DraftNoteTests(unittest.TestCase):
         self.assertNotIn("Do not send this unless", text)
         note = ryd_reply.draft_note("regulator", "basis text")
         self.assertIn("Basis: basis text", note)
+        self.assertIn("Fill the bracketed lines before sending", note)
+        self.assertNotIn("Fill the bracketed lines", text)  # the warning is in the note, never the letter
+        self.assertNotIn("Fill the bracketed lines", ryd_reply.draft_note("appeal", "basis text"))
         self.assertIsNone(ryd_reply.draft_note("follow_up", "basis text"))
 
     def test_format_queue_prints_the_note_above_the_draft(self) -> None:
