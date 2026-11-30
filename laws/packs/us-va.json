@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-va",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -17,8 +17,8 @@
     "effective_date": "2023-01-01",
     "effective_date_source": "VA-bill"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,6 +29,11 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Read the full text of 59.1-577 as served 2026-11-30: no authorized-agent term, so authorized_agent is false (was null/unverified); agent filings now refuse instead of warn. Authorized-agent note says a known child's parent or legal guardian may act for the child (59.1-577 A). VA-stat re-fetched (HTML, bytes change with the page date); 45/45/60-day clocks re-read and unchanged."
     }
   ],
   "sources": [
@@ -36,13 +41,14 @@
       "id": "VA-stat",
       "title": "Code of Virginia 59.1-577",
       "url": "https://law.lis.virginia.gov/vacode/title59.1/chapter53/section59.1-577/",
-      "checked_on": "2026-10-29",
-      "sha256": "f078c8971a1ba719930a9347b3133355977c1306f25bd3e2aa1a583d1904b5a8",
+      "checked_on": "2026-11-30",
+      "sha256": "cbd9b420433739bc50a638d1f5634e5a74ba6819dc5df474200e958aecfb8a25",
       "supports": [
         "response",
         "extension",
         "appeal",
-        "delete_scope"
+        "delete_scope",
+        "authorized_agent"
       ]
     },
     {
@@ -67,28 +73,28 @@
   "rights": {
     "access": {
       "available": true,
-      "authorized_agent": null,
-      "agent_note": "unverified: authorized-agent rule not confirmed from the primary source. No provision in 59.1-577."
+      "authorized_agent": false,
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (59.1-577 A)."
     },
     "correct": {
       "available": true,
-      "authorized_agent": null,
-      "agent_note": "unverified: authorized-agent rule not confirmed from the primary source. No provision in 59.1-577."
+      "authorized_agent": false,
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (59.1-577 A)."
     },
     "delete": {
       "available": true,
-      "authorized_agent": null,
-      "agent_note": "unverified: authorized-agent rule not confirmed from the primary source. No provision in 59.1-577."
+      "authorized_agent": false,
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (59.1-577 A)."
     },
     "portability": {
       "available": true,
-      "authorized_agent": null,
-      "agent_note": "unverified: authorized-agent rule not confirmed from the primary source. No provision in 59.1-577."
+      "authorized_agent": false,
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (59.1-577 A)."
     },
     "opt_out": {
       "available": true,
-      "authorized_agent": null,
-      "agent_note": "unverified: authorized-agent rule not confirmed from the primary source. No provision in 59.1-577."
+      "authorized_agent": false,
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (59.1-577 A)."
     }
   },
   "deletion_scope": {

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-tn",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -17,8 +17,8 @@
     "effective_date": "2025-07-01",
     "effective_date_source": "TN-bill"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,6 +29,11 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Corrected clock cites from 47-18-3204 (Data controller responsibilities - Transparency) to 47-18-3203(b)(1) (45-day response and single 45-day extension) and 47-18-3203(c) (60-day appeal answer), re-read against Pub. Ch. 408. Authorized-agent note now says what 47-18-3203(a)(1) does provide (a known child's parent or legal guardian). Clock values unchanged."
     }
   ],
   "sources": [
@@ -36,7 +41,7 @@
       "id": "TN-pc",
       "title": "Tennessee 2023 Public Chapter No. 408 (HB 1181)",
       "url": "https://publications.tnsosfiles.com/acts/113/pub/pc0408.pdf",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "2bba6177abce35939fda0cce79ec0b80378ac52ebae6759163ed079be161aaea",
       "supports": [
         "response",
@@ -69,27 +74,27 @@
     "access": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (47-18-3203(a)(1))."
     },
     "correct": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (47-18-3203(a)(1))."
     },
     "delete": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (47-18-3203(a)(1))."
     },
     "portability": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (47-18-3203(a)(1))."
     },
     "opt_out": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (47-18-3203(a)(1))."
     }
   },
   "deletion_scope": {
@@ -102,13 +107,13 @@
       "days": 45,
       "day_type": "calendar",
       "source": "TN-pc",
-      "cite": "47-18-3204"
+      "cite": "47-18-3203(b)(1)"
     },
     "extension": {
       "days": 45,
       "day_type": "calendar",
       "source": "TN-pc",
-      "cite": "47-18-3204",
+      "cite": "47-18-3203(b)(1)",
       "notice_within_initial_period": true
     },
     "acknowledgement": null,
@@ -119,7 +124,7 @@
         "days": 60,
         "day_type": "calendar",
         "source": "TN-pc",
-        "cite": "47-18-3204"
+        "cite": "47-18-3203(c)"
       },
       "consumer_filing_window": "reasonable period (no fixed number; do not compute a deadline)"
     }

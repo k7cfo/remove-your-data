@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-in",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -17,8 +17,8 @@
     "effective_date": "2026-01-01",
     "effective_date_source": "IN-act"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,6 +29,11 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Authorized-agent note made precise: no authorized-agent provision, but IC 24-15-3-1(a) lets a known child's parent or legal guardian invoke rights for the child. authorized_agent values and clocks unchanged."
     }
   ],
   "sources": [
@@ -36,7 +41,7 @@
       "id": "IN-act",
       "title": "Indiana SB 5 (2023) enrolled act",
       "url": "https://iga.in.gov/pdf-documents/123/2023/senate/bills/SB0005/SB0005.05.ENRH.pdf",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "da721964e5ccfcaa3340d42a900d2162ca4763a89ab5d0ddc582c24ee57152b5",
       "supports": [
         "response",
@@ -60,27 +65,27 @@
     "access": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (IC 24-15-3-1(a))."
     },
     "correct": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (IC 24-15-3-1(a))."
     },
     "delete": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (IC 24-15-3-1(a))."
     },
     "portability": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (IC 24-15-3-1(a))."
     },
     "opt_out": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "No authorized-agent provision found in the full act text checked."
+      "agent_note": "No authorized-agent provision; a known child's parent or legal guardian may act for the child (IC 24-15-3-1(a))."
     }
   },
   "deletion_scope": {

@@ -58,7 +58,7 @@ EXPECTED = {
     "TN": (45, 45, 60, None, "all_personal_data", False, False),
     "TX": (45, 45, 60, None, "all_personal_data", True, False),
     "UT": (45, 45, None, None, "provided_by_consumer", None, None),
-    "VA": (45, 45, 60, None, "all_personal_data", None, None),
+    "VA": (45, 45, 60, None, "all_personal_data", False, False),
 }
 EFFECTIVE = {
     "CA": "2020-01-01", "CO": "2023-07-01", "CT": "2023-07-01", "DE": "2025-01-01",
@@ -106,7 +106,8 @@ class PackDataTests(unittest.TestCase):
         for p in PACKS.values():
             for s in p["sources"]:
                 with self.subTest(pack=p["pack_id"], source=s["id"]):
-                    self.assertEqual(s["checked_on"], "2026-10-29")
+                    self.assertGreaterEqual(s["checked_on"], "2026-10-29")
+                    self.assertLessEqual(s["checked_on"], p["verified_on"])
                     self.assertRegex(s["sha256"], r"^[0-9a-f]{64}$")
                     self.assertTrue(s["url"].startswith("https://"))
 
