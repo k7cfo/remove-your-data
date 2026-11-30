@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -294,7 +295,7 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     refresh = int(fields.get("refresh_seconds") or "30")
     if refresh not in (0, 15, 30, 60, 120):
         raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.")
-    paused = "1" if fields.get("paused") in ("1", "true", "on", "yes") else "0"
+    paused = "1" if (fields.get("paused") or "").strip().lower() in ("1", "true", "on", "yes") else "0"
     values = {
         "cadence_hours": str(cadence),
         "anonymity_mode": anonymity,
@@ -2131,8 +2132,9 @@ def trusted_post_origin(handler: BaseHTTPRequestHandler) -> bool:
         referer = (handler.headers.get("Referer") or "").strip()
         if referer:
             parsed_referer = urlparse(referer)
-            if parsed_referer.scheme and parsed_referer.netloc:
-                origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
+            if not (parsed_referer.scheme and parsed_referer.netloc):
+                return False  # present but unusable (evil.com/x, //evil.com/x, file:///x): fail closed
+            origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
     if not origin:
         return True
     parsed = urlparse(origin)
@@ -2142,12 +2144,14 @@ def trusted_post_origin(handler: BaseHTTPRequestHandler) -> bool:
     return bool(request_host and parsed.netloc.lower() == request_host)
 
 
+LOCAL_HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.I)
+
+
 def trusted_request_host(handler: BaseHTTPRequestHandler) -> bool:
     if getattr(handler, "allow_remote_preview", False):
         return True
     raw = (handler.headers.get("Host") or "").strip()
-    parsed = urlparse("//" + raw)
-    return (parsed.hostname or "").lower() in ("127.0.0.1", "localhost", "::1")
+    return bool(LOCAL_HOST_RE.match(raw))
 
 
 def person_query(qs: dict[str, list[str]]) -> int | None:
