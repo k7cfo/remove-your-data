@@ -169,7 +169,7 @@ This skill files the person's own opt-outs and has no telemetry. What leaves you
 This repo **is** the skill.
 
 1. Read [`AGENTS.md`](AGENTS.md) (boot), then [`SKILL.md`](SKILL.md) (playbook).
-2. Run `ryd.py recap` first, every session. Then §0 (tools this host has) and §1 intake, one question at a time.
+2. Once a workspace exists, run `ryd.py recap --workspace "$WORKSPACE"` first, every session (a first session has no workspace yet: start at §1 intake). Then §0 (tools this host has) and §1 intake, one question at a time.
 3. Keep the workspace (`takedown.db` or paper log, evidence) **outside** this clone. No Python is fine: coach or paper log (`SKILL.md` §0).
 
 ## Optional: read-only dashboard

@@ -55,7 +55,7 @@ Chat is the interface. `recap` first (session start, after context loss); `repor
 | `templates/paper-log.md` | No-Python workspace (roster, CSV log, clocks) |
 | `docs/PRIVACY.md` | What leaves the machine |
 | `scripts/schema.sql` | Legal log schema (`relist_90d`, roster `keep_host` / `keep_url`) |
-| `scripts/ryd.py` | `init` / `serve` / `export` / `add-person` / `add-ident` / `pack` / `settings` / `recap` / `report` / `reply` / `next` / `recheck` / `mark-sent` / `law-validate` / `record-filer` / `attest-residency` / `law-plan` / `law-request` / `law-event` |
+| `scripts/ryd.py` | `init` / `serve` / `export` / `export-csv` / `add-person` / `add-ident` / `pack` / `settings` / `recap` / `report` / `reply` / `next` / `recheck` / `serp-check` / `mark-sent` / `law-validate` / `record-filer` / `attest-residency` / `law-plan` / `law-request` / `law-event` |
 | `scripts/ryd_laws.py` | Law pack loader, validator, pack selection, receipt-date clocks, request rendering |
 | `scripts/ryd_report.py` | Privacy-safe card model and renderers for `recap` / `report` (md, text, json, PNG) |
 | `scripts/registry_pull.py` | CA registry CSV hostname diff — not a spray list |

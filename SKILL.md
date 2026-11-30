@@ -22,7 +22,7 @@ Canonical repo: https://github.com/k7cfo/remove-your-data (author: Nick Newsom (
 
 ## Session start and reporting
 
-1. **First command of every session, and again after any context loss:** `python3 scripts/ryd.py recap --workspace "$WORKSPACE"`. Read it fully. The recap and verb output are the only source of truth: if it is not in the ledger, say "not recorded"; never say a listing is gone or filed unless the log shows it.
+1. **First command of every session once a workspace exists, and again after any context loss:** `python3 scripts/ryd.py recap --workspace "$WORKSPACE"`. Read it fully. The recap and verb output are the only source of truth: if it is not in the ledger, say "not recorded"; never say a listing is gone or filed unless the log shows it.
 2. Tell the user in at most three lines where things stand (use the recap's numbers), then do the single most valuable next action (overdue first).
 3. **Present results in chat as the generated card**, not a pointer to the dashboard: `python3 scripts/ryd.py report --workspace "$WORKSPACE" --image` writes a PNG status card (path printed); attach it in chat together with `report` (markdown) output. If the host cannot show images, send `report --text` in a code block. `--json` is for other agents.
 4. Order: needs-you, then overdue, then in progress, then done. One ask per message, with the exact action. Keep *filed*, *verified*, *claimed removed*, and *gone* distinct. A broker saying the listing is removed is not gone until `ryd.py recheck` records it missing (section 7b). The grouped list is `ryd.py next`, also summarized in the recap.
@@ -226,10 +226,10 @@ After each filing, insert or refresh a `clock` row (verify email, site drop wind
 Export when asked, or before escalation:
 
 ```bash
-sqlite3 -header -csv "$WORKSPACE/takedown.db" \
-  "SELECT * FROM v_evidence_chronology ORDER BY occurred_at_utc" \
-  > "$WORKSPACE/exports/evidence-log.csv"
+python3 scripts/ryd.py export-csv --workspace "$WORKSPACE"
 ```
+
+This writes `exports/evidence-log.csv` (private file mode, spreadsheet-formula cells neutralised). Do not export with a raw `sqlite3` redirect.
 
 Keep leftovers in table `leftover` (or `leftovers.md` on paper): URL, what PII is still shown, how you found it, where it is stuck, next step.
 
@@ -354,7 +354,7 @@ Per listing (file pass, then later verify pass):
 
 Site notes that keep biting:
 
-- **Spokeo** — profile or `/optout`. Keep `optout_request_id`. Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
+- **Spokeo** — profile or `/optout`. Keep the request ID (`listing.request_id` / `action_log.request_id`). Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
 - **Open Data USA** — one email per person; Gmail `+` aliases collapse; custom domains often rejected. Quoted-printable mail can corrupt `token=` (`=11` → control char); reconstruct from the raw `.eml` if the link 404s. Confirm page can lie; recheck the public URL. `optout@` can be null-MX dead; prefer `/contact` subject Other. Vehicle/VIN cards can survive; after the stated window, letter (they may publish no street address, only a WHOIS privacy proxy). Do not refile during the window. If the origin parks (registrar marketplace, people and privacy URLs 404), cancel the letter; leftover SERP snippets wait until other live people-search listings are down. Confirm parked with a browser plus RDAP/WHOIS, not curl timeout alone.
 - **Radaris** — official privacy form; confirm email required. Name-index URL and regional mirrors can both stay live. Recheck both. A city teaser with no street or phone is not enough to refile. A court-order / records-transferred landing with no matching street or phone is not a reappear and not a refile.
 - **Whitepages** — people-profile suppression form; often an automated **phone call** with a code. Have them ready. Old addresses = extra profiles. **Property Intel** (`property.whitepages.com`) is a separate product — people-profile suppression does **not** take property pages down. Whitepages **address** pages (`whitepages.com/address/…`) are another separate leftover from Property Intel — SERP-hiding or suppressing one does not take the other down; recheck each exact origin URL. Automated `/suppression-requests` rejects property URLs; email `privacyrequest@whitepages.com` with the exact property URL. Zendesk auto-replies can list many state privacy laws while omitting California; reply once on the same thread asserting CCPA / CPRA / California Delete Act. A same-thread follow-up can mint a new Zendesk request number; treat it as the same request, watch both. **Do not** reply only to acknowledge an auto-ack (empty ack spam). **Do** send one **substantive** same-thread follow-up when all of: the claimed reply window (~2 business days) has passed; the exact property URL is still live with owner/resident identifiers; and there has been no human resolution — cite the still-live URL + delete request under CCPA/CPRA. Escalation ladder: (1) file `privacyrequest@` with the exact property URL → (2) recheck origin after ~2 business days → (3) if still live + only auto-acks, one substantive same-thread follow-up → (4) if still live after ~14–30 calendar days of vendor silence, use letter / `templates/regulator-complaint.md` / attorney packet (do not auto-send). Queue ID upload only when they demand ID; do not send government ID alone from the agent. Do not open a brand-new ticket for the same URL unless they close the thread and instruct a new request. A Zendesk human may claim they **could not locate any listings** / the listing **may already be removed** and ask for a screenshot, while Property Intel (or another sibling product) is still origin **200** with matching owner/address identifiers — agents often search people profiles only. **Do not** mark the leftover closed. Reply on the same thread with the exact still-live property URL, what identifiers remain, and a **dated screenshot** of that page. A **partial scrub** (residents or a landline gone, FAQ says no current residents) while owner-on-record / trust name / street address remain is **not** a full drop; keep the leftover open and the escalation clock running. Stale SERP can still show scrubbed residents.
@@ -371,6 +371,26 @@ Site notes that keep biting:
 - **Parked people-search domains** — a parked origin can flip between a 200 JS loader, a 302 to a spam site, and a 5xx from day to day. Treat all of them as parked with no PII; not a reappear and not a refile.
 
 If a site has no form: send `templates/erasure-request.md` to the privacy contact, start a legal clock, log the message-id. After the legal clock with the leftover still live: `templates/regulator-complaint.md`. Do not auto-send.
+
+Refresh `references/brokers.md` from the live California data-broker registry CSV with `python3 scripts/registry_pull.py` (Vermont/Oregon/Texas when a bulk file exists). Dedup by hostname against this queue. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
+
+## 7a. Index failsafe
+
+Broker opt-out first. Do **not** file Google/Bing/Yahoo/DDG removals until the **source listing** is down (404/410/gone). A Google Results-about-you or SERP ⋮ Remove **approval** for one URL is not an origin drop for that URL or sibling broker pages; recheck the live page. A Cloudflare/JS 403 wall after approval is still not a clean 404/410.  Stale snippets after a parked/404 origin are expected. If the public URL is still live **or** a 404 source still **ranks on Google**, hide the SERP snippet only after leftovers at the source are gone. This does not delete the source. Full steps: `references/search.md` (Index failsafe).
+
+On each search pass, diff broker/people-search **hostnames** against `$WORKSPACE/exports/serp-hosts.txt` (create on first pass). Alert when the person's name+city/phone/street shows up on a **new** people-search host. Update the snapshot. Do not file against `keep_host` / `keep_url`.
+
+1. **SERP click** (what shows next to a listing): their Google account, search the leftover, **More ⋮ → About this result → Remove result → personal info / Contact info**. Match the name and address/phone **as shown**.
+2. **Results about you**: same account, enter roster name/aliases/phones/addresses, review hits, Request to remove. Optional notifications for new leaks.
+3. **Detailed form** if not signed in, filing for family, paywall, under 18, or the ⋮ path is missing: [content removal form](https://support.google.com/websearch/contact/content_removal_form).
+
+Do **not** use the agent's Google account for someone else's Results about you — Google may deny it. Hand them the session.
+
+Log `action=google_serp_remove`, `channel=google`, request ID. Clock: `site_window` / basis `Google Results about you`.
+
+Gov, school, and newspaper URLs often have no Remove option. Leave as leftover.
+
+After Google: Bing [content removal](https://www.bing.com/webmaster/tools/content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
 
 ## 7b. Reply loop
 
@@ -414,26 +434,6 @@ Silence past a statutory response clock (the pack's days, business or calendar, 
 A recheck recorded as missing is the only way a case becomes `gone`. A recheck recorded as present after `gone` or `claimed_removed` reopens the case and marks the listing a leftover.
 
 `next` prints four groups: Needs you, Waiting on broker (with due dates), Overdue (escalation draft ready), Confirmed gone. The same groups are in `recap`, `report`, and the local dashboard. Weekly routine: run `next` with the cadence in section 9. Notify the person only when a row is in Needs you or Overdue. Waiting on a broker and confirmed gone stay in the log unless they asked for a full status.
-
-Refresh `references/brokers.md` from the live California data-broker registry CSV with `python3 scripts/registry_pull.py` (Vermont/Oregon/Texas when a bulk file exists). Dedup by hostname against this queue. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
-
-## 7a. Index failsafe (last)
-
-Broker opt-out first. Do **not** file Google/Bing/Yahoo/DDG removals until the **source listing** is down (404/410/gone). A Google Results-about-you or SERP ⋮ Remove **approval** for one URL is not an origin drop for that URL or sibling broker pages; recheck the live page. A Cloudflare/JS 403 wall after approval is still not a clean 404/410.  Stale snippets after a parked/404 origin are expected. If the public URL is still live **or** a 404 source still **ranks on Google**, hide the SERP snippet only after leftovers at the source are gone. This does not delete the source. Full steps: `references/search.md` (Index failsafe).
-
-On each search pass, diff broker/people-search **hostnames** against `$WORKSPACE/exports/serp-hosts.txt` (create on first pass). Alert when the person's name+city/phone/street shows up on a **new** people-search host. Update the snapshot. Do not file against `keep_host` / `keep_url`.
-
-1. **SERP click** (what shows next to a listing): their Google account, search the leftover, **More ⋮ → About this result → Remove result → personal info / Contact info**. Match the name and address/phone **as shown**.
-2. **Results about you**: same account, enter roster name/aliases/phones/addresses, review hits, Request to remove. Optional notifications for new leaks.
-3. **Detailed form** if not signed in, filing for family, paywall, under 18, or the ⋮ path is missing: [content removal form](https://support.google.com/websearch/contact/content_removal_form).
-
-Do **not** use the agent's Google account for someone else's Results about you — Google may deny it. Hand them the session.
-
-Log `action=google_serp_remove`, `channel=google`, request ID. Clock: `site_window` / basis `Google Results about you`.
-
-Gov, school, and newspaper URLs often have no Remove option. Leave as leftover.
-
-After Google: Bing [content removal](https://www.bing.com/webmaster/tools/content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
 
 ## 8. California DROP
 

@@ -1,3 +1,3 @@
 @AGENTS.md
 
-This repository is the remove-your-data skill (by Nick Newsom (@k7cfo), Apache-2.0). Read AGENTS.md, then SKILL.md, run `python3 scripts/ryd.py recap` first in every session, then run the playbook. Do not wait for extra human setup.
+This repository is the remove-your-data skill (by Nick Newsom (@k7cfo), Apache-2.0). Read AGENTS.md, then SKILL.md, run `python3 scripts/ryd.py recap --workspace "$WORKSPACE"` first in every session once a workspace exists (a first session has none yet: start at SKILL.md §1 intake), then run the playbook. Do not wait for extra human setup.
