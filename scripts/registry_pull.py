@@ -36,25 +36,33 @@ CA_CSV_PREV = "https://cppa.ca.gov/data_broker_registry/registry2025.csv"
 HOST_RE = re.compile(
     r"https?://[^\s)|]+|[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
 )
+CELL_SPLIT_RE = re.compile(r"[;,\s]+")
+VALID_HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$")
 
 
 def host_of(value: str) -> str:
-    text = value.strip().strip(")`]").strip()
+    """Return a normalised lowercase hostname, or "" if value is not one."""
+    text = value.strip().strip("`<>([\"'").rstrip(".,;>)]`\"'")
     if not text:
         return ""
-    if "://" not in text:
-        if "@" in text:
-            text = text.rsplit("@", 1)[-1]
-        if "/" in text:
-            text = text.split("/", 1)[0]
-        host = text.lower()
+    if "://" in text:
+        try:
+            host = (urlparse(text).hostname or "").lower()
+        except ValueError:
+            return ""
     else:
-        host = (urlparse(text).hostname or "").lower()
+        host = re.split(r"[/?#]", text, maxsplit=1)[0]
+        if "@" in host:
+            host = host.rsplit("@", 1)[-1]
+        host = re.sub(r":\d*$", "", host).lower()
+    host = host.rstrip(".")
     if host.startswith("www."):
         host = host[4:]
-    if host in {"http", "https"}:
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
         return ""
-    return host
+    return host if VALID_HOST_RE.match(host) else ""
 
 
 def hosts_in_text(path: Path) -> set[str]:
@@ -94,15 +102,20 @@ def hosts_from_csv(body: str) -> set[str]:
         for f in fields
         if re.search(r"url|site|web|domain|host", f, re.I)
     ]
-    use = urlish or fields
+    use = urlish
+    if not use:
+        # No URL-like column: scanning every column would emit prose as hosts.
+        return hosts
     for row in reader:
         for key in use:
             val = (row.get(key) or "").strip()
             if not val:
                 continue
-            host = host_of(val)
-            if host:
-                hosts.add(host)
+            # A cell can hold several hosts ("a.com; www.b.com") or prose.
+            for token in CELL_SPLIT_RE.split(val):
+                host = host_of(token)
+                if host:
+                    hosts.add(host)
     return hosts
 
 
@@ -149,6 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(f"# failed {args.fallback}: {exc}", file=sys.stderr)
             return 1
+
+    if not registry:
+        print(
+            f"# no registry hosts from {', '.join(tried)}; not reporting an empty registry",
+            file=sys.stderr,
+        )
+        return 1
 
     missing = sorted(h for h in registry if h not in known)
     print(f"# source {src}")
