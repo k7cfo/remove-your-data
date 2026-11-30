@@ -106,9 +106,24 @@ class PackDataTests(unittest.TestCase):
         for p in PACKS.values():
             for s in p["sources"]:
                 with self.subTest(pack=p["pack_id"], source=s["id"]):
-                    self.assertEqual(s["checked_on"], "2026-10-29")
+                    # A source re-read on a later date is fine; it must not predate the first check.
+                    self.assertGreaterEqual(s["checked_on"], "2026-10-29")
+                    self.assertLessEqual(s["checked_on"], p["verified_on"])
                     self.assertRegex(s["sha256"], r"^[0-9a-f]{64}$")
                     self.assertTrue(s["url"].startswith("https://"))
+
+    def test_iowa_has_no_correction_right_and_cites_715d_3(self) -> None:
+        ia = pack("IA")
+        self.assertFalse(ia["rights"]["correct"]["available"])
+        for clock in (ia["clocks"]["response"], ia["clocks"]["extension"], ia["clocks"]["appeal"]["response"]):
+            self.assertTrue(clock["cite"].startswith("715D.3"), clock["cite"])
+
+    def test_utah_correction_right_is_backed_by_the_current_section(self) -> None:
+        ut = pack("UT")
+        self.assertTrue(ut["rights"]["correct"]["available"])
+        backing = [s for s in ut["sources"] if "correct" in s["supports"]]
+        self.assertTrue(backing)
+        self.assertIn("2026070120250507", backing[0]["url"])
 
     def test_no_numeric_appeal_filing_window(self) -> None:
         for p in PACKS.values():
