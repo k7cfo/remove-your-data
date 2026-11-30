@@ -19,14 +19,14 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | Whitepages | untested | https://www.whitepages.com/suppression-requests | 403 from datacenter. Phone-verify. People-profile suppression only. |
 | Whitepages Property Intel | untested/email | privacyrequest@whitepages.com | People suppression does not cover property pages (`property.whitepages.com`); Zendesk substantive follow-up after silence; escalate letter/regulator after ~14–30d if origin still live. |
 | Spokeo | verified | https://www.spokeo.com/optout | 200 on `/optout`. Consumer inbox. Empty verify landing → `privacy@spokeo.com`. |
-| BeenVerified | untested | https://www.beenverified.com/app/optout/search | 403 from datacenter. Email verify. |
+| BeenVerified | untested | https://www.beenverified.com/svc/optout/search/ | 2026-11-30: the old `/app/optout/search` path redirects here; still 403 from datacenter. Email verify. |
 | TruePeopleSearch | untested | https://www.truepeoplesearch.com/removal | 403 from datacenter. `.com` and `.net` are different hosts. |
 | FastPeopleSearch | untested | https://www.fastpeoplesearch.com/removal | Same operator family as TruePeopleSearch. 403 from datacenter. |
 | FastBackgroundCheck | captcha human | https://www.fastbackgroundcheck.com/opt-out | Sister of FastPeopleSearch. CF challenge on curl; captcha opt-out. |
 | Radaris | untested | https://radaris.com/control/privacy | 403 from datacenter. Recheck name-index and regional mirrors. City-only teaser is not enough to refile. |
 | Open Data USA | defunct | — | Origin parked (SOA `lander.d.parity.domains`); TLS EOF; `optout@` has **no MX**. Cancel the letter. Leftover SERP waits until other live listings are down. |
 | PeopleFinders | untested | https://www.peoplefinders.com/opt-out | 403 / Turnstile common. `privacy@` has bounced. |
-| USPhoneBook | untested | https://www.usphonebook.com/opt-out | 403 from datacenter. |
+| USPhoneBook | untested | https://www.usphonebook.com/removal | 2026-11-30: the old `/opt-out` path redirects here; still 403 from datacenter. |
 | MyLife | untested | https://www.mylife.com/privacyrequest | 403 from datacenter. Jotforms can 410; a 410 can still SERP. |
 | Nuwber | untested | https://nuwber.com/optout | 403 from datacenter. |
 | ThatsThem | untested | https://thatsthem.com/optout | 403 from datacenter. |
@@ -36,8 +36,8 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | Addresses.com / AnyWho / 411 | untested | site privacy / opt-out | Directory leftovers. |
 | ContactOut | verified | https://contactout.com/optout | 200. Email-verify + Turnstile; one attempt. Fallback `support@contactout.com`. Complete verify from a residential/consumer browser; escalate letter/regulator if still live after legal clock — do not loop Turnstile. |
 | PublicDataUSA | defunct | — | Distinct from Open Data USA. No DNS A record for `publicdatausa.com` / `www` on 2026-09-01. |
-| PeekYou | untested | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | Host `peekyou.com` resolves; `www.peekyou.com` has no A. 403 from datacenter. Fallback `ccpa@peekyou.com`. |
-| PeopleSmart | untested | https://www.peoplesmart.com/optout | 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
+| PeekYou | defunct | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | 2026-11-30: HTTP 200 but the page is a "Domain Update" notice. `peekyou.com` is now controlled by Atlas Data Privacy Corporation under a court settlement; there is no opt-out form. `ccpa@peekyou.com` is unverified; do not rely on it. |
+| PeopleSmart | untested | https://www.peoplesmart.com/svc/optout/search/ | 2026-11-30: the old `/optout` path redirects here; still 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
 | SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/optout | 200. Title: Record Removal Requests. Email verify. |
 | SearchPeopleFree | untested | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |
 | PeopleSearchNow | untested | https://www.peoplesearchnow.com/opt-out | 403 from datacenter. |
