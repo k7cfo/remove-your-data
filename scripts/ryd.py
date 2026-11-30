@@ -1722,7 +1722,12 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
 
 def row_id(raw: str | None) -> int:
     """Parse a posted row id; anything SQLite cannot bind is a plain bad request."""
-    value = int((raw or "0").strip() or "0")
+    if raw == "":
+        raise ValueError("Invalid id.")
+    try:
+        value = int((raw or "0").strip() or "0")
+    except (TypeError, ValueError):
+        raise ValueError("Invalid id.") from None  # never leak int()'s own error text
     if not 0 <= value <= 2**63 - 1:
         raise ValueError("That id is out of range.")
     return value

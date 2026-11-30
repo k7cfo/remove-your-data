@@ -21,6 +21,13 @@ class RowIdTests(unittest.TestCase):
         self.assertEqual(ryd.row_id(None), 0)
         self.assertEqual(ryd.row_id(" "), 0)
 
+    def test_non_numeric_and_empty_ids_say_invalid_id(self) -> None:
+        for raw in ("abc", "1.5", "12x", "", "0x10", "1 2"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError) as cm:
+                    ryd.row_id(raw)
+                self.assertEqual(str(cm.exception), "Invalid id.")
+
     def test_out_of_range_ids_are_value_errors(self) -> None:
         for raw in (HUGE, "-1", str(2**63)):
             with self.subTest(raw=raw):
