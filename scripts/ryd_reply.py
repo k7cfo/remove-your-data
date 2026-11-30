@@ -242,7 +242,10 @@ def utcnow() -> datetime:
 
 
 def utc_iso(dt: datetime | None = None) -> str:
-    return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dt = dt or utcnow()
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def parse_day(value: str | date | None, fallback: date | None = None) -> date:

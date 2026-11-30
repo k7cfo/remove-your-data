@@ -111,7 +111,10 @@ def utcnow() -> datetime:
 
 
 def utc_iso(dt: datetime | None = None) -> str:
-    return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dt = dt or utcnow()
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def parse_utc(value: str | None) -> datetime | None:
@@ -119,7 +122,7 @@ def parse_utc(value: str | None) -> datetime | None:
         return None
     raw = value.strip().replace("Z", "+00:00")
     try:
-        dt = datetime.fromisoformat(raw)
+        dt = _report_module().fromiso(raw)
     except ValueError:
         return None
     if dt.tzinfo is None:
@@ -1182,8 +1185,11 @@ def cell(value: Any, url: bool = False) -> str:
 
 
 def safe_http_url(value: str) -> bool:
-    parsed = urlparse(value.strip())
-    return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+    try:
+        parsed = urlparse(value.strip())
+        return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+    except ValueError:  # e.g. "http://[::1" -> Invalid IPv6 URL; show it unlinked
+        return False
 
 
 def table(headers: list[str], rows: list[list[str]]) -> str:

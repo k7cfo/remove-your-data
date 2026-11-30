@@ -43,11 +43,29 @@ RELATION_LABEL = {"self": "You", "spouse": "Spouse", "partner": "Partner",
 MAX_ROWS = 12
 
 
+def fromiso(raw: str) -> datetime:
+    """datetime.fromisoformat that behaves the same on Python 3.10 and 3.11+.
+
+    3.10 rejects fractional seconds that are not 3 or 6 digits and the compact
+    20250101T000000Z form; 3.11+ accepts both. Raises ValueError like the original.
+    """
+    raw = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), raw.strip(), count=1)
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        for fmt in ("%Y%m%dT%H%M%S%z", "%Y%m%dT%H%M%S"):
+            try:
+                return datetime.strptime(raw, fmt)
+            except ValueError:
+                pass
+        raise
+
+
 def _parse(iso: str | None) -> datetime | None:
     if not iso:
         return None
     try:
-        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        dt = fromiso(iso.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
@@ -105,11 +123,11 @@ def card_model(report: dict[str, Any], *, names: str = "label",
     now = now or datetime.now(timezone.utc)
     by_vendor: dict[str, dict[str, Any]] = {}
     for l in report["listings"]:
-        v = by_vendor.setdefault(clean(l.get("broker") or "Unknown vendor"),
+        v = by_vendor.setdefault(clean(l.get("broker")) or "Unknown vendor",
                                  {"statuses": [], "due": None})
         v["statuses"].append(l["status"])
     for c in report["open_clocks"]:
-        name = clean(c.get("broker") or "")
+        name = clean(c.get("broker")) or "Unknown vendor"
         if name in by_vendor:
             d = _parse(c["due_at_utc"])
             if d and (by_vendor[name]["due"] is None or d < by_vendor[name]["due"]):
