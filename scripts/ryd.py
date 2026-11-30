@@ -13,6 +13,7 @@ import os
 import sqlite3
 import stat
 import sys
+import zoneinfo
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -283,6 +284,17 @@ def parse_cadence(raw: str) -> int:
     raise ValueError("Cadence must be like 7d, 24h, or an hour count.")
 
 
+def valid_timezone(name: str) -> bool:
+    """True for an IANA zone name. Accepts anything if this host ships no tz database."""
+    try:
+        zoneinfo.ZoneInfo(name)
+        return True
+    except zoneinfo.ZoneInfoNotFoundError:
+        return not zoneinfo.available_timezones()
+    except (ValueError, OSError):
+        return False
+
+
 def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     cadence = parse_cadence(fields.get("cadence_hours") or fields.get("cadence") or "168")
     anonymity = fields.get("anonymity_mode") or "dedicated"
@@ -291,6 +303,8 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     timezone_name = (fields.get("timezone") or "UTC").strip() or "UTC"
     if len(timezone_name) > 64:
         raise ValueError("Timezone too long.")
+    if not valid_timezone(timezone_name):
+        raise ValueError(f"Unknown timezone {timezone_name!r}. Use an IANA name such as America/New_York.")
     refresh = int(fields.get("refresh_seconds") or "30")
     if refresh not in (0, 15, 30, 60, 120):
         raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.")
@@ -671,6 +685,15 @@ def list_idents(con: sqlite3.Connection, person_id: int) -> list[dict[str, Any]]
     ]
 
 
+def search_eligible(person: dict[str, Any]) -> bool:
+    """Only active, consented, intake-complete people may be searched for."""
+    return bool(
+        person.get("active", 1)
+        and person.get("consent_basis") != "unconfirmed"
+        and person.get("intake_complete", 0)
+    )
+
+
 def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
     names, cities, streets, phones = [], [], [], []
     for row in idents:
@@ -679,7 +702,10 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             continue
         if not row.get("scan", 1):
             continue
-        value = row["value"]
+        # A double quote inside a value would close the quoted search phrase early.
+        value = " ".join(row["value"].replace('"', " ").split())
+        if not value:
+            continue
         if kind in ("name", "alias"):
             names.append(value)
         elif kind == "city":
@@ -785,8 +811,10 @@ class SerpBudget:
             try:
                 data = json.loads(path.read_text())
                 if data.get("month") == self.month:
-                    self.used = int(data.get("used", 0))
-            except (ValueError, OSError):
+                    # A hand-edited or corrupt file must not raise, and a negative
+                    # count must not grant more than the cap.
+                    self.used = max(0, int(data.get("used", 0)))
+            except (ValueError, TypeError, AttributeError, OSError):
                 pass
 
     @property
@@ -904,8 +932,11 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
         for person in list_people(con):
             if args.person_id and person["id"] != args.person_id:
                 continue
-            if not person.get("active", 1) or person.get("consent_basis") == "unconfirmed" \
-                    or not person.get("intake_complete", 0):
+            if not search_eligible(person):
+                continue
+            if person.get("anonymity_mode") == "max" and not args.allow_max:
+                print(f"# skip {person['legal_name']} (anonymity_mode=max: not sending "
+                      "names to SerpApi; pass --allow-max only if they said yes)", file=sys.stderr)
                 continue
             for row in serpapi_check(list_idents(con, person["id"]), engines, api_key=api_key, budget=budget):
                 row["person_id"] = person["id"]
@@ -1105,7 +1136,7 @@ def load_report(
         "person": person,
         "people": people,
         "identifiers": idents,
-        "pack": scan_pack(idents),
+        "pack": scan_pack(idents) if person and search_eligible(person) else [],
         "settings": settings,
         "counts": counts,
         "total": total,
