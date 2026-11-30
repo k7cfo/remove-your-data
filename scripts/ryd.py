@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import io
 import json
 import os
@@ -2096,12 +2097,51 @@ def report_from_db(db: Path, person_id: int | None = None) -> dict[str, Any]:
         return load_report(con, person_id)
 
 
+def mkdir_private(path: Path) -> None:
+    """mkdir -p; directories this call creates are 0700, existing ones are untouched."""
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists() and cur not in missing:
+        missing.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    path.mkdir(parents=True, exist_ok=True)
+    for created in missing:
+        os.chmod(created, stat.S_IRWXU)
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """Write a 0600 file, refusing to follow a symlink at ``path``."""
+    mkdir_private(path.parent)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP or path.is_symlink():
+            raise OSError(errno.ELOOP, f"refusing to write through a symlink: {path}") from None
+        raise
+    with os.fdopen(fd, "wb") as stream:
+        os.fchmod(stream.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+        stream.write(data)
+
+
 def write_private_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-        stream.write(content)
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    write_private_bytes(path, content.encode("utf-8"))
+
+
+def check_out_path(out: Path, workspace: Path) -> None:
+    """Refuse an --out that would clobber the ledger (or its sidecars) or a directory."""
+    if out.is_dir():
+        raise ValueError(f"--out is a directory: {out}")
+    db = workspace / "takedown.db"
+    target = out.resolve()
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        guarded = db.parent.resolve() / (db.name + suffix)
+        same = target == guarded
+        if not same and out.exists() and guarded.exists():
+            same = os.path.samefile(out, guarded)
+        if same:
+            raise ValueError(f"--out would overwrite the ledger ({guarded.name}); pick another path: {out}")
 
 
 def read_post(handler: BaseHTTPRequestHandler) -> dict[str, str]:
@@ -2352,7 +2392,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     report = report_from_db(db)
     out = args.out or (args.workspace / "exports" / "report.html")
-    write_private_text(out, render_html(report, live=False))
+    try:
+        check_out_path(out, args.workspace)
+        write_private_text(out, render_html(report, live=False))
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(out)
     return 0
 
@@ -2362,7 +2407,12 @@ def cmd_export_csv(args: argparse.Namespace) -> int:
     out = args.out or (args.workspace / "exports" / "evidence-log.csv")
     with connect(db, readonly=True) as con:
         content = render_evidence_csv(con)
-    write_private_text(out, content)
+    try:
+        check_out_path(out, args.workspace)
+        write_private_text(out, content)
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(out)
     return 0
 
@@ -2441,20 +2491,32 @@ def cmd_report(args: argparse.Namespace) -> int:
     if args.image:
         png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
         out = args.out or (args.workspace / "exports" / "report-card.png")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(png)
+        try:
+            check_out_path(out, args.workspace)
+            write_private_bytes(out, png)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         print(out)
         print(f"# renderer={backend}; attach this PNG in chat. If the host cannot show images, "
               f"send: ryd.py report --md", file=sys.stderr)
         return 0
     if args.json:
-        sys.stdout.write(rr.render_json(model))
+        text = rr.render_json(model)
     elif args.text:
-        sys.stdout.write(rr.render_text(model))
+        text = rr.render_text(model)
     else:
-        sys.stdout.write(rr.render_md(model, emoji=not args.no_emoji))
+        text = rr.render_md(model, emoji=not args.no_emoji)
+    if args.out:
+        try:
+            check_out_path(args.out, args.workspace)
+            write_private_text(args.out, text)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(args.out)
+        return 0
+    sys.stdout.write(text)
     return 0
 
 
@@ -3015,7 +3077,12 @@ def cmd_law_request(args: argparse.Namespace) -> int:
         for c in out["clocks"]:
             print(f"#   {c['name']} due {c['due']}", file=sys.stderr)
     if args.out:
-        write_private_text(args.out, out["text"])
+        try:
+            check_out_path(args.out, args.workspace)
+            write_private_text(args.out, out["text"])
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         print(args.out)
     else:
         print(out["text"])
