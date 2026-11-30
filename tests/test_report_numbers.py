@@ -85,6 +85,12 @@ class ReportNumbersTests(support.WorkspaceCase):
         self.assertEqual(text.count("clock#"), 1)
         self.assertEqual(report["overdue"], [])
 
+    def test_overdue_status_with_unparseable_due_is_still_listed(self) -> None:
+        with self.connect() as con:
+            self.clock(con, "not-a-date", status="overdue", broker=self.bid)
+        report = self.report()
+        self.assertEqual(len(report["overdue"]), 1)
+
     def test_extreme_dates_do_not_crash(self) -> None:
         self.assertIsNone(ryd.parse_utc("0001-01-01T00:00:00+05:00"))
         self.assertIsNone(rr._parse("0001-01-01T00:00:00+05:00"))

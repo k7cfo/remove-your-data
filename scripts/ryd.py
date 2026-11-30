@@ -1017,7 +1017,7 @@ def load_report(
             clock["status"] in ("open", "overdue")
             and due is not None
             and due <= now
-        )
+        ) or (clock["status"] == "overdue" and due is None)  # unparseable date: trust the stored status
         if clock["status"] in ("open", "overdue"):
             open_clocks.append(clock)
             if clock["overdue"]:
