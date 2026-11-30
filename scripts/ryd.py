@@ -651,6 +651,19 @@ def normalize_ident(kind: str, value: str) -> str:
     return text.lower()
 
 
+def email_dedupe_key(value: str) -> str:
+    """Key for 'same mailbox' checks across roster people; stored values stay unchanged."""
+    text = normalize_ident("email", value)
+    local, sep, domain = text.rpartition("@")
+    if not sep:
+        return text
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local = local.replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
+
+
 def list_people(con: sqlite3.Connection) -> list[dict[str, Any]]:
     return [
         dict(row)
@@ -1662,11 +1675,13 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
     if not norm:
         raise ValueError("Could not normalize that value.")
     if kind == "email":
-        taken = con.execute(
-            "SELECT person_id FROM identifier WHERE kind = 'email' AND normalized = ?",
-            (norm,),
-        ).fetchone()
-        if taken and int(taken[0]) != person_id:
+        key = email_dedupe_key(norm)
+        taken = next(
+            (r for r in con.execute("SELECT person_id, normalized FROM identifier WHERE kind = 'email'")
+             if int(r[0]) != person_id and (r[1] == norm or email_dedupe_key(r[1]) == key)),
+            None,
+        )
+        if taken:
             raise ValueError("That verify email is already on another roster person.")
     scan = 0 if kind in KEEP_KINDS else 1
     try:

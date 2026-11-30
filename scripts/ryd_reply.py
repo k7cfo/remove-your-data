@@ -1494,8 +1494,17 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
         groups[item["bucket"]].append(item)
     for key in BUCKETS:
         groups[key].sort(key=lambda r: (r.get("due_on") or "9999", (r.get("broker") or "").lower(), r.get("case_id") or 0))
+    overdue_clocks = 0
+    if _table(con, "clock"):
+        sql = "SELECT COUNT(*) FROM clock WHERE status IN ('open', 'overdue') AND due_at_utc < ?"
+        args: list[Any] = [when]
+        if person_id is not None:
+            sql += " AND person_id = ?"
+            args.append(person_id)
+        overdue_clocks = int(con.execute(sql, args).fetchone()[0])
     return {
         "as_of": today.isoformat(),
+        "overdue_clocks": overdue_clocks,
         "counts": {key: len(groups[key]) for key in BUCKETS},
         "groups": groups,
         "items": prepared,
@@ -1590,8 +1599,11 @@ def format_queue(queue: dict[str, Any]) -> str:
     counts = queue["counts"]
     lines.append(
         f"{counts['needs_you']} need you, {counts['waiting']} waiting on a broker, "
-        f"{counts['overdue']} overdue, {counts['gone']} confirmed gone."
+        f"{counts['overdue']} overdue cases, {counts['gone']} confirmed gone."
     )
+    if queue.get("overdue_clocks"):
+        n = queue["overdue_clocks"]
+        lines.append(f"{n} overdue clock{'s' if n != 1 else ''} not tied to a reply case: see ryd.py recap.")
     for key in BUCKETS:
         rows = queue["groups"][key]
         lines.append(f"{BUCKET_LABEL[key]} ({len(rows)})")
