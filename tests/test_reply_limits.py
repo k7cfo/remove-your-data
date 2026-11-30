@@ -23,6 +23,20 @@ class ReplyLimitTests(unittest.TestCase):
         self.assertEqual(domain, "b.example")
         self.assertIn("Subject: x", text)
 
+    def test_unclosed_tag_pairs_are_fast(self) -> None:
+        start = time.monotonic()
+        ryd_reply.parse_eml(HEAD + b"<a" * 100_000)
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_very_long_tag_is_stripped_whole(self) -> None:
+        href = "https://track.example/" + "a" * 2500
+        body = f'<a href="{href}" title="your data has been removed">click</a>'.encode()
+        text, _ = ryd_reply.parse_eml(HEAD + body)
+        self.assertNotIn("removed", text)
+        self.assertNotIn("track.example", text)
+        self.assertNotIn("<", text)
+        self.assertIn("click", text)
+
     def test_normal_tags_still_stripped(self) -> None:
         text, _ = ryd_reply.parse_eml(HEAD + b"<p>Your <b>data</b> was removed</p>")
         self.assertNotIn("<", text)

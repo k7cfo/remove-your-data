@@ -323,8 +323,8 @@ def status_for(result: dict[str, Any]) -> str:
 
 
 MAX_REPLY_BYTES = 2_000_000
-# Bounded so a body of many "<" and no ">" cannot make the strip quadratic.
-_TAG_RE = re.compile(r"<[^<>]{0,2000}>")
+# Linear: a scan only starts at "<" and stops at the next "<" or ">", so many "<" cannot go quadratic.
+_TAG_RE = re.compile(r"<[^<>]*>")
 
 
 def parse_eml(raw: bytes) -> tuple[str, str]:
