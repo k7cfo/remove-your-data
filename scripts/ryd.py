@@ -2669,6 +2669,10 @@ def plan_law_request(
         warnings.append(f"Attested region {att['region']} differs from {region}.")
     if (person.get("residency_region") or "").upper() not in ("", region):
         warnings.append(f"Roster residency_region {person.get('residency_region')} differs from {region}.")
+    unavailable = laws.unavailable_rights(sel.pack, rights)
+    if unavailable:
+        warnings.append(f"This law does not give a right to: {', '.join(unavailable)}. "
+                        "Drop them with --rights, or use --universal.")
     blocked, unknown = laws.agent_check(sel.pack, rights, sender)
     if blocked:
         warnings.append(f"Agent may not submit under this law: {', '.join(blocked)}. Person sends those, or use --universal.")

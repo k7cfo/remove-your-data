@@ -359,6 +359,127 @@ class ValidatorTests(unittest.TestCase):
             self.assertIn("(set)", res)
 
 
+class PackHonoredTests(unittest.TestCase):
+    """Rendering and clocks follow what the pack declares (rights, extension rules, voice)."""
+
+    def packs_with(self, code: str, mutate) -> dict:
+        packs = dict(PACKS)
+        p = copy.deepcopy(pack(code))
+        mutate(p)
+        packs[f"us-{code.lower()}"] = p
+        return packs
+
+    def test_unavailable_right_is_refused_for_a_state_request(self) -> None:
+        packs = self.packs_with("UT", lambda p: p["rights"]["correct"].update(available=False))
+        sel = laws.select_pack(packs, "UT", on=TODAY, today=TODAY, attested=True)
+        with self.assertRaises(laws.LawError) as cm:
+            laws.render_request(sel, controller="X", name="Y", rights=["correct"], sender="self")
+        self.assertIn("--universal", str(cm.exception))
+        self.assertIn("correct", str(cm.exception))
+        laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")
+        # voluntary wording makes no statutory claim, so it is still allowed
+        uni = laws.select_pack(packs, "UT", on=TODAY, today=TODAY, attested=True, force_universal=True)
+        laws.render_request(uni, controller="X", name="Y", rights=["correct"], sender="self")
+
+    def test_shipped_unavailable_rights_are_refused(self) -> None:
+        for pid, p in PACKS.items():
+            if pid == "us-universal":
+                continue
+            for right, r in p["rights"].items():
+                if r["available"]:
+                    continue
+                with self.subTest(pack=pid, right=right):
+                    kw = {"controller_covered": True}
+                    sel = laws.select_pack(PACKS, p["jurisdiction"]["region"], on=TODAY, today=TODAY,
+                                           attested=True, **kw)
+                    with self.assertRaises(laws.LawError):
+                        laws.render_request(sel, controller="X", name="Y", rights=[right], sender="self")
+
+    def test_extension_day_type_is_honored(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["extension"].update(day_type="business"))
+        p = packs["us-co"]
+        start = date(2026, 11, 2)
+        calendar = laws.compute_clocks(pack("CO"), start, ["delete"], extended=True)[0]
+        business = laws.compute_clocks(p, start, ["delete"], extended=True)[0]
+        self.assertEqual(calendar["due"], "2027-01-31")
+        self.assertEqual(business["due"],
+                         laws.add_days(laws.add_days(start, 45, "calendar"), 45, "business").isoformat())
+        self.assertGreater(business["due"], calendar["due"])
+        self.assertEqual(business["day_type"], "calendar+business")
+        self.assertEqual(calendar["day_type"], "calendar")
+        sel = laws.select_pack(packs, "CO", on=TODAY, today=TODAY, attested=True)
+        text = laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")[1]
+        self.assertIn("45 more business days", text)
+        self.assertIn("45 more days", laws.render_request(
+            select("CO"), controller="X", name="Y", rights=["delete"], sender="self")[1])
+
+    def test_appeal_extension_day_type_is_honored(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["appeal"]["extension"].update(day_type="business"))
+        start = date(2026, 11, 2)
+        base = laws.appeal_clock(pack("CO"), start, extended=True)
+        biz = laws.appeal_clock(packs["us-co"], start, extended=True)
+        self.assertGreater(biz["due"], base["due"])
+        text = laws.render_appeal(packs["us-co"], "CO", controller="X", name="Y",
+                                  received_on="2026-11-02", sender="self")[1]
+        self.assertIn("60 more business days", text)
+
+    def test_notice_within_initial_period_false_allows_late_notice(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["extension"].update(notice_within_initial_period=False))
+        late = date.fromordinal(RECEIVED.toordinal() + 60)
+        self.assertFalse(laws.extension_allowed(pack("CO"), RECEIVED, late))
+        self.assertTrue(laws.extension_allowed(packs["us-co"], RECEIVED, late))
+        sel = laws.select_pack(packs, "CO", on=TODAY, today=TODAY, attested=True)
+        text = laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")[1]
+        self.assertNotIn("if it tells me within the first", text)
+        self.assertIn("if it tells me within the first 45 days", laws.render_request(
+            select("CO"), controller="X", name="Y", rights=["delete"], sender="self")[1])
+
+    def test_resident_line_matches_the_sender(self) -> None:
+        for code, sender in (("CA", "agent"), ("CO", "parent")):
+            with self.subTest(code=code, sender=sender):
+                text = laws.render_request(select(code), controller="X", name="Y", rights=["opt_out"],
+                                           sender=sender)[1]
+                self.assertIn("The consumer is a resident of", text)
+                self.assertNotIn("I am a resident", text)
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO"), controller="X", name="Y", rights=["opt_out"],
+                                           sender=sender)[1]
+                self.assertIn("I am a resident of Colorado.", text)
+        for sender in ("agent", "parent", "self"):
+            text = laws.render_appeal(pack("CO"), "CO", controller="X", name="Y",
+                                      received_on="2026-11-02", sender=sender)[1]
+            with self.subTest(appeal=sender):
+                self.assertNotIn("$", text)
+                if sender == "self":
+                    self.assertIn("I am a resident of Colorado.", text)
+                else:
+                    self.assertIn("The consumer is a resident of Colorado.", text)
+                    self.assertNotIn("I am a resident", text)
+
+    def test_plan_warns_about_unavailable_rights(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["rights"]["portability"].update(available=False))
+        with tempfile.TemporaryDirectory(prefix="ryd-laws-") as tmp:
+            db = ryd.init_workspace(Path(tmp) / "ws")
+            con = ryd.connect(db, readonly=False)
+            try:
+                con.execute(
+                    "INSERT INTO person (legal_name, residency_country, residency_region, relationship,"
+                    " consent_basis, active, intake_complete, created_at_utc) VALUES (?, 'US', 'CO', 'self',"
+                    " 'self', 1, 1, ?)", ("Demo Person", ryd.utc_iso()))
+                pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+                ryd.record_attestation(con, pid, "CO")
+                plan = ryd.plan_law_request(con, pid, rights=["portability"], today=TODAY, packs=packs)
+                self.assertTrue(any("does not give a right to: portability" in w for w in plan["warnings"]))
+                with self.assertRaises(ValueError):
+                    ryd.create_law_request(con, pid, "Example Data Co", rights=["portability"],
+                                           today=TODAY, packs=packs)
+                clean = ryd.plan_law_request(con, pid, rights=["delete"], today=TODAY, packs=packs)
+                self.assertFalse(any("does not give a right" in w for w in clean["warnings"]))
+            finally:
+                con.close()
+
+
 class LedgerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="ryd-laws-")

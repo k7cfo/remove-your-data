@@ -421,14 +421,16 @@ def select_pack(
 
 
 def _clock(name: str, start: date, clk: dict[str, Any], pack: dict[str, Any], *,
-           extra_days: int = 0) -> dict[str, Any]:
+           extra_days: int = 0, extra_type: str = "calendar") -> dict[str, Any]:
     due = add_days(start, clk["days"], clk["day_type"])
     if extra_days:
-        due = add_days(due, extra_days, "calendar")
+        due = add_days(due, extra_days, extra_type)
     src = {s["id"]: s for s in pack["sources"]}.get(clk["source"], {})
+    day_type = clk["day_type"] if not extra_days or extra_type == clk["day_type"] \
+        else f"{clk['day_type']}+{extra_type}"
     return {
         "name": name, "start": start.isoformat(), "due": due.isoformat(),
-        "days": clk["days"] + extra_days, "day_type": clk["day_type"],
+        "days": clk["days"] + extra_days, "day_type": day_type,
         "cite": clk["cite"], "source_url": src.get("url"),
     }
 
@@ -449,7 +451,8 @@ def compute_clocks(pack: dict[str, Any], received_on: date | str,
     if resp_rights:
         if extended:
             ext = c["extension"]
-            row = _clock("extended_response", received, c["response"], pack, extra_days=ext["days"])
+            row = _clock("extended_response", received, c["response"], pack, extra_days=ext["days"],
+                         extra_type=ext["day_type"])
             row["cite"] = f"{c['response']['cite']}; extension {ext['cite']}"
             out.append(row)
         else:
@@ -462,6 +465,9 @@ def extension_allowed(pack: dict[str, Any], received_on: date | str, notice_on: 
     resp = pack["clocks"]["response"]
     if resp is None:
         return False
+    ext = pack["clocks"].get("extension") or {}
+    if ext.get("notice_within_initial_period") is False:
+        return True  # the pack says notice may come after the first period
     initial_due = add_days(parse_date(received_on), resp["days"], resp["day_type"])
     return parse_date(notice_on) <= initial_due
 
@@ -475,7 +481,8 @@ def appeal_clock(pack: dict[str, Any], appeal_received_on: date | str, *,
     if extended:
         if not ap.get("extension"):
             raise LawError(f"{pack['pack_id']} appeal has no extension")
-        row = _clock("appeal_extended", start, ap["response"], pack, extra_days=ap["extension"]["days"])
+        row = _clock("appeal_extended", start, ap["response"], pack, extra_days=ap["extension"]["days"],
+                     extra_type=ap["extension"]["day_type"])
         return row
     return _clock("appeal", start, ap["response"], pack)
 
@@ -490,6 +497,13 @@ def agent_check(pack: dict[str, Any], rights: list[str], sender: str) -> tuple[l
     blocked = [r for r in rights if pack["rights"][r]["authorized_agent"] is False]
     unknown = [r for r in rights if pack["rights"][r]["authorized_agent"] is None]
     return blocked, unknown
+
+
+def unavailable_rights(pack: dict[str, Any], rights: list[str]) -> list[str]:
+    """Rights the pack says the law does not give (``rights.<r>.available`` is false)."""
+    if pack["pack_id"] == UNIVERSAL_ID:
+        return []
+    return [r for r in rights if not pack["rights"][r]["available"]]
 
 
 def check_filing(*, mode: str, self_filer: bool) -> list[str]:
@@ -535,6 +549,13 @@ def _sender_block(sender: str, universal: bool) -> str:
     return "I am sending this request myself."
 
 
+def _resident_line(sender: str, state: str) -> str:
+    """Residency statement in the right voice: first person only when the person sends it."""
+    if sender in ("agent", "parent"):
+        return f"The consumer is a resident of {state}."
+    return f"I am a resident of {state}."
+
+
 def _scope_block(pack: dict[str, Any], rights: list[str]) -> str:
     if "delete" not in rights:
         return ""
@@ -554,10 +575,13 @@ def _timing_block(pack: dict[str, Any], rights: list[str]) -> str:
     c = pack["clocks"]
     resp, ext = c["response"], c["extension"]
     unit = "business days" if resp["day_type"] == "business" else "days"
+    ext_unit = "business days" if ext["day_type"] == "business" else "days"
+    notice = (f", if it tells me within the first {resp['days']} {unit}"
+              if ext.get("notice_within_initial_period", True) else "")
     lines = [
         f"\nAs I read that law, a controller responds within {resp['days']} {unit} of receiving "
-        f"a request and may extend that once by up to {ext['days']} more days when reasonably "
-        f"necessary, if it tells me within the first {resp['days']} {unit}."
+        f"a request and may extend that once by up to {ext['days']} more {ext_unit} when reasonably "
+        f"necessary{notice}."
     ]
     if c.get("acknowledgement") and any(r in ACK_RIGHTS for r in rights):
         a = c["acknowledgement"]
@@ -597,6 +621,12 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
             reply_to=reply_to or REPLY_PLACEHOLDER,
         )
         return tid, _tidy(text)
+    unavailable = unavailable_rights(pack, rights)
+    if unavailable:
+        raise LawError(
+            f"{pack['law']['name']} does not give a right to: {', '.join(unavailable)}. "
+            "Drop them with --rights, or use --universal for a voluntary request."
+        )
     blocked, _unknown = agent_check(pack, rights, sender)
     if blocked:
         raise LawError(
@@ -605,6 +635,7 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
         )
     text = _template(tid, templates_dir).substitute(
         controller=controller, state=US_REGIONS[sel.region], law_name=pack["law"]["name"],
+        resident_line=_resident_line(sender, US_REGIONS[sel.region]),
         citation=pack["law"]["citation"],
         rights_label=", ".join(RIGHT_LABELS[r] for r in rights),
         rights_block=rights_block, scope_block=_scope_block(pack, rights),
@@ -626,10 +657,12 @@ def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: s
     timing = (f"As I read that law, a controller tells me in writing what it did in response to an "
               f"appeal within {r['days']} days of receiving it")
     if ap.get("extension"):
-        timing += f", and may extend that by up to {ap['extension']['days']} more days when reasonably necessary"
+        ext_unit = "business days" if ap["extension"]["day_type"] == "business" else "days"
+        timing += f", and may extend that by up to {ap['extension']['days']} more {ext_unit} when reasonably necessary"
     timing += ".\n"
     text = _template(tid, templates_dir).substitute(
         controller=controller, state=US_REGIONS[region], law_name=pack["law"]["name"],
+        resident_line=_resident_line(sender, US_REGIONS[region]),
         citation=pack["law"]["citation"], received_on=received_on, timing_block=timing,
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,

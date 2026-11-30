@@ -2,7 +2,7 @@ Subject: Consumer privacy request ($rights_label)
 
 To $controller:
 
-I am a resident of $state. To the extent your organization is subject to the $law_name ($citation), I make the following request under it:
+$resident_line To the extent your organization is subject to the $law_name ($citation), I make the following request under it:
 
 $rights_block
 $scope_block
