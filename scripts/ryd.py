@@ -2576,6 +2576,11 @@ def record_filer(
     errs = laws.check_filing(mode=mode, self_filer=is_self)
     if errs:
         raise ValueError("; ".join(errs))
+    if person.get("consent_basis") == "unconfirmed":
+        raise ValueError("consent is unconfirmed; confirm it on the roster first")
+    if mode == "guardian" and person.get("consent_basis") != "parent_of_minor":
+        raise ValueError("guardian mode needs parent_of_minor consent on the roster "
+                         "(the letter says the sender is the parent or legal guardian of a minor)")
     if person.get("consent_basis") == "parent_of_minor":
         relationship, basis = "parent_of_minor", "parent_or_guardian_of_minor"
     elif is_self:
@@ -2811,6 +2816,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
     if event == "extended":
         if not req["received_on"]:
             raise ValueError("record the receipt date first")
+        if req["closed_on"]:
+            raise ValueError(f"request {request_id} was closed on {req['closed_on']}; an extension cannot reopen it")
+        if req["extended_on"]:
+            raise ValueError(f"request {request_id} already has an extension noticed {req['extended_on']}")
         pack, why = _tracking_pack(con, req, packs)
         if pack is None:
             result["note"] = why
@@ -2826,7 +2835,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
                                  "the original deadline stands")
             clocks = [c for c in laws.compute_clocks(pack, req["received_on"], rights, extended=True)
                       if c["name"] == "extended_response"]
-            replace = ("response",)
+            replace = ("response", "extended_response")
         con.execute(
             "UPDATE clock SET status = 'done', notes = COALESCE(notes, '') || ? WHERE id IN ("
             " SELECT clock_id FROM privacy_request_clock WHERE request_id = ? AND role IN ("
@@ -3001,8 +3010,12 @@ def cmd_law_request(args: argparse.Namespace) -> int:
                                      on=laws.parse_date(args.on) if args.on else None,
                                      controller_covered=args.controller_covered,
                                      force_universal=args.universal, received_on=args.received)
+            if args.out:
+                # Write the letter before committing so a failed write rolls the
+                # request back instead of leaving a row whose text was never shown.
+                write_private_text(args.out, out["text"])
             con.commit()
-    except (ValueError, laws.LawError) as exc:
+    except (ValueError, laws.LawError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
     plan = out["plan"]
@@ -3014,11 +3027,7 @@ def cmd_law_request(args: argparse.Namespace) -> int:
         print("# clocks opened:", file=sys.stderr)
         for c in out["clocks"]:
             print(f"#   {c['name']} due {c['due']}", file=sys.stderr)
-    if args.out:
-        write_private_text(args.out, out["text"])
-        print(args.out)
-    else:
-        print(out["text"])
+    print(args.out if args.out else out["text"])
     return 0
 
 
