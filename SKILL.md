@@ -113,7 +113,7 @@ Primary person, required, this order:
 
 1. Legal name
 2. **Where they live** (country; US/Canada/Australia: state/province). California → DROP first, after intake — do not start DROP mid-questionnaire.
-3. Current city / postal, and their timezone (IANA name such as `America/New_York`; default UTC; `ryd.py settings --timezone`). Street if they want address matching.
+3. Current city / postal, and their timezone (IANA name such as `America/New_York`; default UTC). `ryd.py settings --timezone X` only changes the workspace default; a person's own timezone changes only with `--apply-people` (`settings --timezone X --apply-people`), which rewrites timezone, cadence and anonymity for **every** person on the roster, so use it only on a one-person roster. No command sets one person's timezone alone; otherwise it stays at the default until the roster is edited. Street if they want address matching.
 4. Phones that show on listings (or “none”)
 5. A mailbox **they** can open (verify/OTP). Each family member needs their **own** address; for family, use their own inbox (household inbox, below).
 6. Cadence (default 7 days if they skip)
@@ -419,7 +419,7 @@ A recheck recorded as missing is the only way a case becomes `gone`. A recheck r
 
 `next` prints four groups: Needs you, Waiting on broker (with due dates), Overdue (escalation draft ready), Confirmed gone. The same groups are in `recap`, `report`, and the local dashboard. Weekly routine: run `next` with the cadence in section 9. Notify the person only when a row is in Needs you or Overdue. Waiting on a broker and confirmed gone stay in the log unless they asked for a full status.
 
-Diff the California data-broker registry against `references/brokers.md` with `python3 scripts/registry_pull.py`; it prints registry hostnames not already in the queue and edits nothing. Another state's bulk file works the same way through `--csv URL_OR_PATH`. Add rows to `references/brokers.md` by hand after checking each one. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
+Diff the California data-broker registry against `references/brokers.md` with `python3 scripts/registry_pull.py`; it prints registry hostnames not already in the queue and edits nothing. Another state's bulk file can be tried through `--csv URL_OR_PATH`, but if that file is empty, unreadable or fails to download, the script falls back to the CA `registry2025.csv` (only a stderr `# failed` or `# empty` note says so): check the `# source` line in the output to see which file was actually read. Add rows to `references/brokers.md` by hand after checking each one. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
 
 ## 7a. Index failsafe (last)
 
