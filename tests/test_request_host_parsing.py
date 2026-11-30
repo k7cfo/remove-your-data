@@ -27,6 +27,16 @@ class RequestTrustTests(support.WorkspaceCase):
             handler = fake_handler(Host="localhost:8765", Referer=referer)
             self.assertFalse(ryd.trusted_post_origin(handler), referer)
 
+    def test_malformed_referer_and_origin_are_refused_not_raised(self) -> None:
+        host = "localhost:8765"
+        for header in ("Referer", "Origin"):
+            for bad in ("http://[::1", "http://[::1/x", "http://[evil"):
+                handler = fake_handler(Host=host, **{header: bad})
+                self.assertFalse(ryd.trusted_post_origin(handler), (header, bad))
+
+    def test_non_ascii_digit_port_is_refused(self) -> None:
+        self.assertFalse(ryd.trusted_request_host(fake_handler(Host="localhost:\u0668\u0660")))
+
     def test_good_referer_and_no_referer_still_pass(self) -> None:
         host = "localhost:8765"
         self.assertTrue(ryd.trusted_post_origin(fake_handler(Host=host)))

@@ -2131,20 +2131,27 @@ def trusted_post_origin(handler: BaseHTTPRequestHandler) -> bool:
     if not origin:
         referer = (handler.headers.get("Referer") or "").strip()
         if referer:
-            parsed_referer = urlparse(referer)
+            try:
+                parsed_referer = urlparse(referer)
+            except ValueError:
+                return False  # malformed bracketed host (http://[::1): fail closed
             if not (parsed_referer.scheme and parsed_referer.netloc):
                 return False  # present but unusable (evil.com/x, //evil.com/x, file:///x): fail closed
             origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
     if not origin:
         return True
-    parsed = urlparse(origin)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urlparse(origin)
+        host_name = parsed.hostname
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or not host_name:
         return False
     request_host = (handler.headers.get("Host") or "").strip().lower()
     return bool(request_host and parsed.netloc.lower() == request_host)
 
 
-LOCAL_HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.I)
+LOCAL_HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$", re.I)
 
 
 def trusted_request_host(handler: BaseHTTPRequestHandler) -> bool:
