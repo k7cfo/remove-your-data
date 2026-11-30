@@ -1280,8 +1280,8 @@ def recheck(
         con.execute(
             "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? "
             "AND status IN ('open', 'overdue') AND kind != 'relist_90d' "
-            "AND id NOT IN (SELECT clock_id FROM privacy_request_clock)",
-            (case["person_id"], case["broker_id"]),
+            "AND id NOT IN (SELECT clock_id FROM privacy_request_clock) AND listing_id IS ?",
+            (case["person_id"], case["broker_id"], case.get("listing_id")),
         )
         due = (today + timedelta(days=RELIST_DAYS)).isoformat()
         _insert_clock(

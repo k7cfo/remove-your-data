@@ -50,6 +50,28 @@ class ClockScopeTests(unittest.TestCase):
         watch = self.con.execute("SELECT COUNT(*) FROM clock WHERE kind = 'relist_90d' AND status = 'open'")
         self.assertEqual(watch.fetchone()[0], 1)
 
+    def test_recheck_missing_spares_another_listings_clocks_at_the_same_broker(self) -> None:
+        now = ryd.utc_iso()
+        self.con.execute(
+            "INSERT INTO listing (person_id, broker_id, url, status, created_at_utc, updated_at_utc)"
+            " VALUES (?, ?, 'https://example.com/people/other-listing', 'filed', ?, ?)",
+            (self.pid, self.bid, now, now))
+        lid2 = int(self.con.execute("SELECT last_insert_rowid()").fetchone()[0])
+        case1 = ryd_reply.open_filed(self.con, person_id=self.pid, broker_id=self.bid,
+                                     received_on="2026-03-01", today=date(2026, 3, 2), listing_id=self.lid)
+        case2 = ryd_reply.open_filed(self.con, person_id=self.pid, broker_id=self.bid,
+                                     received_on="2026-03-01", today=date(2026, 3, 2), listing_id=lid2)
+        self.assertNotEqual(case1["case_id"], case2["case_id"])
+        mine = self.clock("legal_response")
+        self.con.execute("INSERT INTO clock (person_id, listing_id, broker_id, kind, legal_basis, started_at_utc,"
+                         " due_at_utc, status, notes) VALUES (?, ?, ?, 'legal_response', 'test',"
+                         " '2026-03-01T00:00:00Z', '2026-04-01T23:59:59Z', 'open', 'other listing')",
+                         (self.pid, lid2, self.bid))
+        other = int(self.con.execute("SELECT last_insert_rowid()").fetchone()[0])
+        ryd_reply.recheck(self.con, case_id=case1["case_id"], outcome="missing", today=TODAY)
+        self.assertEqual(self.status(mine), "done")
+        self.assertEqual(self.status(other), "open", "another listing's clock was closed")
+
     def test_law_event_closed_still_closes_the_request_clocks(self) -> None:
         rid = ryd.create_law_request(self.con, self.pid, "Acme Data", rights=["delete", "opt_out"],
                                      today=date(2026, 3, 1), received_on="2026-03-01")["id"]
