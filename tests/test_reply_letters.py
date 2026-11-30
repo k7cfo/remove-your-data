@@ -43,10 +43,14 @@ class LetterTests(unittest.TestCase):
     def test_regulator_subject_has_no_stray_spaces(self) -> None:
         text = ryd_reply.render_draft("regulator", _row(), BASIS)
         subject = next(line for line in text.splitlines() if line.startswith("Subject:"))
-        self.assertEqual(
+        # separator wording differs across branches (', ' vs ': '), so check the shape, not the punctuation
+        self.assertRegex(
             subject,
-            "Subject: Failure to delete personal information, Example Broker, https://example.com/people/sam-example",
+            r"^Subject: Failure to delete personal information[,:] Example Broker, https://example\.com/people/sam-example$",
         )
+        self.assertNotIn("  ", subject)
+        self.assertNotIn(" ,", subject)
+        self.assertNotRegex(subject, r"[,:;]\s*$")
 
     def test_parent_letter_names_the_child_and_the_guardian(self) -> None:
         for kind in ("follow_up", "final_notice"):
