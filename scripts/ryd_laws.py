@@ -72,13 +72,14 @@ SOURCE_KEYS = ("id", "title", "url", "checked_on", "sha256", "supports")
 
 # Placeholders each render function supplies; a template may use any subset.
 UNIVERSAL_REQUEST_KEYS = frozenset({"controller", "rights_block", "sender_block", "name", "reply_to"})
+# "resident_line" is the placeholder the pack-honouring renderer (fix/laws-render-honors-pack) fills in.
 STATE_REQUEST_KEYS = frozenset({
     "controller", "state", "law_name", "citation", "rights_label", "rights_block", "scope_block",
-    "timing_block", "appeal_block", "sender_block", "name", "reply_to",
+    "timing_block", "appeal_block", "sender_block", "name", "reply_to", "resident_line",
 })
 APPEAL_KEYS = frozenset({
     "controller", "state", "law_name", "citation", "received_on", "timing_block", "sender_block",
-    "name", "reply_to",
+    "name", "reply_to", "resident_line",
 })
 ACK_RIGHTS = ("access", "correct", "delete")
 

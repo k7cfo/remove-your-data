@@ -698,6 +698,13 @@ class LedgerTests(unittest.TestCase):
         self.assertTrue({"residency_attestation", "privacy_request", "privacy_request_clock"} <= tables)
 
 
+class PlaceholderAllowListTests(unittest.TestCase):
+    def test_allow_lists_know_resident_line(self) -> None:
+        laws = ryd._laws_module()
+        self.assertIn("resident_line", laws.STATE_REQUEST_KEYS)
+        self.assertIn("resident_line", laws.APPEAL_KEYS)
+
+
 class LawValidateWarningsTests(unittest.TestCase):
     def test_warning_scan_survives_recursion_error(self) -> None:
         laws = ryd._laws_module()
