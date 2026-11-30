@@ -231,7 +231,7 @@ sqlite3 -header -csv "$WORKSPACE/takedown.db" \
   > "$WORKSPACE/exports/evidence-log.csv"
 ```
 
-Keep leftovers in table `leftover` (or `leftovers.md` on paper): URL, what PII is still shown, how you found it, where it is stuck, next step.
+Keep leftovers in table `leftover` (or `leftovers.md` on paper): why it is stuck and the next step. The URL, what PII is still shown, and how you found it (`found_via`) come from the linked `listing` row; the paper log has no listing table, so its leftovers table carries those columns itself.
 
 After each pass, refresh the running report **if Python works**:
 
