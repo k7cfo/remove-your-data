@@ -324,9 +324,8 @@ def init_workspace(workspace: Path) -> Path:
     os.chmod(workspace, stat.S_IRWXU)
     for name in ("evidence", "exports"):
         sub = workspace / name
-        if not sub.exists():
-            sub.mkdir()
-            os.chmod(sub, stat.S_IRWXU)
+        sub.mkdir(exist_ok=True)
+        os.chmod(sub, stat.S_IRWXU)  # init's own directories: tighten even if they already exist
     db = workspace / "takedown.db"
     if not db.exists():
         # Private before the first write so SQLite's -wal/-shm sidecars inherit a safe mode.

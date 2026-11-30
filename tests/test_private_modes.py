@@ -45,6 +45,16 @@ class PrivateModeTests(unittest.TestCase):
                 seen += 1
         return seen
 
+    def test_existing_world_readable_dirs_are_tightened_on_rerun(self) -> None:
+        self.ws.mkdir(parents=True)
+        for name in ("evidence", "exports"):
+            (self.ws / name).mkdir()
+            os.chmod(self.ws / name, 0o755)
+        ryd.init_workspace(self.ws)
+        for name in ("evidence", "exports"):
+            mode = stat.S_IMODE(os.lstat(self.ws / name).st_mode)
+            self.assertEqual(mode, 0o700, name)
+
     def test_umask_zero_cannot_open_up_the_workspace(self) -> None:
         ws = str(self.ws)
         self.assertEqual(self.cli("init", "--workspace", ws), 0)
