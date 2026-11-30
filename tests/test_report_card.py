@@ -10,6 +10,7 @@ import json
 import os
 import struct
 import sys
+import re
 import tempfile
 import unittest
 import zlib
@@ -253,7 +254,10 @@ class LayoutTests(unittest.TestCase):
         _, c = self.render(m)
         self.assertFalse([s for s, _ in c.drawn if s.endswith("...")], c.drawn)
         shown = [s for s, _ in c.drawn]
-        self.assertIn("WHAT'S NEXT: 5 NEED YOU, 3 WAITING ON A BROKER, 1 OVERDUE, 3 CONFIRMED GONE.", shown)
+        # "1 OVERDUE" here, "1 OVERDUE CASES" after the wording PR: accept both
+        self.assertTrue(
+            any(re.fullmatch(r"WHAT'S NEXT: 5 NEED YOU, 3 WAITING ON A BROKER, 1 OVERDUE( CASES?)?, 3 CONFIRMED GONE\.", x)
+                for x in shown), shown)
         # the next-sentence is drawn once (its own line), not also inside the summary
         self.assertEqual(sum("WHAT'S NEXT" in s.upper() for s in shown), 1)
 
