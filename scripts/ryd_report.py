@@ -46,14 +46,22 @@ MAX_ROWS = 12
 def fromiso(raw: str) -> datetime:
     """datetime.fromisoformat that behaves the same on Python 3.10 and 3.11+.
 
-    3.10 rejects fractional seconds that are not 3 or 6 digits and the compact
-    20250101T000000Z form; 3.11+ accepts both. Raises ValueError like the original.
+    3.10 rejects fractional seconds that are not 3 or 6 digits, the compact
+    20250101T000000Z form, +hhmm/+hh offsets, comma decimals and YYYYMMDD; 3.11+
+    accepts them. The common ISO forms agree; week dates (2025-W01-1) are 3.11+ only. Raises ValueError like the original.
     """
-    raw = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), raw.strip(), count=1)
+    raw = raw.strip()
+    if re.fullmatch(r"\d{8}", raw):
+        raw = f"{raw[:4]}-{raw[4:6]}-{raw[6:]}"
+    if "T" in raw:
+        raw = raw.replace(",", ".")
+        raw = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", raw)
+        raw = re.sub(r"([+-]\d{2})$", r"\1:00", raw)
+    raw = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), raw, count=1)
     try:
         return datetime.fromisoformat(raw)
     except ValueError:
-        for fmt in ("%Y%m%dT%H%M%S%z", "%Y%m%dT%H%M%S"):
+        for fmt in ("%Y%m%dT%H%M%S%z", "%Y%m%dT%H%M%S", "%Y%m%dT%H%M%S.%f%z", "%Y%m%dT%H%M%S.%f"):
             try:
                 return datetime.strptime(raw, fmt)
             except ValueError:

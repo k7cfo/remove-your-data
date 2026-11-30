@@ -61,6 +61,19 @@ class TimestampTests(unittest.TestCase):
         self.assertIsNone(ryd.parse_utc("not a date"))
         self.assertIsNone(rr._parse("not a date"))
 
+    def test_numeric_offset_comma_and_basic_date_forms(self) -> None:
+        cases = {
+            "2025-01-01T00:00:00+0000": datetime(2025, 1, 1, tzinfo=UTC),
+            "2025-01-01T00:00:00+00": datetime(2025, 1, 1, tzinfo=UTC),
+            "2025-01-01T00:00:00-0500": datetime(2025, 1, 1, tzinfo=timezone(timedelta(hours=-5))),
+            "20250101T000000.5Z": datetime(2025, 1, 1, 0, 0, 0, 500000, tzinfo=UTC),
+            "20250101T000000,5Z": datetime(2025, 1, 1, 0, 0, 0, 500000, tzinfo=UTC),
+            "20250101": datetime(2025, 1, 1, tzinfo=UTC),
+        }
+        for raw, want in cases.items():
+            self.assertEqual(rr._parse(raw), want, raw)
+            self.assertEqual(ryd.parse_utc(raw), want, raw)
+
     def test_utc_iso_converts_offsets(self) -> None:
         five = timezone(timedelta(hours=5))
         stamp = datetime(2025, 1, 1, 12, tzinfo=five)
