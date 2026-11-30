@@ -32,10 +32,15 @@ class ReplyLimitTests(unittest.TestCase):
         href = "https://track.example/" + "a" * 2500
         body = f'<a href="{href}" title="your data has been removed">click</a>'.encode()
         text, _ = ryd_reply.parse_eml(HEAD + body)
+        # The long tag's ATTRIBUTE TEXT must never reach the classifier. Whether the href target is
+        # surfaced (so link checking can see it) is a separate choice and may go either way.
         self.assertNotIn("removed", text)
-        self.assertNotIn("track.example", text)
+        self.assertNotEqual(ryd_reply.classify(text)["reply_class"], "removed")
+        self.assertNotIn("title=", text)
         self.assertNotIn("<", text)
         self.assertIn("click", text)
+        for url in ryd_reply.extract_urls(text):
+            self.assertTrue(url.startswith("https://track.example/"), url)
 
     def test_normal_tags_still_stripped(self) -> None:
         text, _ = ryd_reply.parse_eml(HEAD + b"<p>Your <b>data</b> was removed</p>")
