@@ -322,7 +322,8 @@ class FamilyIntakeTests(RosterCase):
         self.assertEqual(self.complete(pid), 0)
 
     def test_roster_actions_recompute_intake(self) -> None:
-        pid = self.member("Flip Flop", consent="unconfirmed", email="flip@example.test")
+        # a child, so parent_of_minor stays valid if relationship/consent pairing is enforced (another PR)
+        pid = self.member("Flip Flop", consent="unconfirmed", email="flip@example.test", relationship="child")
         self.assertEqual(self.complete(pid), 0)
         self.post(action="set_consent", person_id=pid, consent_basis="authorized_agent")
         self.assertEqual(self.complete(pid), 1)
