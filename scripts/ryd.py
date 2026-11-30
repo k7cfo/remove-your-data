@@ -10,9 +10,11 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import stat
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -827,6 +829,12 @@ def serpapi_account_left(api_key: str, *, opener: Any = None, timeout: float = 1
     return None
 
 
+def display_safe(text: Any, limit: int = 300) -> str:
+    """Make untrusted text safe to print: non-printable characters (controls, C1, bidi) become spaces."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(text))
+    return " ".join(text.split())[:limit]
+
+
 def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30.0,
                    opener: Any = None) -> list[dict[str, str]]:
     params = {"engine": engine, SERPAPI_QUERY_PARAM.get(engine, "q"): query, "api_key": api_key}
@@ -840,8 +848,9 @@ def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30
         link = row.get("link") or ""
         if not safe_http_url(link):
             continue
-        out.append({"engine": engine, "query": query, "url": link,
-                    "title": row.get("title") or "", "snippet": row.get("snippet") or ""})
+        out.append({"engine": engine, "query": query, "url": display_safe(link, 2000).replace(" ", "%20"),
+                    "title": display_safe(row.get("title") or ""),
+                    "snippet": display_safe(row.get("snippet") or ""), "untrusted": True})
     return out
 
 
@@ -1647,9 +1656,21 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
     )
 
 
+_BIDI_CONTROLS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def check_text(value: str, what: str, limit: int = 256) -> str:
+    """Reject over-long values and control or bidi characters before they reach the db or agent-facing output."""
+    if len(value) > limit:
+        raise ValueError(f"{what} is longer than {limit} characters.")
+    if any(unicodedata.category(ch) == "Cc" or ch in _BIDI_CONTROLS for ch in value):
+        raise ValueError(f"{what} contains a control character.")
+    return value
+
+
 def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: str) -> None:
     kind = kind if kind in IDENT_KINDS else "other"
-    value = value.strip()
+    value = check_text(value.strip(), "Identifier")
     if not value:
         raise ValueError("Identifier value required.")
     n = con.execute(
@@ -1687,7 +1708,7 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
     if n >= MAX_PEOPLE:
         raise ValueError("Household cap is 12 people.")
-    name = fields.get("legal_name", "").strip()
+    name = check_text(fields.get("legal_name", "").strip(), "Name", 128)
     if not name:
         raise ValueError("Name required.")
     rel = fields.get("relationship", "other")
@@ -2164,7 +2185,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "ryd-dashboard/0.1"
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        line = "%s - %s" % (self.address_string(), fmt % args)
+        sys.stderr.write(re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", line) + "\n")
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
