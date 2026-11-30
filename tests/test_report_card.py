@@ -99,6 +99,50 @@ class CardTests(unittest.TestCase):
         self.assertEqual(row.count("|"), 5)
         self.assertNotIn("http", md)
 
+    def test_contact_details_in_vendor_names_never_reach_any_renderer(self) -> None:
+        hostile = [
+            "Acme Data jane.doe@gmail.com 916-555-0142 100 Main St",
+            "jane.doe@gmail.com",
+            "+1 (916) 555-0142",
+            "Call 9165550142 now",
+        ]
+        base = self.report["listings"][0]
+        self.report["listings"] = [dict(base, id=200 + i, broker=name) for i, name in enumerate(hostile)]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        png, _ = rr.render_png(m, backend="stdlib")
+        png_info(png)
+        blobs = [rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        for blob in blobs:
+            for needle in ("@", "jane.doe", "gmail", "555", "0142", "9165550142"):
+                self.assertNotIn(needle, blob, needle)
+        names = {v["vendor"] for v in m["vendors"]}
+        self.assertIn("Unknown vendor", names)
+        self.assertIn("Acme Data Main St", names)
+        self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
+
+    def test_vendor_rolls_up_to_worst_listing_status(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [
+            dict(base, id=300, broker="Rollup Co", status="found"),
+            dict(base, id=301, broker="Rollup Co", status="gone"),
+        ]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        self.assertEqual(len(m["vendors"]), 1)
+        self.assertEqual(m["vendors"][0]["status"], "found")
+        self.assertEqual(m["vendors"][0]["listings"], 2)
+
+    def test_overdue_boundary_is_due_at_or_before_now(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [dict(base, id=400, broker="Clock Co", status="filed")]
+        clock = dict(self.report["open_clocks"][0]) if self.report["open_clocks"] else {"id": 1, "kind": "x"}
+        now = datetime(2026, 11, 2, 12, 0, 0, tzinfo=timezone.utc)
+        for due, expect in (("2026-11-02T12:00:00Z", True), ("2026-11-02T12:00:01Z", False)):
+            self.report["open_clocks"] = [dict(clock, broker="Clock Co", due_at_utc=due)]
+            vendor = rr.card_model(self.report, now=now)["vendors"][0]
+            self.assertIs(vendor["overdue"], expect, due)
+
     def test_overflow_rows_are_summarised(self) -> None:
         base = self.report["listings"][0]
         self.report["listings"] = [dict(base, id=100 + i, broker=f"Vendor {i:02d}") for i in range(20)]

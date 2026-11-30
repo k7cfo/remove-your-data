@@ -65,10 +65,24 @@ def human_delta(iso: str | None, now: datetime) -> str:
     return f"{n}{unit} overdue" if late else f"in {n}{unit}"
 
 
+_EMAIL_RE = re.compile(r"\S+@\S+")
+_PHONE_RE = re.compile(r"(?<![\w])\+?\(?\d[\d\s().-]{5,}\d(?![\w])")
+
+
+def _redact_contact(text: str) -> str:
+    """Drop email-shaped and phone-shaped runs (7+ digits) before any length cap."""
+    s = _EMAIL_RE.sub(" ", text)
+    return _PHONE_RE.sub(lambda m: " " if sum(c.isdigit() for c in m.group()) >= 7 else m.group(), s)
+
+
 def clean(text: Any, limit: int = 40) -> str:
     """Untrusted DB text -> single-line, no markdown/table/control characters."""
     s = re.sub(r"\b[a-zA-Z][\w+.-]*://\S*", " ", str(text or ""))
     s = "".join(ch if ch.isprintable() else " " for ch in s)
+    redacted = _redact_contact(s)
+    if redacted != s and not redacted.strip():
+        return "Unknown vendor"
+    s = redacted
     for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\"):
         s = s.replace(bad, " ")
     return " ".join(s.split())[:limit]
