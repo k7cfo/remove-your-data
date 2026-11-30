@@ -39,3 +39,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# Agent worktrees / local Claude state
+.claude/
+dist/
