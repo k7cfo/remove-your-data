@@ -2058,15 +2058,17 @@ def cmd_settings(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=False) as con:
         current = get_settings(con)
-        changing = any(
+        changing = args.apply_people or any(
             getattr(args, k) is not None
             for k in ("cadence", "anonymity", "timezone", "refresh", "paused")
         )
-        if args.show or not changing:
+        if args.show and changing:
+            print("--show only prints settings; drop it to change them.", file=sys.stderr)
+            return 2
+        if not changing:
             for key in SETTINGS_DEFAULTS:
                 print(f"{key}={current[key]}")
-            if args.show or not changing:
-                return 0
+            return 0
         fields = {
             "cadence_hours": args.cadence if args.cadence is not None else current["cadence_hours"],
             "anonymity_mode": args.anonymity if args.anonymity is not None else current["anonymity_mode"],
@@ -2417,7 +2419,12 @@ def _load_for_cli(args: argparse.Namespace) -> dict[str, Any] | None:
     if not db.exists():
         print(f"missing {db} - run: ryd.py init --workspace {args.workspace}", file=sys.stderr)
         return None
-    return report_from_db(db, args.person_id)
+    report = report_from_db(db, args.person_id)
+    if args.person_id is not None and report["person"] is None:
+        # An empty "0 listings" report for the wrong id reads as "nothing outstanding".
+        print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+        return None
+    return report
 
 
 def cmd_recap(args: argparse.Namespace) -> int:
@@ -2441,10 +2448,15 @@ def cmd_report(args: argparse.Namespace) -> int:
     if args.image:
         png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
         out = args.out or (args.workspace / "exports" / "report-card.png")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(png)
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(png)
+            os.chmod(out, 0o600)  # open() keeps the mode of a file that already existed
+        except OSError as exc:
+            print(f"cannot write {out}: {exc}", file=sys.stderr)
+            return 1
         print(out)
         print(f"# renderer={backend}; attach this PNG in chat. If the host cannot show images, "
               f"send: ryd.py report --md", file=sys.stderr)
@@ -3179,6 +3191,11 @@ def cmd_next(args: argparse.Namespace) -> int:
         today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
         with connect(db, readonly=False) as con:
             migrate(con)
+            if args.person_id is not None and not con.execute(
+                "SELECT 1 FROM person WHERE id = ?", (args.person_id,)
+            ).fetchone():
+                print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+                return 1
             queue = mod.prepare_next(con, today=today, person_id=args.person_id)
             con.commit()
     except ValueError as exc:
