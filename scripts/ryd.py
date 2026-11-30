@@ -322,9 +322,15 @@ def init_workspace(workspace: Path) -> Path:
         raise ValueError("Workspace must be outside this git clone.")
     workspace.mkdir(parents=True, exist_ok=True)
     os.chmod(workspace, stat.S_IRWXU)
-    (workspace / "evidence").mkdir(exist_ok=True)
-    (workspace / "exports").mkdir(exist_ok=True)
+    for name in ("evidence", "exports"):
+        sub = workspace / name
+        if not sub.exists():
+            sub.mkdir()
+            os.chmod(sub, stat.S_IRWXU)
     db = workspace / "takedown.db"
+    if not db.exists():
+        # Private before the first write so SQLite's -wal/-shm sidecars inherit a safe mode.
+        os.close(os.open(db, os.O_WRONLY | os.O_CREAT, 0o600))
     with sqlite3.connect(db) as con:
         con.row_factory = sqlite3.Row
         migrate(con)
@@ -3377,6 +3383,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    os.umask(0o077)  # everything the CLI creates is owner-only, whatever the shell's umask
     args = build_parser().parse_args(argv)
     return int(args.func(args))
 
