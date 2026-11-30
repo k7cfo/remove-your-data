@@ -216,6 +216,7 @@ DRAFT_BY_RUNG = {0: "follow_up", 1: "final_notice", 2: "regulator"}
 RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
+NEEDS_REPLY_ADDRESS = "needs you: add a reply address for this person before an appeal can be drafted"
 RELIST_DAYS = 90
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 STATUS_FOR = {
@@ -660,7 +661,10 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     elif reply_class == "refused":
         bucket, ask_user = "needs_you", True
         ok, why = appeal_available(row.get("region") or "", received, today, attested)
-        if ok:
+        if ok and not (row.get("inbox") or "").strip():
+            # An appeal needs a reply address; never store a bracket placeholder as a ready draft.
+            action = NEEDS_REPLY_ADDRESS
+        elif ok:
             draft_kind = "appeal"
             action = "appeal draft awaiting approval"
         else:
@@ -1366,9 +1370,14 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         body = _render_appeal(row, basis, today or utcnow().date())
     else:
         raise ValueError(f"unknown draft {kind}")
-    if NOT_LEGAL not in body:
-        body = NOT_LEGAL + "\n\n" + body
     return body if body.endswith("\n") else body + "\n"
+
+
+def draft_note(kind: str, basis: str) -> str | None:
+    """Approval note shown above a regulator or appeal draft. It is never part of the letter."""
+    if kind not in ("regulator", "appeal"):
+        return None
+    return f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. Basis: {basis or 'deadline unverified'}"
 
 
 def _render_regulator(mapping: dict[str, str]) -> str:
@@ -1395,13 +1404,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     }
     for old, new in replacements.items():
         letter = letter.replace(old, new)
-    letter = strip_dashes(letter).strip()
-    note = (
-        f"{NOT_LEGAL}\n\n"
-        "Do not send this unless the person approves it. "
-        f"Basis: {mapping['basis']}\n\n"
-    )
-    return note + letter + "\n"
+    return strip_dashes(letter).strip() + "\n"
 
 
 def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
@@ -1416,13 +1419,14 @@ def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
     )
     if sel.universal or not sel.pack["clocks"]["appeal"].get("available"):
         raise ValueError("no statutory appeal in the selected pack")
+    if not (row.get("inbox") or "").strip():
+        raise ValueError(NEEDS_REPLY_ADDRESS)
     _tid, text = laws.render_appeal(
         sel.pack, sel.region, controller=row.get("broker") or "the broker",
         name=row.get("name") or "the person", received_on=row["received_on"],
         sender=row.get("sender") or "self", reply_to=row.get("inbox"),
     )
-    header = f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. Basis: {basis}\n\n"
-    return header + strip_dashes(text)
+    return strip_dashes(text)
 
 
 def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[str, Any]:
@@ -1486,6 +1490,7 @@ def prepare_next(con: Any, *, today: date | None = None, person_id: int | None =
                 )
                 _log(con, row, "draft_prepared", kind, None, when)
             plan["public"]["draft_text"] = text
+            plan["public"]["draft_note"] = draft_note(kind, plan["public"]["due_basis"] or "")
             plan["public"]["draft_status"] = "awaiting_approval"
         plan["public"]["case_id"] = row.get("case_id")
         prepared.append(plan["public"])
@@ -1608,6 +1613,10 @@ def format_queue(queue: dict[str, Any]) -> str:
             if row.get("due_basis"):
                 lines.append(f"    basis: {row['due_basis']}")
             if row.get("draft_text"):
+                if row.get("draft_note"):
+                    lines.append("    note, not part of the letter:")
+                    for note_line in row["draft_note"].splitlines():
+                        lines.append(f"    {note_line}" if note_line else "")
                 lines.append("    draft awaiting approval:")
                 for draft_line in row["draft_text"].rstrip().splitlines():
                     lines.append(f"    {draft_line}")
@@ -1619,7 +1628,7 @@ def format_queue(queue: dict[str, Any]) -> str:
 def public_queue(queue: dict[str, Any]) -> dict[str, Any]:
     """Drop draft bodies before a chat card or recap sees the queue."""
     def scrub(item: dict[str, Any]) -> dict[str, Any]:
-        keep = {k: v for k, v in item.items() if k not in ("draft_text", "draft_status")}
+        keep = {k: v for k, v in item.items() if k not in ("draft_text", "draft_note", "draft_status")}
         return keep
     groups = {key: [scrub(row) for row in queue["groups"][key]] for key in BUCKETS if key in queue["groups"]}
     return {

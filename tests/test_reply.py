@@ -283,7 +283,8 @@ class LoopTests(unittest.TestCase):
         )
         self.assertEqual(regulator["groups"]["overdue"][0]["draft_kind"], "regulator")
         body = regulator["groups"]["overdue"][0]["draft_text"]
-        self.assertIn("This is not legal advice.", body)
+        self.assertIn("This is not legal advice.", regulator["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("Do not send this unless", body)
         self.assertNotIn("\u2014", body)
         self.assertNotIn("--", body)
 
@@ -339,7 +340,8 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(out["reply_class"], "refused")
         appeal = prepared["groups"]["needs_you"][0]
         self.assertEqual(appeal["draft_kind"], "appeal")
-        self.assertIn("This is not legal advice.", appeal["draft_text"])
+        self.assertIn("This is not legal advice.", appeal["draft_note"])
+        self.assertNotIn("Do not send this unless", appeal["draft_text"])
         self.assertIn("awaiting", appeal["action"])
         with self.connect() as con:
             ca = _person(con, region="CA", name="Sam Example")
