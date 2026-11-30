@@ -2624,11 +2624,20 @@ def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str,
     return out
 
 
+NAME_MAX = 120
+
+
+def clean_name(name: str | None) -> str:
+    """Collapse whitespace and drop control characters; cap the length."""
+    kept = "".join(" " if ch.isspace() else ch for ch in (name or "") if ch.isspace() or ch.isprintable())
+    return " ".join(kept.split())[:NAME_MAX].rstrip()
+
+
 def broker_id_for(con: sqlite3.Connection, name: str) -> int:
-    name = (name or "").strip()
+    name = clean_name(name)
     if not name:
         raise ValueError("controller name is required")
-    row = con.execute("SELECT id FROM broker WHERE name = ?", (name,)).fetchone()
+    row = con.execute("SELECT id FROM broker WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
     if row:
         return int(row[0])
     con.execute("INSERT INTO broker (name, channel) VALUES (?, 'privacy_request')", (name,))
@@ -2735,7 +2744,7 @@ def create_law_request(
     if plan["filing_error"]:
         raise ValueError(plan["filing_error"])
     try:
-        tid, text = laws.render_request(sel, controller=controller.strip(), name=person["legal_name"],
+        tid, text = laws.render_request(sel, controller=clean_name(controller), name=person["legal_name"],
                                         rights=rights, sender=plan["sender"], reply_to=plan["inbox"])
     except laws.LawError as exc:
         raise ValueError(str(exc)) from exc
