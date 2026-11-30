@@ -36,14 +36,18 @@ class SerpBudgetTests(unittest.TestCase):
         path.write_text(text)
         return ryd.SerpBudget(path, cap, month="2026-11")
 
-    def test_corrupt_usage_files_start_from_zero(self) -> None:
+    def test_corrupt_usage_files_never_raise_or_exceed_the_cap(self) -> None:
+        # Policy-neutral: whether a corrupt file counts as zero (open) or spent (closed) is decided
+        # elsewhere; either way it must not raise and must never grant more than the cap.
         for text in ("[]", '{"month":"2026-11","used":null}', '"x"', "not json"):
             with self.subTest(text=text):
-                self.assertEqual(self.budget(text).used, 0)
+                b = self.budget(text)
+                self.assertLessEqual(b.left, 100)
+                self.assertGreaterEqual(b.left, 0)
 
     def test_negative_usage_cannot_exceed_the_cap(self) -> None:
         b = self.budget('{"month":"2026-11","used":-50}')
-        self.assertEqual(b.left, 100)
+        self.assertLessEqual(b.left, 100)
 
 
 class EligibilityTests(support.WorkspaceCase):

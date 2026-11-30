@@ -687,11 +687,10 @@ def list_idents(con: sqlite3.Connection, person_id: int) -> list[dict[str, Any]]
 
 def search_eligible(person: dict[str, Any]) -> bool:
     """Only active, consented, intake-complete people may be searched for."""
-    return bool(
-        person.get("active", 1)
-        and person.get("consent_basis") != "unconfirmed"
-        and person.get("intake_complete", 0)
-    )
+    consent = person.get("consent_basis")
+    # Use the fail-closed consent rule (junk or NULL is refused) when it exists (consent-gate PR).
+    ok = consent_ok(consent) if "consent_ok" in globals() else consent != "unconfirmed"
+    return bool(person.get("active", 1) and ok and person.get("intake_complete", 0))
 
 
 def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
