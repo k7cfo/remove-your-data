@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import os
+import socket
 import sqlite3
 import stat
 import sys
@@ -1719,14 +1720,22 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     return pid
 
 
+def row_id(raw: str | None) -> int:
+    """Parse a posted row id; anything SQLite cannot bind is a plain bad request."""
+    value = int((raw or "0").strip() or "0")
+    if not 0 <= value <= 2**63 - 1:
+        raise ValueError("That id is out of range.")
+    return value
+
+
 def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     action = fields.get("action", "")
     if action == "add_ident":
-        pid = int(fields.get("person_id", "0"))
+        pid = row_id(fields.get("person_id"))
         add_identifier(con, pid, fields.get("kind", "alias"), fields.get("value", ""))
         return f"/roster?p={pid}"
     if action == "delete_ident":
-        iid = int(fields.get("ident_id", "0"))
+        iid = row_id(fields.get("ident_id"))
         row = con.execute(
             "SELECT person_id FROM identifier WHERE id = ?", (iid,)
         ).fetchone()
@@ -1735,7 +1744,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
             refresh_family_intake(con, int(row["person_id"]))
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "toggle_scan":
-        iid = int(fields.get("ident_id", "0"))
+        iid = row_id(fields.get("ident_id"))
         con.execute(
             "UPDATE identifier SET scan = CASE scan WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
             (iid,),
@@ -1748,7 +1757,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         pid = add_family_member(con, fields)
         return f"/roster?p={pid}"
     if action == "set_consent":
-        pid = int(fields.get("person_id", "0"))
+        pid = row_id(fields.get("person_id"))
         consent = fields.get("consent_basis", "unconfirmed")
         if consent not in CONSENT:
             consent = "unconfirmed"
@@ -2284,6 +2293,10 @@ def preview_mode() -> bool:
     return os.environ.get("RYD_PREVIEW", "").strip().lower() in ("1", "true", "yes")
 
 
+class ThreadingHTTPServerV6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> None:
     loopback = host in ("127.0.0.1", "localhost", "::1")
     remote_preview = allow_preview and preview_mode()
@@ -2313,8 +2326,14 @@ def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> Non
         migrate(con)
     Handler.db_path = db
     Handler.allow_remote_preview = remote_preview
-    httpd = ThreadingHTTPServer((host, port), Handler)
-    print(f"Dashboard http://{host}:{port}/  (db {db})", file=sys.stderr)
+    server_cls = ThreadingHTTPServerV6 if ":" in host else ThreadingHTTPServer
+    try:
+        httpd = server_cls((host, port), Handler)
+    except (OSError, OverflowError) as exc:
+        print(f"Cannot listen on {host}:{port}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    shown = f"[{host}]" if ":" in host else host
+    print(f"Dashboard http://{shown}:{port}/  (db {db})", file=sys.stderr)
     httpd.serve_forever()
 
 
@@ -2326,6 +2345,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         return 1
     print(db)
     return 0
+
+
+def clear_sample(con: sqlite3.Connection) -> None:
+    """Real data entered by the CLI means this is no longer a synthetic demo database."""
+    con.execute("DELETE FROM config WHERE key = 'sample'")
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -2382,6 +2406,7 @@ def cmd_add_person(args: argparse.Namespace) -> int:
                     "consent_basis": args.consent,
                 },
             )
+            clear_sample(con)
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
@@ -2395,6 +2420,7 @@ def cmd_add_ident(args: argparse.Namespace) -> int:
     try:
         with connect(db, readonly=False) as con:
             add_identifier(con, args.person_id, args.kind, args.value)
+            clear_sample(con)
             con.commit()
     except (ValueError, sqlite3.Error) as exc:
         print(exc, file=sys.stderr)

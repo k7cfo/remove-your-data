@@ -292,6 +292,25 @@ class HttpTests(WorkspaceCase):
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"], "/settings?ok=Saved.")
 
+    def test_huge_row_ids_redirect_with_an_error(self) -> None:
+        host = f"127.0.0.1:{self.port}"
+        huge = "99999999999999999999"
+        for fields in (
+            {"action": "add_ident", "person_id": huge, "kind": "alias", "value": "x"},
+            {"action": "toggle_scan", "ident_id": huge},
+            {"action": "delete_ident", "ident_id": huge},
+            {"action": "set_consent", "person_id": huge, "consent_basis": "authorized_agent"},
+        ):
+            with self.subTest(action=fields["action"]):
+                status, headers, _ = self.request(
+                    "POST",
+                    "/roster",
+                    urlencode(fields),
+                    {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.assertEqual(status, 303)
+                self.assertIn("/roster?err=", headers["location"])
+
     def test_dns_rebinding_host_is_refused(self) -> None:
         status, _, payload = self.request("GET", "/", headers={"Host": "evil.example"})
         self.assertEqual(status, 403)
