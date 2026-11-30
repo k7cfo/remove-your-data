@@ -1547,7 +1547,9 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
     # An earlier open wait is superseded by this send; leaving it open makes a permanent overdue row.
     done_sql = (
         "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? "
-        "AND kind IN ('site_window', 'legal_response') AND status = 'open'"
+        "AND kind IN ('site_window', 'legal_response') AND status = 'open' "
+        # A privacy request's statutory clock is closed only by `law-event closed`, never by a send.
+        "AND id NOT IN (SELECT clock_id FROM privacy_request_clock)"
     )
     done_args: list[Any] = [ctx["person_id"], ctx["broker_id"]]
     if ctx.get("listing_id"):

@@ -71,6 +71,31 @@ class LadderTests(unittest.TestCase):
         self.assertEqual([r[0] for r in rows], ["done", "done"])
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM v_open_clocks").fetchone()[0], 0)
 
+    def test_mark_sent_leaves_a_privacy_requests_statutory_clock_open(self) -> None:
+        ryd_reply.record_reply(
+            self.con, workspace=self.ws, person_id=self.pid, broker_id=self.bid, listing_id=self.lid,
+            text="We have received your request.", today=date(2026, 1, 20), received_on="2026-01-05",
+        )
+        self.con.execute(
+            "INSERT INTO privacy_request (person_id, broker_id, region, pack_id, pack_version, universal,"
+            " selection_reason, rights, sender, template_id, rendered_text, rendered_sha256, assumptions,"
+            " created_at_utc) VALUES (?, ?, 'CA', 'p', '1', 0, 'r', '[]', 's', 't', 'x', 'h', 'a', '2026')",
+            (self.pid, self.bid),
+        )
+        clock_id = self.con.execute(
+            "INSERT INTO clock (person_id, listing_id, broker_id, kind, legal_basis, started_at_utc,"
+            " due_at_utc, status) VALUES (?, ?, ?, 'legal_response', 'statute', '2026-01-05T00:00:00Z',"
+            " '2026-02-19T23:59:59Z', 'open')",
+            (self.pid, self.lid, self.bid),
+        ).lastrowid
+        self.con.execute("INSERT INTO privacy_request_clock VALUES (1, ?, 'response')", (clock_id,))
+        self.con.commit()
+        ryd_reply.prepare_next(self.con, today=date(2026, 2, 20), person_id=self.pid)
+        ryd_reply.mark_sent(self.con, case_id=1, today=date(2026, 3, 1))
+        self.con.commit()
+        status = self.con.execute("SELECT status FROM clock WHERE id = ?", (clock_id,)).fetchone()[0]
+        self.assertEqual(status, "open")
+
     def test_mark_sent_refuses_a_draft_that_no_longer_matches_its_hash(self) -> None:
         ryd_reply.record_reply(
             self.con, workspace=self.ws, person_id=self.pid, broker_id=self.bid, listing_id=self.lid,
