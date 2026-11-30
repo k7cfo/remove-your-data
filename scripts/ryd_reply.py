@@ -216,6 +216,8 @@ DRAFT_BY_RUNG = {0: "follow_up", 1: "final_notice", 2: "regulator"}
 RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
+REGULATOR_SENT_BASIS = "regulator step recorded as sent by the person"
+APPEAL_BASIS = "no statutory appeal deadline is computed; the pack gives no fixed filing window"
 RELIST_DAYS = 90
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 STATUS_FOR = {
@@ -439,7 +441,7 @@ def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
     return rows
 
 
-def guidance_for(result: dict[str, Any], links: list[dict[str, Any]]) -> list[str]:
+def guidance_for(result: dict[str, Any], links: list[dict[str, Any]], appeal: bool = True) -> list[str]:
     cls = result["reply_class"]
     also = {row["reply_class"] for row in result.get("also_matched") or []}
     lines: list[str] = []
@@ -463,7 +465,12 @@ def guidance_for(result: dict[str, Any], links: list[dict[str, Any]]) -> list[st
     if cls == "removed" or "removed" in also:
         lines.append("This is a claim, not proof. Recheck the live listing or search result before the case can become gone.")
     if cls == "refused":
-        lines.append("Do not send a new letter until the person approves a draft.")
+        if appeal:
+            lines.append("Do not send a new letter until the person approves a draft.")
+        else:
+            lines.append(
+                "No appeal is available in this pack. Ask the person whether to prepare a regulator complaint."
+            )
     if cls == "acknowledged":
         lines.append("An acknowledgement is not a deletion. Wait out the response clock, then escalate if there is still no substantive answer.")
     return lines
@@ -611,13 +618,15 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     due_on = deadline["due_on"]
     basis = deadline["basis"]
     verified = bool(deadline["verified"])
-    if rung > 0 and row.get("wait_anchor") and row.get("wait_days") and row.get("wait_day_type"):
+    if rung >= 3:
+        due_on, basis, verified = None, REGULATOR_SENT_BASIS, False
+    elif rung > 0 and row.get("wait_anchor") and row.get("wait_days") and row.get("wait_day_type"):
         due_on = escalation_due(
             date.fromisoformat(row["wait_anchor"]), int(row["wait_days"]), row["wait_day_type"],
         ).isoformat()
         basis = (
             f"operational escalation, {row['wait_days']} {row['wait_day_type']} days "
-            f"from {row['wait_anchor']} using the pack response length"
+            f"from {row['wait_anchor']}"
             + (f" ({row['wait_cite']})" if row.get("wait_cite") else "")
             + ". Whether the statute requires another period is unverified."
         )
@@ -663,10 +672,11 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         if ok:
             draft_kind = "appeal"
             action = "appeal draft awaiting approval"
+            basis = APPEAL_BASIS
         else:
             action = f"broker refused. {why}"
             basis = why if str(why).lower().startswith("unverified") else f"unverified: {why}"
-            verified = False
+        due_on, verified = None, False
     elif status == "needs_you" and reply_class in (None, "acknowledged"):
         bucket, action, ask_user = "needs_you", "listing still present on recheck", True
     elif reply_class in (None, "acknowledged") or status == "waiting":
@@ -684,16 +694,16 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
             action = "statutory deadline unverified; ask the user before any follow-up. No draft was prepared."
             ask_user = True
             due_on = reminder
-            basis = (basis or "unverified") + (
+            basis = (basis or "unverified").rstrip(".") + (
                 f". Operational reminder {UNVERIFIED_REMINDER_DAYS} calendar days after receipt, not a statutory deadline."
             )
         else:
             bucket = "waiting"
             action = "wait for the broker" if reply_class == "acknowledged" else "wait for a reply"
-            if not verified:
+            if not verified and rung == 0:
                 due_on = reminder
                 if basis and "Operational reminder" not in basis:
-                    basis = basis + (
+                    basis = basis.rstrip(".") + (
                         f". Operational reminder {UNVERIFIED_REMINDER_DAYS} calendar days after receipt, not a statutory deadline."
                     )
     else:
@@ -1153,9 +1163,6 @@ def record_reply(
     result = classify(text)
     status = status_for(result)
     links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
-    guide = guidance_for(result, links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
-        row["reply_class"] == "verify_link" for row in result["also_matched"]
-    ) else [])
     when = f"{today.isoformat()}T12:00:00Z"
     evidence = _save_evidence(workspace, text, today)
     existing = _find_open_case(
@@ -1165,6 +1172,15 @@ def record_reply(
     received = received_on or (existing.get("received_on") if existing else None) or (req.get("received_on") if req else None)
     if received:
         received = parse_day(received).isoformat()
+    region = (req.get("region") if req else None) or person.get("residency_region") or ""
+    attested_region = _attested_region(con, person_id)
+    appeal_ok, _why = appeal_available(
+        region, date.fromisoformat(received) if received else None, today,
+        bool(attested_region and attested_region == region),
+    )
+    guide = guidance_for(result, links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
+        row["reply_class"] == "verify_link" for row in result["also_matched"]
+    ) else [], appeal=appeal_ok)
     recheck_due = None
     if status == "claimed_removed":
         recheck_due = (today + timedelta(days=RECHECK_DAYS)).isoformat()
@@ -1515,6 +1531,8 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
         raise ValueError("no draft is awaiting approval on this case")
     if step and step != case["draft_kind"]:
         raise ValueError(f"awaiting {case['draft_kind']}, not {step}")
+    if not case.get("draft_text") or sha256_text(case["draft_text"]) != case.get("draft_sha256"):
+        raise ValueError("the stored draft no longer matches its recorded hash; run next to prepare it again")
     _person(con, int(case["person_id"]))
     kind = case["draft_kind"]
     when = f"{today.isoformat()}T12:00:00Z"
@@ -1526,11 +1544,22 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
     due_on = None
     basis = case.get("due_basis") or ""
     verified = 0
-    if kind != "appeal" and case.get("wait_days") and case.get("wait_day_type") and rung < 3:
+    # An earlier open wait is superseded by this send; leaving it open makes a permanent overdue row.
+    done_sql = (
+        "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? "
+        "AND kind IN ('site_window', 'legal_response') AND status = 'open'"
+    )
+    done_args: list[Any] = [ctx["person_id"], ctx["broker_id"]]
+    if ctx.get("listing_id"):
+        done_sql += " AND (listing_id = ? OR listing_id IS NULL)"
+        done_args.append(ctx["listing_id"])
+    con.execute(done_sql, done_args)
+    if kind != "appeal" and rung >= 3:
+        basis = REGULATOR_SENT_BASIS
+    elif kind != "appeal" and case.get("wait_days") and case.get("wait_day_type"):
         due_on = escalation_due(today, int(case["wait_days"]), case["wait_day_type"]).isoformat()
         basis = (
-            f"operational escalation, {case['wait_days']} {case['wait_day_type']} days from {anchor} "
-            f"using the pack response length"
+            f"operational escalation, {case['wait_days']} {case['wait_day_type']} days from {anchor}"
             + (f" ({case['wait_cite']})" if case.get("wait_cite") else "")
             + ". Whether the statute requires another period is unverified."
         )
@@ -1544,7 +1573,7 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
         "due_on = ?, due_basis = ?, due_verified = ?, updated_at_utc = ? WHERE id = ?",
         (rung, anchor, due_on, basis, verified, when, case_id),
     )
-    _log(con, ctx, "mark_sent", kind, None, when)
+    _log(con, ctx, "mark_sent", f"{kind} sha256={case['draft_sha256']}", None, when)
     return {
         "case_id": case_id,
         "step": kind,
