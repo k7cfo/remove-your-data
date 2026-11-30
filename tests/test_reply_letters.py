@@ -55,7 +55,8 @@ class LetterTests(unittest.TestCase):
     def test_parent_letter_names_the_child_and_the_guardian(self) -> None:
         for kind in ("follow_up", "final_notice"):
             text = ryd_reply.render_draft(kind, _row(sender="parent"), BASIS)
-            self.assertIn("my child, Sam Example", text)
+            self.assertIn("my child Sam Example", text)
+            self.assertNotIn("my child, Sam Example", text)
             self.assertIn("I am the parent or legal guardian of the person this record is about.", text)
             self.assertIn("Regards,\nOn behalf of Sam Example", text)
             self.assertNotIn("I am the person this record is about", text)
@@ -66,6 +67,16 @@ class LetterTests(unittest.TestCase):
         self.assertIn("I am the authorized agent of the person this record is about.", text)
         self.assertIn("Regards,\nOn behalf of Sam Example", text)
         self.assertNotIn("I am the person this record is about", text)
+
+    def test_access_and_portability_copies_go_to_the_person_not_the_agent(self) -> None:
+        for sender in ("agent", "parent"):
+            for right, phrase in (("access", "a copy"), ("portability", "a portable copy")):
+                with self.subTest(sender=sender, right=right):
+                    text = ryd_reply.render_draft("follow_up", _row(sender=sender, rights=[right]), BASIS)
+                    self.assertIn(f"give the person {phrase} of the personal information you hold about", text)
+                    self.assertNotIn("give me", text)
+        mine = ryd_reply.render_draft("follow_up", _row(rights=["portability"]), BASIS)
+        self.assertIn("give me a portable copy", mine)
 
     def test_self_and_household_letters_are_unchanged_in_voice(self) -> None:
         for sender in ("self", "household"):

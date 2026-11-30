@@ -1351,15 +1351,15 @@ def _render_file(name: str, mapping: dict[str, str]) -> str:
 RIGHT_CLAUSES = {
     "delete": "delete the personal information you publish about {s}",
     "opt_out": "stop selling or sharing the personal information you hold about {s}",
-    "access": "give me a copy of the personal information you hold about {s}",
+    "access": "give {to} a copy of the personal information you hold about {s}",
     "correct": "correct the personal information you hold about {s}",
-    "portability": "give me a portable copy of the personal information you hold about {s}",
+    "portability": "give {to} a portable copy of the personal information you hold about {s}",
 }
 
 
-def _rights_phrase(rights: list[str], subject: str) -> str:
-    clauses = [RIGHT_CLAUSES[r].format(s=subject) for r in RIGHT_CLAUSES if r in rights]
-    clauses = clauses or [RIGHT_CLAUSES["delete"].format(s=subject)]
+def _rights_phrase(rights: list[str], subject: str, to: str = "me") -> str:
+    clauses = [RIGHT_CLAUSES[r].format(s=subject, to=to) for r in RIGHT_CLAUSES if r in rights]
+    clauses = clauses or [RIGHT_CLAUSES["delete"].format(s=subject, to=to)]
     return clauses[0] if len(clauses) == 1 else ", ".join(clauses[:-1]) + " and " + clauses[-1]
 
 
@@ -1383,7 +1383,7 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
     name = row.get("name") or "the person"
     sender = row.get("sender") or "self"
     if sender == "parent":
-        subject, identity, signoff = f"my child, {name}", (
+        subject, identity, signoff = f"my child {name}", (
             "I am the parent or legal guardian of the person this record is about."), f"On behalf of {name}"
     elif sender == "agent":
         subject, identity, signoff = name, (
@@ -1397,7 +1397,8 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         "basis": basis or "deadline unverified",
         "listing": listing,
         "listing_line": f"\nListing: {row['listing_url']}" if row.get("listing_url") else "",
-        "rights_phrase": _rights_phrase(list(row.get("rights") or ["delete"]), subject),
+        "rights_phrase": _rights_phrase(
+            list(row.get("rights") or ["delete"]), subject, "me" if sender not in ("parent", "agent") else "the person"),
         "identity_line": identity,
         "signoff": signoff,
         "window": _window_phrase(kind, row),
