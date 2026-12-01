@@ -1648,6 +1648,11 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
     )
 
 
+def clear_sample(con: sqlite3.Connection) -> None:
+    """Real data entered by the CLI or the dashboard means this is no longer a synthetic demo database."""
+    con.execute("DELETE FROM config WHERE key = 'sample'")
+
+
 def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: str) -> None:
     kind = kind if kind in IDENT_KINDS else "other"
     value = value.strip()
@@ -1680,6 +1685,7 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
         )
     except sqlite3.IntegrityError as exc:
         raise ValueError("Already on this person.") from exc
+    clear_sample(con)
     if kind == "email":
         refresh_family_intake(con, person_id)
 
@@ -1716,6 +1722,7 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
         (name, country, region, tz, cadence, anon, rel, consent, utc_iso()),
     )
     pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    clear_sample(con)
     add_identifier(con, pid, "name", name)
     return pid
 
@@ -1774,6 +1781,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
         )
+        clear_sample(con)
         refresh_family_intake(con, pid)
         return f"/roster?p={pid}"
     raise ValueError("Unknown roster action.")
@@ -2350,11 +2358,6 @@ def cmd_init(args: argparse.Namespace) -> int:
         return 1
     print(db)
     return 0
-
-
-def clear_sample(con: sqlite3.Connection) -> None:
-    """Real data entered by the CLI means this is no longer a synthetic demo database."""
-    con.execute("DELETE FROM config WHERE key = 'sample'")
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
