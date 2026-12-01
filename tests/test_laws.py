@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -58,7 +59,7 @@ EXPECTED = {
     "TN": (45, 45, 60, None, "all_personal_data", False, False),
     "TX": (45, 45, 60, None, "all_personal_data", True, False),
     "UT": (45, 45, None, None, "provided_by_consumer", None, None),
-    "VA": (45, 45, 60, None, "all_personal_data", None, None),
+    "VA": (45, 45, 60, None, "all_personal_data", False, False),
 }
 EFFECTIVE = {
     "CA": "2020-01-01", "CO": "2023-07-01", "CT": "2023-07-01", "DE": "2025-01-01",
@@ -106,9 +107,24 @@ class PackDataTests(unittest.TestCase):
         for p in PACKS.values():
             for s in p["sources"]:
                 with self.subTest(pack=p["pack_id"], source=s["id"]):
-                    self.assertEqual(s["checked_on"], "2026-10-29")
+                    # A source re-read on a later date is fine; it must not predate the first check.
+                    self.assertGreaterEqual(s["checked_on"], "2026-10-29")
+                    self.assertLessEqual(s["checked_on"], p["verified_on"])
                     self.assertRegex(s["sha256"], r"^[0-9a-f]{64}$")
                     self.assertTrue(s["url"].startswith("https://"))
+
+    def test_iowa_has_no_correction_right_and_cites_715d_3(self) -> None:
+        ia = pack("IA")
+        self.assertFalse(ia["rights"]["correct"]["available"])
+        for clock in (ia["clocks"]["response"], ia["clocks"]["extension"], ia["clocks"]["appeal"]["response"]):
+            self.assertTrue(clock["cite"].startswith("715D.3"), clock["cite"])
+
+    def test_utah_correction_right_is_backed_by_the_current_section(self) -> None:
+        ut = pack("UT")
+        self.assertTrue(ut["rights"]["correct"]["available"])
+        backing = [s for s in ut["sources"] if "correct" in s["supports"]]
+        self.assertTrue(backing)
+        self.assertIn("2026070120250507", backing[0]["url"])
 
     def test_no_numeric_appeal_filing_window(self) -> None:
         for p in PACKS.values():
@@ -359,6 +375,413 @@ class ValidatorTests(unittest.TestCase):
             self.assertIn("(set)", res)
 
 
+class ValidatorStrictnessTests(unittest.TestCase):
+    """The validator enforces what laws/schema.json documents, on real dates and real templates."""
+
+    def mutated(self, mutate, base: str = "CO") -> list[str]:
+        p = copy.deepcopy(pack(base))
+        mutate(p)
+        return laws.validate_pack(p, f"us-{base.lower()}.json")
+
+    def test_impossible_and_odd_dates_are_rejected(self) -> None:
+        def review(p): p["review_by"] = "2027-02-31"
+        def effective(p): p["law"]["effective_date"] = "2024-99-99"
+        def verified(p): p["verified_on"] = "2026-13-45"
+        def checked(p): p["sources"][0]["checked_on"] = "2026-99-99"
+        def changelog(p): p["changelog"][0]["date"] = "2026-02-30"
+        def unicode_digits(p): p["verified_on"] = "２０２６-10-29"
+        def newline(p): p["review_by"] = p["review_by"] + "\n"
+        def sha_newline(p): p["sources"][0]["sha256"] += "\n"
+        def version_newline(p):
+            p["pack_version"] += "\n"
+            p["changelog"][-1]["version"] = p["pack_version"]
+        for fn in (review, effective, verified, checked, changelog, unicode_digits, newline,
+                   sha_newline, version_newline):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_date_order_is_checked_as_dates(self) -> None:
+        def source_after_verified(p): p["sources"][0]["checked_on"] = "2026-10-30"
+        def review_before(p): p["review_by"] = "2026-10-28"
+        for fn in (source_after_verified, review_before):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_parse_date_raises_law_error_only(self) -> None:
+        for bad in ("2026-11-30\n", "２０２６-11-30", "2027-02-31", "2026-13-01", "", None, 20261130):
+            with self.subTest(bad=bad):
+                with self.assertRaises(laws.LawError):
+                    laws.parse_date(bad)
+        self.assertEqual(laws.parse_date("2026-11-30"), date(2026, 11, 30))
+
+    def test_holes_the_schema_closes(self) -> None:
+        def no_supports(p): del p["sources"][0]["supports"]
+        def no_role(p): del p["reviewer"]["role"]
+        def no_cl_date(p): del p["changelog"][0]["date"]
+        def no_cl_change(p): del p["changelog"][0]["change"]
+        def no_jur_name(p): del p["jurisdiction"]["name"]
+        def passport(p): p["applicability"]["attestations_required"] = ["passport"]
+        def blank_version(p): p["law"]["law_version"] = " "
+        def bare_scheme(p): p["sources"][0]["url"] = "https://"
+        def extra_law(p): p["law"]["surprise"] = 1
+        def extra_source(p): p["sources"][0]["surprise"] = 1
+        def legal_review_str(p): p["reviewer"]["legal_review"] = "no"
+        for fn in (no_supports, no_role, no_cl_date, no_cl_change, no_jur_name, passport,
+                   blank_version, bare_scheme, extra_law, extra_source, legal_review_str):
+            with self.subTest(fn=fn.__name__):
+                self.assertTrue(self.mutated(fn))
+
+    def test_schema_required_and_enums_hold_for_every_pack(self) -> None:
+        schema = json.loads((REPO / "laws" / "schema.json").read_text(encoding="utf-8"))
+        props = schema["properties"]
+        for pid, p in PACKS.items():
+            with self.subTest(pack=pid):
+                for key in props["jurisdiction"]["required"]:
+                    self.assertIn(key, p["jurisdiction"])
+                for key in props["reviewer"]["required"]:
+                    self.assertIn(key, p["reviewer"])
+                for e in p["changelog"]:
+                    for key in props["changelog"]["items"]["required"]:
+                        self.assertIn(key, e)
+                for s in p["sources"]:
+                    for key in props["sources"]["items"]["required"]:
+                        self.assertIn(key, s)
+                    self.assertEqual(set(s), set(props["sources"]["items"]["properties"]))
+                if p["law"]:
+                    for key in props["law"]["required"]:
+                        self.assertIn(key, p["law"])
+                for a in p["applicability"]["attestations_required"]:
+                    self.assertIn(a, props["applicability"]["properties"]["attestations_required"]["items"]["enum"])
+        # every enum the validator hard-codes matches the schema
+        self.assertEqual(
+            tuple(props["applicability"]["properties"]["attestations_required"]["items"]["enum"]),
+            laws.ATTESTATIONS)
+        self.assertEqual(tuple(props["status"]["enum"]), laws.STATUSES)
+        self.assertEqual(tuple(props["deletion_scope"]["properties"]["value"]["enum"]), laws.SCOPES)
+
+    def test_template_placeholders_must_be_supplied_by_the_renderer(self) -> None:
+        def request_in_universal_slot(p): p["templates"]["request"] = "us-universal-request-v1"
+        def appeal_is_request(p): p["templates"]["appeal"] = "us-universal-request-v1"
+        self.assertEqual(self.mutated(request_in_universal_slot), [])  # subset of the state keys is fine
+        self.assertTrue(self.mutated(appeal_is_request))
+        univ = copy.deepcopy(PACKS["us-universal"])
+        univ["templates"]["request"] = "us-state-request-v1"
+        errs = laws.validate_pack(univ, "us-universal.json")
+        self.assertTrue(any("rights_label" in e for e in errs), errs)
+        # a template with an unknown placeholder, in a scratch directory
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            for f in (REPO / "laws" / "templates").glob("*.txt"):
+                (tdir / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+            (tdir / "us-state-request-v1.txt").write_text("Hi $controller $nope ${also_nope} $", encoding="utf-8")
+            errs = laws.validate_pack(copy.deepcopy(pack("CO")), "us-co.json", tdir)
+            self.assertTrue(any("nope" in e and "also_nope" in e for e in errs), errs)
+            self.assertTrue(any("invalid placeholders" in e for e in errs), errs)
+
+    def test_every_shipped_template_renders(self) -> None:
+        for code in EXPECTED:
+            with self.subTest(code=code):
+                kw = {"controller_covered": True} if code == "FL" else {}
+                sel = select(code, **kw)
+                laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")
+                if sel.pack["clocks"]["appeal"]["available"]:
+                    laws.render_appeal(sel.pack, code, controller="X", name="Y",
+                                       received_on="2026-11-02", sender="self")
+
+    def test_effective_date_source_should_support_effective_date(self) -> None:
+        def unsupported(p): p["sources"][0]["supports"] = ["response"]
+        p = copy.deepcopy(pack("CO"))
+        self.assertEqual(laws.pack_warnings(p), [])
+        unsupported(p)
+        self.assertTrue(laws.pack_warnings(p))
+        flagged = {pid for pid, q in PACKS.items() if laws.pack_warnings(q)}
+        self.assertLessEqual(flagged, {"us-ct"})  # us-ct: needs source check, data not edited here
+
+    def test_juneteenth_is_a_holiday_from_2021_only(self) -> None:
+        self.assertTrue(laws.is_business_day(date(2020, 6, 19)))
+        self.assertNotIn(date(2020, 6, 19), laws.us_federal_holidays(2020))
+        self.assertFalse(laws.is_business_day(date(2021, 6, 18)))  # observed (19th is a Saturday)
+        self.assertFalse(laws.is_business_day(date(2022, 6, 20)))  # observed (19th is a Sunday)
+        self.assertFalse(laws.is_business_day(date(2026, 6, 19)))
+
+    def test_region_input_is_stripped_and_territories_named(self) -> None:
+        sel = select(" ca ")
+        self.assertEqual(sel.region, "CA")
+        for code in ("PR", "GU", "VI", "AS", "MP"):
+            with self.subTest(code=code):
+                with self.assertRaises(laws.LawError) as cm:
+                    select(code)
+                self.assertIn("territor", str(cm.exception))
+                self.assertNotIn("non-US", str(cm.exception))
+        with self.assertRaises(laws.LawError) as cm:
+            select("ZZ")
+        self.assertIn("non-US", str(cm.exception))
+class PackHonoredTests(unittest.TestCase):
+    """Rendering and clocks follow what the pack declares (rights, extension rules, voice)."""
+
+    def packs_with(self, code: str, mutate) -> dict:
+        packs = dict(PACKS)
+        p = copy.deepcopy(pack(code))
+        mutate(p)
+        packs[f"us-{code.lower()}"] = p
+        return packs
+
+    def test_unavailable_right_is_refused_for_a_state_request(self) -> None:
+        packs = self.packs_with("UT", lambda p: p["rights"]["correct"].update(available=False))
+        sel = laws.select_pack(packs, "UT", on=TODAY, today=TODAY, attested=True)
+        with self.assertRaises(laws.LawError) as cm:
+            laws.render_request(sel, controller="X", name="Y", rights=["correct"], sender="self")
+        self.assertIn("--universal", str(cm.exception))
+        self.assertIn("correct", str(cm.exception))
+        laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")
+        # voluntary wording makes no statutory claim, so it is still allowed
+        uni = laws.select_pack(packs, "UT", on=TODAY, today=TODAY, attested=True, force_universal=True)
+        laws.render_request(uni, controller="X", name="Y", rights=["correct"], sender="self")
+
+    def test_shipped_unavailable_rights_are_refused(self) -> None:
+        # No shipped pack marks a right unavailable today, so a loop over shipped flags alone never
+        # runs. Every state pack also gets a mutated copy with "delete" marked unavailable.
+        cases = []
+        for pid, p in PACKS.items():
+            if pid == "us-universal":
+                continue
+            code = p["jurisdiction"]["region"]
+            for right, r in p["rights"].items():
+                if not r["available"]:
+                    cases.append((pid, right, PACKS))
+            mutated = dict(PACKS)
+            mutated[pid] = copy.deepcopy(p)
+            mutated[pid]["rights"]["delete"]["available"] = False
+            cases.append((pid, "delete", mutated))
+        self.assertGreaterEqual(len(cases), len(PACKS) - 1)
+        for pid, right, packs in cases:
+            code = packs[pid]["jurisdiction"]["region"]
+            with self.subTest(pack=pid, right=right):
+                sel = laws.select_pack(packs, code, on=TODAY, today=TODAY, attested=True,
+                                       controller_covered=True)
+                self.assertFalse(sel.universal, sel.reason)
+                with self.assertRaises(laws.LawError) as cm:
+                    laws.render_request(sel, controller="X", name="Y", rights=[right], sender="self")
+                self.assertIn(right, str(cm.exception))
+                uni = laws.select_pack(packs, code, on=TODAY, today=TODAY, attested=True,
+                                       controller_covered=True, force_universal=True)
+                self.assertIn("voluntary request", laws.render_request(
+                    uni, controller="X", name="Y", rights=[right], sender="self")[1])
+
+    # In a letter an agent or parent sends, these would point the request at the SENDER.
+    SENDER_SELF_REFS = ("about me", "from me", "Opt me", "give me", "Give me", "my personal",
+                        "my data", "I provided", "tells me", "locate my")
+
+    def assert_about_the_consumer(self, text: str) -> None:
+        body = text.split("\nName:")[0]
+        for phrase in self.SENDER_SELF_REFS:
+            self.assertNotIn(phrase, body)
+
+    def test_agent_and_parent_state_letters_speak_about_the_consumer(self) -> None:
+        for code in EXPECTED:
+            p = pack(code)
+            for sender in ("agent", "parent"):
+                blocked, _unknown = laws.agent_check(p, list(laws.RIGHTS), sender)
+                rights = [r for r in laws.RIGHTS if r not in blocked and p["rights"][r]["available"]]
+                if not rights:
+                    continue
+                with self.subTest(code=code, sender=sender, rights=rights):
+                    text = laws.render_request(select(code, controller_covered=True), controller="X",
+                                               name="Y", rights=rights, sender=sender)[1]
+                    self.assert_about_the_consumer(text)
+                    self.assertIn("if it tells the consumer within the first", text)
+                    if "delete" in rights:
+                        self.assertIn("- Delete the personal data you hold about the consumer named below.", text)
+                    if "opt_out" in rights:
+                        self.assertIn("- Opt the consumer named below out of the sale of the consumer's "
+                                      "personal data", text)
+        parent_ca = laws.render_request(select("CA"), controller="X", name="Y", rights=["delete"],
+                                        sender="parent")[1]
+        self.assertIn("only personal data you collected from the consumer.", parent_ca)
+        self.assertIn("delete personal data about the consumer that you obtained from other sources", parent_ca)
+        parent_ia = laws.render_request(select("IA", controller_covered=True), controller="X", name="Y",
+                                        rights=["delete"], sender="parent")[1]
+        self.assertIn("only personal data the consumer provided to you.", parent_ia)
+        parent_or = laws.render_request(select("OR"), controller="X", name="Y", rights=["delete"],
+                                        sender="parent")[1]
+        self.assertIn("If you obtained the consumer's data from another source", parent_or)
+        self.assert_about_the_consumer(parent_or)
+
+    def test_self_and_household_state_letters_stay_first_person(self) -> None:
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CA"), controller="X", name="Y",
+                                           rights=["delete", "opt_out", "access"], sender=sender)[1]
+                self.assertIn("- Delete the personal data you hold about me.", text)
+                self.assertIn("- Opt me out of the sale of my personal data", text)
+                self.assertIn("you collected from me", text)
+                self.assertIn("if it tells me within the first 45 days", text)
+                self.assertNotIn("the consumer named below", text)
+
+    def test_appeal_timing_speaks_about_the_consumer_for_agent_and_parent(self) -> None:
+        for code, row in EXPECTED.items():
+            if row[2] is None:
+                continue
+            for sender in ("agent", "parent", "self", "household"):
+                with self.subTest(code=code, sender=sender):
+                    text = laws.render_appeal(pack(code), code, controller="X", name="Y",
+                                              received_on="2026-11-02", sender=sender)[1]
+                    self.assertNotIn("$", text)
+                    if sender in ("agent", "parent"):
+                        self.assert_about_the_consumer(text)
+                        self.assertIn("a controller tells the consumer in writing", text)
+                    else:
+                        self.assertIn("a controller tells me in writing", text)
+
+    def test_universal_letter_on_behalf_names_the_person_not_the_sender(self) -> None:
+        for sender in ("agent", "parent"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO", force_universal=True), controller="X", name="Y",
+                                           rights=["delete", "opt_out"], sender=sender)[1]
+                self.assert_about_the_consumer(text)
+                self.assertNotIn("delete my personal information", text)
+                self.assertIn("you hold about the person named below", text)
+                self.assertIn("- Delete the personal data you hold about the person named below.", text)
+                self.assertIn("voluntary request", text)
+                self.assertNotIn("$", text)
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO", force_universal=True), controller="X", name="Y",
+                                           rights=["delete"], sender=sender)[1]
+                self.assertIn("you hold about me", text)
+                self.assertIn("- Delete the personal data you hold about me.", text)
+
+    def test_cli_agent_and_guardian_letters_ask_about_the_consumer(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-voice-") as tmp:
+            ws = str(Path(tmp) / "ws")
+
+            def run(*argv):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = ryd.main(list(argv))
+                return code, out.getvalue(), err.getvalue()
+
+            self.assertEqual(run("init", "--workspace", ws)[0], 0)
+            people = (("Alex Client", "other", "authorized_agent", "CA", "authorized-agent"),
+                      ("Kid Example", "child", "parent_of_minor", "CO", "guardian"))
+            for pid, (name, rel, consent, region, mode) in enumerate(people, start=1):
+                self.assertEqual(run("add-person", "--workspace", ws, "--name", name, "--relationship", rel,
+                                     "--consent", consent)[0], 0)
+                self.assertEqual(run("add-ident", "--workspace", ws, "--person-id", str(pid), "--kind", "email",
+                                     "--value", f"person{pid}@example.com")[0], 0)
+                self.assertEqual(run("attest-residency", "--workspace", ws, "--person-id", str(pid),
+                                     "--region", region, "--confirm", "--on", "2026-10-29")[0], 0)
+                self.assertEqual(run("record-filer", "--workspace", ws, "--person-id", str(pid),
+                                     "--mode", mode)[0], 0)
+            code, agent, err = run("law-request", "--workspace", ws, "--person-id", "1", "--controller",
+                                   "Acme Data", "--on", "2026-10-29",
+                                   "--rights", "delete,opt_out,access,correct,portability")
+            self.assertEqual(code, 0, err)
+            self.assertIn("The consumer is a resident of California.", agent)
+            self.assertIn("- Delete the personal data you hold about the consumer named below.", agent)
+            self.assertIn("you collected from the consumer.", agent)
+            self.assertIn("authorized agent", agent)
+            self.assert_about_the_consumer(agent)
+            code, guardian, err = run("law-request", "--workspace", ws, "--person-id", "2", "--controller",
+                                      "Acme Data", "--on", "2026-10-29", "--rights", "delete,opt_out,access")
+            self.assertEqual(code, 0, err)
+            self.assertIn("parent or legal guardian", guardian)
+            self.assertIn("The consumer is a resident of Colorado.", guardian)
+            self.assertIn("- Confirm whether you process the personal data of the consumer named below", guardian)
+            self.assert_about_the_consumer(guardian)
+            self.assertEqual(run("law-event", "--workspace", ws, "--request-id", "2", "--event", "received",
+                                 "--date", "2026-11-02")[0], 0)
+            code, appeal, err = run("law-event", "--workspace", ws, "--request-id", "2", "--event", "appeal",
+                                    "--date", "2026-12-20")
+            self.assertEqual(code, 0, err)
+            self.assertIn("a controller tells the consumer in writing", appeal)
+            self.assert_about_the_consumer(appeal)
+
+    def test_extension_day_type_is_honored(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["extension"].update(day_type="business"))
+        p = packs["us-co"]
+        start = date(2026, 11, 2)
+        calendar = laws.compute_clocks(pack("CO"), start, ["delete"], extended=True)[0]
+        business = laws.compute_clocks(p, start, ["delete"], extended=True)[0]
+        self.assertEqual(calendar["due"], "2027-01-31")
+        self.assertEqual(business["due"],
+                         laws.add_days(laws.add_days(start, 45, "calendar"), 45, "business").isoformat())
+        self.assertGreater(business["due"], calendar["due"])
+        self.assertEqual(business["day_type"], "calendar+business")
+        self.assertEqual(calendar["day_type"], "calendar")
+        sel = laws.select_pack(packs, "CO", on=TODAY, today=TODAY, attested=True)
+        text = laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")[1]
+        self.assertIn("45 more business days", text)
+        self.assertIn("45 more days", laws.render_request(
+            select("CO"), controller="X", name="Y", rights=["delete"], sender="self")[1])
+
+    def test_appeal_extension_day_type_is_honored(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["appeal"]["extension"].update(day_type="business"))
+        start = date(2026, 11, 2)
+        base = laws.appeal_clock(pack("CO"), start, extended=True)
+        biz = laws.appeal_clock(packs["us-co"], start, extended=True)
+        self.assertGreater(biz["due"], base["due"])
+        text = laws.render_appeal(packs["us-co"], "CO", controller="X", name="Y",
+                                  received_on="2026-11-02", sender="self")[1]
+        self.assertIn("60 more business days", text)
+
+    def test_notice_within_initial_period_false_allows_late_notice(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["clocks"]["extension"].update(notice_within_initial_period=False))
+        late = date.fromordinal(RECEIVED.toordinal() + 60)
+        self.assertFalse(laws.extension_allowed(pack("CO"), RECEIVED, late))
+        self.assertTrue(laws.extension_allowed(packs["us-co"], RECEIVED, late))
+        sel = laws.select_pack(packs, "CO", on=TODAY, today=TODAY, attested=True)
+        text = laws.render_request(sel, controller="X", name="Y", rights=["delete"], sender="self")[1]
+        self.assertNotIn("if it tells me within the first", text)
+        self.assertIn("if it tells me within the first 45 days", laws.render_request(
+            select("CO"), controller="X", name="Y", rights=["delete"], sender="self")[1])
+
+    def test_resident_line_matches_the_sender(self) -> None:
+        for code, sender in (("CA", "agent"), ("CO", "parent")):
+            with self.subTest(code=code, sender=sender):
+                text = laws.render_request(select(code), controller="X", name="Y", rights=["opt_out"],
+                                           sender=sender)[1]
+                self.assertIn("The consumer is a resident of", text)
+                self.assertNotIn("I am a resident", text)
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO"), controller="X", name="Y", rights=["opt_out"],
+                                           sender=sender)[1]
+                self.assertIn("I am a resident of Colorado.", text)
+        for sender in ("agent", "parent", "self"):
+            text = laws.render_appeal(pack("CO"), "CO", controller="X", name="Y",
+                                      received_on="2026-11-02", sender=sender)[1]
+            with self.subTest(appeal=sender):
+                self.assertNotIn("$", text)
+                if sender == "self":
+                    self.assertIn("I am a resident of Colorado.", text)
+                else:
+                    self.assertIn("The consumer is a resident of Colorado.", text)
+                    self.assertNotIn("I am a resident", text)
+
+    def test_plan_warns_about_unavailable_rights(self) -> None:
+        packs = self.packs_with("CO", lambda p: p["rights"]["portability"].update(available=False))
+        with tempfile.TemporaryDirectory(prefix="ryd-laws-") as tmp:
+            db = ryd.init_workspace(Path(tmp) / "ws")
+            con = ryd.connect(db, readonly=False)
+            try:
+                con.execute(
+                    "INSERT INTO person (legal_name, residency_country, residency_region, relationship,"
+                    " consent_basis, active, intake_complete, created_at_utc) VALUES (?, 'US', 'CO', 'self',"
+                    " 'self', 1, 1, ?)", ("Demo Person", ryd.utc_iso()))
+                pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+                ryd.record_attestation(con, pid, "CO")
+                plan = ryd.plan_law_request(con, pid, rights=["portability"], today=TODAY, packs=packs)
+                self.assertTrue(any("does not give a right to: portability" in w for w in plan["warnings"]))
+                with self.assertRaises(ValueError):
+                    ryd.create_law_request(con, pid, "Example Data Co", rights=["portability"],
+                                           today=TODAY, packs=packs)
+                clean = ryd.plan_law_request(con, pid, rights=["delete"], today=TODAY, packs=packs)
+                self.assertFalse(any("does not give a right" in w for w in clean["warnings"]))
+            finally:
+                con.close()
+
+
 class LedgerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="ryd-laws-")
@@ -520,7 +943,9 @@ class LedgerTests(unittest.TestCase):
 
         def run(*argv):
             out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            # Pin "today" so pack selection (review_by) cannot expire under the test.
+            with mock.patch.object(ryd, "local_today", return_value=date(2026, 11, 2)), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = ryd.main(list(argv))
             return code, out.getvalue(), err.getvalue()
 
@@ -552,6 +977,24 @@ class LedgerTests(unittest.TestCase):
         self.con = ryd.connect(self.db, readonly=False)
         tables = {r[0] for r in self.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertTrue({"residency_attestation", "privacy_request", "privacy_request_clock"} <= tables)
+
+
+class PlaceholderAllowListTests(unittest.TestCase):
+    def test_allow_lists_know_resident_line(self) -> None:
+        laws = ryd._laws_module()
+        self.assertIn("resident_line", laws.STATE_REQUEST_KEYS)
+        self.assertIn("resident_line", laws.APPEAL_KEYS)
+
+
+class LawValidateWarningsTests(unittest.TestCase):
+    def test_warning_scan_survives_recursion_error(self) -> None:
+        laws = ryd._laws_module()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(laws, "pack_warnings", side_effect=RecursionError("deep")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ryd.main(["law-validate"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("packs valid", out.getvalue())
 
 
 class FilingModeTests(unittest.TestCase):
@@ -711,6 +1154,19 @@ class FilingModeTests(unittest.TestCase):
         self.assertEqual(ryd.current_filer(self.con, pid)["id"], second)
         revoked = self.con.execute("SELECT revoked_at_utc FROM filing_authority WHERE id = ?", (first,)).fetchone()[0]
         self.assertIsNotNone(revoked)
+
+    def test_junk_consent_is_refused_by_record_filer_and_resolve_filing(self) -> None:
+        for junk in ("unconfirmed", "maybe", "", "Authorized_Agent", "authorized_agent "):
+            with self.subTest(consent=junk):
+                pid = self.person(name=f"Junk {len(junk)}", inbox=None)
+                self.con.execute("UPDATE person SET consent_basis = ? WHERE id = ?", (junk, pid))
+                with self.assertRaises(ValueError):
+                    ryd.record_filer(self.con, pid, mode="household_inbox")
+                person = dict(self.con.execute("SELECT * FROM person WHERE id = ?", (pid,)).fetchone())
+                out = ryd.resolve_filing(self.con, person)
+                self.assertIsNone(out["mode"])
+                self.assertIn("consent is unconfirmed", out["error"])
+                self.assertIsNone(ryd.current_filer(self.con, pid))
 
     def test_self_mode_for_primary_only(self) -> None:
         pid = self.person()

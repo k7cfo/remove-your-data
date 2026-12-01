@@ -41,7 +41,7 @@ Use the law packs (`laws/packs/`, `ryd.py law-plan` / `law-request` / `law-event
 | Tennessee | 45 (+45) | 60 | none found | all | 2025-07-01 |
 | Texas | 45 (+45) | 60 | opt-out | all | 2024-07-01 |
 | Utah | 45 (+45) | no appeal | unverified | provided by the consumer | 2023-12-31 |
-| Virginia | 45 (+45) | 60 | unverified | all | 2023-01-01 |
+| Virginia | 45 (+45) | 60 | none found | all | 2023-01-01 |
 
 Days are calendar days from the controller's receipt unless marked business. Enacted but not yet in effect (no pack yet; residents get the universal request): Oklahoma and Louisiana (2027-01-01), Alabama (2027-05-01), Vermont (2028-01-01). Every other state and DC: universal voluntary request, no legal deadline.
 

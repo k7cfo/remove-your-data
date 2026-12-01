@@ -2,6 +2,7 @@ name: QA
 
 on:
   push:
+    branches: [master]
   pull_request:
 
 permissions:
@@ -24,6 +25,10 @@ jobs:
         run: python -m compileall -q scripts tests
       - name: Test
         run: python -m unittest discover -s tests -v
+      - name: Validate law packs
+        run: python scripts/ryd.py law-validate
+      - name: Test without Pillow
+        run: RYD_NO_PIL=1 python -m unittest discover -s tests
 
   browser-smoke:
     # GitHub-hosted runners are disposable VMs; no real identity data is used here.
@@ -36,12 +41,19 @@ jobs:
           python-version: "3.12"
       - name: Start synthetic dashboard
         run: |
+          port="$(python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+          echo "RYD_PORT=${port}" >>"${GITHUB_ENV}"
           demo_dir="${RUNNER_TEMP}/ryd-browser-demo"
-          python scripts/ryd.py serve --demo --workspace "${demo_dir}" \
+          python scripts/ryd.py serve --demo --workspace "${demo_dir}" --port "${port}" \
             >"${RUNNER_TEMP}/ryd-server.log" 2>&1 &
-          echo "$!" >"${RUNNER_TEMP}/ryd-server.pid"
+          pid="$!"
+          echo "${pid}" >"${RUNNER_TEMP}/ryd-server.pid"
           for attempt in {1..20}; do
-            if curl --fail --silent http://127.0.0.1:8765/health; then
+            if ! kill -0 "${pid}" 2>/dev/null; then
+              echo "dashboard process exited early" >&2
+              break
+            fi
+            if curl --fail --silent --max-time 5 "http://127.0.0.1:${port}/health"; then
               exit 0
             fi
             sleep 0.25
@@ -50,21 +62,35 @@ jobs:
           exit 1
       - name: Verify pages in headless Chrome
         run: |
+          base="http://127.0.0.1:${RYD_PORT}"
           for route in report roster settings; do
             case "${route}" in
-              report) url="http://127.0.0.1:8765/" ;;
-              *) url="http://127.0.0.1:8765/${route}" ;;
+              report) url="${base}/" ;;
+              *) url="${base}/${route}" ;;
             esac
-            google-chrome --headless --no-sandbox --disable-gpu \
+            timeout 60 google-chrome --headless --no-sandbox --disable-gpu \
               --window-size=1440,1400 --dump-dom "${url}" \
               >"${RUNNER_TEMP}/${route}.html"
-            google-chrome --headless --no-sandbox --disable-gpu \
+            timeout 60 google-chrome --headless --no-sandbox --disable-gpu \
               --window-size=1440,1400 \
               --screenshot="${RUNNER_TEMP}/${route}.png" "${url}"
+            # Real pages render >= 48 KB at this size; about:blank is ~9 KB and a bare
+            # error page ~15 KB, so 30000 catches a blank or broken render. A missing
+            # file counts as 0 bytes.
+            size="$(stat -c %s "${RUNNER_TEMP}/${route}.png" 2>/dev/null || echo 0)"
+            if test "${size:-0}" -lt 30000; then
+              echo "${route}.png is missing or too small (${size} bytes)" >&2
+              exit 1
+            fi
           done
           grep --quiet "Jane Q. Public" "${RUNNER_TEMP}/report.html"
           grep --quiet "Household roster" "${RUNNER_TEMP}/roster.html"
           grep --quiet "Scan routine" "${RUNNER_TEMP}/settings.html"
+          if grep --quiet "Traceback" "${RUNNER_TEMP}/ryd-server.log"; then
+            echo "server log contains a traceback:" >&2
+            cat "${RUNNER_TEMP}/ryd-server.log" >&2
+            exit 1
+          fi
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

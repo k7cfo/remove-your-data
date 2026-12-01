@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
 -- remove-your-data legal log
 -- Source of truth for a household takedown workspace. Never commit this DB.
 
@@ -263,6 +265,7 @@ CREATE TABLE IF NOT EXISTS broker_case (
     CHECK (draft_status IS NULL OR draft_status IN ('awaiting_approval', 'sent')),
   draft_text TEXT,
   draft_sha256 TEXT,
+  appeal_sent_on TEXT,
   created_at_utc TEXT NOT NULL,
   updated_at_utc TEXT NOT NULL
 );
@@ -287,6 +290,10 @@ CREATE INDEX IF NOT EXISTS idx_broker_reply_case ON broker_reply(case_id);
 CREATE INDEX IF NOT EXISTS idx_listing_status ON listing(person_id, status);
 CREATE INDEX IF NOT EXISTS idx_clock_due ON clock(status, due_at_utc);
 CREATE INDEX IF NOT EXISTS idx_action_when ON action_log(occurred_at_utc);
+CREATE INDEX IF NOT EXISTS idx_clock_person ON clock(person_id, due_at_utc);
+CREATE INDEX IF NOT EXISTS idx_email_event_person ON email_event(person_id, received_at_utc);
+CREATE INDEX IF NOT EXISTS idx_action_person ON action_log(person_id, occurred_at_utc);
+CREATE INDEX IF NOT EXISTS idx_leftover_open ON leftover(listing_id) WHERE open = 1;
 CREATE INDEX IF NOT EXISTS idx_ident_person ON identifier(person_id, kind);
 CREATE INDEX IF NOT EXISTS idx_filing_authority_person ON filing_authority(person_id);
 CREATE INDEX IF NOT EXISTS idx_privacy_request_person ON privacy_request(person_id, broker_id);
@@ -321,7 +328,11 @@ SELECT
   l.url AS listing_url,
   b.name AS broker,
   c.notes,
-  c.person_id
+  c.person_id,
+  c.listing_id,
+  c.started_at_utc,
+  -- julianday() reads Z and +/-HH:MM offsets as instants, and a malformed date gives NULL, shown as 0.
+  COALESCE(julianday(c.due_at_utc) <= julianday('now'), 0) AS is_overdue
 FROM clock c
 JOIN person p ON p.id = c.person_id
 LEFT JOIN listing l ON l.id = c.listing_id

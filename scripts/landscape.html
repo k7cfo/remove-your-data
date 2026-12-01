@@ -142,7 +142,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
           <output id="landscape-time-label" for="landscape-time">Current snapshot</output>
         </div>
         <div class="landscape-controls">
-          <button id="landscape-play" type="button" aria-label="Play recorded history" aria-pressed="false">Play</button>
+          <button id="landscape-play" type="button" aria-label="Play or pause recorded history" aria-pressed="false">Play</button>
           <input id="landscape-time" type="range" min="0" max="0" value="0" step="1" aria-describedby="landscape-history-note landscape-motion-note" aria-valuetext="Current snapshot">
           <button id="landscape-current" type="button">Current</button>
         </div>
@@ -214,7 +214,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
     if (timer !== null) window.clearInterval(timer);
     timer = null;
     play.textContent = 'Play';
-    play.setAttribute('aria-label', 'Play recorded history');
     play.setAttribute('aria-pressed', 'false');
   }
 
@@ -251,7 +250,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
     if (motion.matches || document.hidden) return;
     if (index === history.length) show(0);
     play.textContent = 'Pause';
-    play.setAttribute('aria-label', 'Pause recorded history');
     play.setAttribute('aria-pressed', 'true');
     timer = window.setInterval(function () {
       show(index + 1);

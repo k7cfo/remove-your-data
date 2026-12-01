@@ -230,6 +230,7 @@ class LoopTests(unittest.TestCase):
         with self.connect() as con:
             ryd.create_law_request(
                 con, pid, "Example Broker", rights=["delete"], received_on="2026-01-05",
+                today=date(2026, 3, 1),
             )
             con.commit()
             queue = ryd_reply.build_queue(con, today=date(2026, 1, 10), person_id=pid)
@@ -256,7 +257,8 @@ class LoopTests(unittest.TestCase):
         self.assertIn("calendar", waiting["groups"]["waiting"][0]["due_basis"])
         self.assertEqual(overdue["groups"]["overdue"][0]["draft_kind"], "follow_up")
         draft = overdue["groups"]["overdue"][0]["draft_text"]
-        self.assertIn("This is not legal advice.", draft)
+        self.assertIn("This is not legal advice.", overdue["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("This is not legal advice.", draft)
         self.assertNotIn("\u2014", draft)
         self.assertNotIn("--", draft)
         self.assertFalse(overdue["sent"])
@@ -277,15 +279,159 @@ class LoopTests(unittest.TestCase):
             con.commit()
         self.assertEqual(still["groups"]["waiting"][0]["bucket"], "waiting")
         self.assertEqual(final["groups"]["overdue"][0]["draft_kind"], "final_notice")
-        self.assertIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_text"])
+        self.assertIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_text"])
         self.assertEqual(
             ryd_laws.add_days(date(2026, 4, 7), 45, "calendar").isoformat(), "2026-05-22",
         )
         self.assertEqual(regulator["groups"]["overdue"][0]["draft_kind"], "regulator")
         body = regulator["groups"]["overdue"][0]["draft_text"]
-        self.assertIn("This is not legal advice.", body)
+        self.assertIn("This is not legal advice.", regulator["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("Do not send this unless", body)
         self.assertNotIn("\u2014", body)
         self.assertNotIn("--", body)
+
+    def test_regulator_draft_is_a_clean_letter(self) -> None:
+        row = {
+            "broker": "Example Broker", "name": "Sam Example",
+            "listing_url": "https://x.test/a", "received_on": "2026-01-02",
+        }
+        known = ryd_reply.render_draft("regulator", {**row, "region": "CA"}, "basis")
+        self.assertIn("Subject: Failure to delete personal information: Example Broker, https://x.test/a", known)
+        self.assertNotIn(" ,", known)
+        self.assertNotIn("  ", known.split("Subject:", 1)[1].splitlines()[0])
+        self.assertNotIn("keep the lines", known)
+        self.assertNotIn("Log the send time", known)
+        self.assertNotIn("DROP IDs", known)
+        self.assertNotIn("2026-01-02", known)
+        self.assertIn("California resident", known)
+        self.assertNotIn("EU/EEA", known)
+        self.assertNotIn("\n\n\n", known)
+        unknown = ryd_reply.render_draft("regulator", {**row, "region": ""}, "basis")
+        for label in ("California resident", "Other US", "EU/EEA", "UK:", "Elsewhere"):
+            self.assertIn(label, unknown)
+        self.assertNotIn("keep the lines", unknown)
+
+    def test_regulator_basis_is_us_only_for_us_regions_and_placeholders_are_bracketed(self) -> None:
+        row = {
+            "broker": "Example Broker", "name": "Sam Example",
+            "listing_url": "https://x.test/a", "received_on": "2026-01-02",
+        }
+        for region in ("ON", "EU"):
+            text = ryd_reply.render_draft("regulator", {**row, "region": region}, "basis")
+            for label in ("California resident", "Other US", "EU/EEA"):
+                self.assertIn(label, text, region)
+        tx = ryd_reply.render_draft("regulator", {**row, "region": "GA"}, "basis")
+        self.assertIn("Other US", tx)
+        self.assertNotIn("EU/EEA", tx)
+        self.assertNotIn("local ledger", tx)
+        self.assertIn("[date and form used]", tx)
+        self.assertIn("Fill the bracketed lines", ryd_reply.draft_note("regulator", "basis"))
+        # The warning may live in the draft text or, where the approval note is split out, in draft_note.
+        note = getattr(ryd_reply, "draft_note", lambda *_: None)("regulator", "basis") or ""
+        self.assertIn("Fill the bracketed lines", tx + "\n" + note)
+
+    # Lines of the regulator letter that carry a fact only the person can supply when the ledger
+    # does not hold it. Each must be a bracketed fill-in, never a statement.
+    FILL_LABELS = ("To:", "Listing URL:", "City / region as listed:", "Other matching detail",
+                   "1. Official", "2. Verify", "3. Written", "4. Recheck")
+
+    def assert_non_facts_bracketed(self, letter: str) -> None:
+        for label in self.FILL_LABELS:
+            lines = [ln for ln in letter.splitlines() if ln.startswith(label)]
+            self.assertEqual(len(lines), 1, label)
+            self.assertRegex(lines[0], r"\[[^\]]+\]", label)
+        for phrase in ("local ledger", "still live", "still shows", "as shown on the listing",
+                       "only what the listing already shows"):
+            self.assertNotIn(phrase, letter)
+
+    def test_cli_regulator_letter_states_only_what_the_ledger_holds(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        with self.connect() as con:
+            pid = _person(con, region="IA")
+            con.commit()
+        ws = str(self.ws)
+
+        def run(*argv):
+            out, err = io.StringIO(), io.StringIO()
+            # Each step happens on its --on day, so `next` saves its drafts (an --on other than
+            # today is a read-only preview).
+            day = date.fromisoformat(argv[argv.index("--on") + 1]) if "--on" in argv else date.today()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    mock.patch.object(ryd._reply_module(), "default_today", lambda: day):
+                code = ryd.main(list(argv))
+            self.assertEqual(code, 0, err.getvalue())
+            return out.getvalue()
+
+        run("law-request", "--workspace", ws, "--person-id", str(pid), "--controller", "Acme Data",
+            "--on", "2026-01-02", "--controller-covered")
+        run("law-event", "--workspace", ws, "--request-id", "1", "--event", "received", "--date", "2026-01-05")
+        run("next", "--workspace", ws, "--on", "2026-04-06")
+        run("mark-sent", "--workspace", ws, "--case-id", "1", "--on", "2026-04-06")
+        run("next", "--workspace", ws, "--on", "2026-07-06")
+        run("mark-sent", "--workspace", ws, "--case-id", "1", "--on", "2026-07-06")
+        queue = json.loads(run("next", "--workspace", ws, "--on", "2026-10-05", "--json"))
+        item = queue["groups"]["overdue"][0]
+        self.assertEqual(item["draft_kind"], "regulator")
+        text = item["draft_text"]
+        letter = text[text.index("Subject:"):]
+        self.assertEqual(letter.splitlines()[0], "Subject: Failure to delete personal information: Acme Data")
+        self.assertIn("\nListing URL: [listing URL]\n", letter)
+        self.assertIn("4. Recheck of the exact URL: [date of your last check and what it shows]", letter)
+        self.assert_non_facts_bracketed(letter)
+        basis = letter[letter.index("Legal basis"):letter.index("I am the person")]
+        self.assertIn("Iowa", basis)
+        self.assertIn("90 days", basis)
+        self.assertNotIn("typically 45 days", basis)
+        self.assertNotIn("the person's state of residence", basis)
+        # The warning may live in the draft text or, where the approval note is split out, in draft_note.
+        self.assertIn("Fill the bracketed lines", text + "\n" + (item.get("draft_note") or ""))
+
+    def test_regulator_letter_states_a_live_listing_only_from_a_recorded_recheck(self) -> None:
+        row = {"broker": "Example Broker", "name": "Sam Example", "received_on": "2026-01-02",
+               "region": "CO", "listing_url": "https://x.test/a"}
+        no_check = ryd_reply.render_draft("regulator", row, "basis")
+        self.assertIn("Subject: Failure to delete personal information: Example Broker, https://x.test/a", no_check)
+        self.assertIn("\nListing URL: https://x.test/a\n", no_check)
+        self.assertNotIn("still live", no_check)
+        self.assertIn("4. Recheck of the exact URL: [date of your last check and what it shows]", no_check)
+        checked = ryd_reply.render_draft(
+            "regulator", {**row, "last_recheck": {"on": "2026-03-01", "outcome": "present"}}, "basis")
+        self.assertIn("The public listing was still live on 2026-03-01, when it was last checked.", checked)
+        self.assertIn("4. Recheck of the exact URL: 2026-03-01, the listing was still shown.", checked)
+        no_url = ryd_reply.render_draft(
+            "regulator", {**row, "listing_url": None, "last_recheck": {"on": "2026-03-01", "outcome": "present"}},
+            "basis")
+        self.assertNotIn("still live", no_url)
+        self.assertIn("[date of your last check and what it shows]", no_url)
+        # The ledger path: a recorded "present" recheck reaches the case context.
+        pid, bid, lid = self.seed(region="CO")
+        with self.connect() as con:
+            opened = ryd_reply.open_filed(con, person_id=pid, broker_id=bid, listing_id=lid,
+                                          received_on="2026-01-05", today=date(2026, 1, 6))
+            ryd_reply.recheck(con, case_id=opened["case_id"], outcome="present", today=date(2026, 3, 1))
+            case = dict(con.execute("SELECT * FROM broker_case WHERE id = ?", (opened["case_id"],)).fetchone())
+            ctx = ryd_reply._context_from_case(con, case)
+            con.commit()
+        self.assertEqual(ctx["last_recheck"], {"on": "2026-03-01", "outcome": "present"})
+        self.assertIn("was still live on 2026-03-01", ryd_reply.render_draft("regulator", ctx, "basis"))
+
+    def test_regulator_legal_basis_names_the_state_and_pack_days(self) -> None:
+        row = {"broker": "Example Broker", "name": "Sam Example", "received_on": "2026-01-02"}
+        iowa = ryd_reply.render_draft("regulator", {**row, "region": "IA", "pack_id": "us-ia"}, "basis")
+        self.assertIn("- Iowa resident: the Iowa consumer data protection law (Iowa Code chapter 715D). "
+                      "Response clock 90 days (+45 days with notice).", iowa)
+        self.assertNotIn("Other US", iowa)
+        # A voluntary request still finds the state pack through the region.
+        colorado = ryd_reply.render_draft("regulator", {**row, "region": "CO", "pack_id": "us-universal"}, "basis")
+        self.assertIn("- Colorado resident: the Colorado Privacy Act (C.R.S. 6-1-1301 et seq.). "
+                      "Response clock 45 days (+45 days with notice).", colorado)
+        # Generic wording only when no pack is known.
+        georgia = ryd_reply.render_draft("regulator", {**row, "region": "GA"}, "basis")
+        self.assertIn("- Other US: the consumer privacy law of the person's state of residence, typically 45 days.",
+                      georgia)
 
     def test_business_day_opt_out_clock(self) -> None:
         expected = ryd_laws.compute_clocks(
@@ -339,7 +485,8 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(out["reply_class"], "refused")
         appeal = prepared["groups"]["needs_you"][0]
         self.assertEqual(appeal["draft_kind"], "appeal")
-        self.assertIn("This is not legal advice.", appeal["draft_text"])
+        self.assertIn("This is not legal advice.", appeal["draft_note"])
+        self.assertNotIn("Do not send this unless", appeal["draft_text"])
         self.assertIn("awaiting", appeal["action"])
         with self.connect() as con:
             ca = _person(con, region="CA", name="Sam Example")

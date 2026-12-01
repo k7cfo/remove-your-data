@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-ca",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -13,12 +13,12 @@
   "law": {
     "name": "California Consumer Privacy Act (as amended by the CPRA)",
     "citation": "Cal. Civ. Code 1798.100 et seq.; 11 CCR 7000 et seq.",
-    "law_version": "as read 2026-10-29",
+    "law_version": "as read 2026-11-30",
     "effective_date": "2020-01-01",
     "effective_date_source": "CA-stat"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,6 +29,11 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Opt-out/limit clock cite made exact: 11 CCR 7026(f)(1) (opt-out of sale/sharing, 15 business days) and 7027(g)(1) (limit use of sensitive personal information, 15 business days); was '7026(f); 7026(g) for requests to limit'. CA-regs re-read; clock values unchanged."
     }
   ],
   "sources": [
@@ -49,7 +54,7 @@
       "id": "CA-regs",
       "title": "CPPA: CCPA regulations effective 2026-01-01 (11 CCR 7000 et seq.)",
       "url": "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "8d57eba97a7fe13346b7827d0131e1ab84dc110c6ff20daa6fa6ec4a4329d0fe",
       "supports": [
         "acknowledgement",
@@ -123,7 +128,7 @@
       "days": 15,
       "day_type": "business",
       "source": "CA-regs",
-      "cite": "11 CCR 7026(f); 7026(g) for requests to limit"
+      "cite": "11 CCR 7026(f)(1); 7027(g)(1) for requests to limit"
     },
     "appeal": {
       "available": false,
