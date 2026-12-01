@@ -219,7 +219,9 @@ UNVERIFIED_REMINDER_DAYS = 14
 RELIST_DAYS = 90
 # No whitespace, control, bidi or zero-width characters, and a length cap, so a
 # hostile message cannot smuggle terminal escapes or 10 kB of text into a link.
-URL_RE = re.compile(
+# A link that reaches the cap was cut, so check_links never approves it.
+URL_MAX = 2000
+URL_RE = re.compile(  # {1,2000} is URL_MAX
     r"https?://[^\s<>\"'\x00-\x1f\x7f-\x9f​-‏ -‮⁠-⁯﻿]{1,2000}"
 )
 STATUS_FOR = {
@@ -408,13 +410,27 @@ def registrable(host: str) -> str:
     return host
 
 
-def extract_urls(text: str) -> list[str]:
-    out = []
-    for match in URL_RE.findall(text or ""):
-        url = match.rstrip(").,;]>")
-        if url not in out:
-            out.append(url)
+def _url_matches(text: str) -> list[tuple[str, bool]]:
+    """(url, cut) pairs. cut is True when URL_RE stopped at its length cap, so the
+    host it parsed may not be the host a browser would open."""
+    out: list[tuple[str, bool]] = []
+    seen: dict[str, int] = {}
+    for match in URL_RE.finditer(text or ""):
+        raw = match.group(0)
+        body = raw.split("://", 1)[1] if "://" in raw else raw
+        cut = len(body) >= URL_MAX
+        url = raw.rstrip(").,;]>")
+        if url in seen:
+            if cut:
+                out[seen[url]] = (url, True)
+            continue
+        seen[url] = len(out)
+        out.append((url, cut))
     return out
+
+
+def extract_urls(text: str) -> list[str]:
+    return [url for url, _cut in _url_matches(text)]
 
 
 def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
@@ -422,14 +438,19 @@ def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
     allowed = {registrable(_host(url)) for url in allowed_urls if _host(url)}
     allowed.discard("")
     rows = []
-    for url in extract_urls(text):
+    for url, cut in _url_matches(text):
         raw_host = _host(url)
         reg = registrable(raw_host)
         host = display_safe(raw_host)
         # Keep the whole link (URL_RE caps it at 2000): a long verify token must not come back cut.
-        full = display_safe(url, 2000)
-        truncated = full.endswith("...") and len(" ".join(url.split())) > 2000
+        full = display_safe(url, URL_MAX)
+        truncated = cut or (full.endswith("...") and len(" ".join(url.split())) > URL_MAX)
         url = full
+        if truncated:
+            # The real host may lie past the cut (after an '@', say), so never compare it.
+            rows.append({"url": url, "truncated": True, "host": "", "ok_to_open": False,
+                         "reason": "link too long to check; do not open"})
+            continue
         if not host:
             rows.append({"url": url, "truncated": truncated, "host": "", "ok_to_open": False,
                          "reason": "unparsed host"})
@@ -469,7 +490,8 @@ def guidance_for(result: dict[str, Any], links: list[dict[str, Any]]) -> list[st
         lines.extend(VERIFY_GUIDANCE)
         for link in links:
             flag = "open only if you re-check the host" if link["ok_to_open"] else "do not open"
-            lines.append(f"{flag}: {display_safe(link['host'] or link['url'], 200)} ({link['reason']})")
+            shown = display_safe(link["host"] or link["url"], 120 if link.get("truncated") else 200)
+            lines.append(f"{flag}: {shown} ({link['reason']})")
     if cls == "unknown":
         lines.extend(UNKNOWN_GUIDANCE)
     if cls == "use_form":

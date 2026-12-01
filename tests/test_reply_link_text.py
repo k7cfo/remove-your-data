@@ -54,6 +54,25 @@ class LinkTextTests(unittest.TestCase):
         out = {"reply_class": "verify_link", "also_matched": []}
         self.assertTrue(any("example.com" in line for line in ryd_reply.guidance_for(out, rows)))
 
+    def test_cut_link_is_never_ok_to_open(self) -> None:
+        # URL_RE stops at 2000 characters; the real host (after '@') lies past the cut.
+        hostile = "https://spokeo.com:x" + "a" * 2100 + "@evil.example/confirm"
+        rows = ryd_reply.check_links(hostile, ["https://www.spokeo.com/optout"])
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0]["truncated"], True)
+        self.assertIs(rows[0]["ok_to_open"], False)
+        self.assertEqual(rows[0]["reason"], "link too long to check; do not open")
+        self.assertNotEqual(rows[0]["host"], "spokeo.com")
+
+    def test_cut_link_ending_in_stripped_punctuation_is_never_ok_to_open(self) -> None:
+        # The cut lands in a run of ')' that extract_urls strips, so the kept url is short.
+        hostile = "https://spokeo.com:x" + ")" * 2100 + "@evil.example/confirm"
+        rows = ryd_reply.check_links(hostile, ["https://www.spokeo.com/optout"])
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0]["truncated"], True)
+        self.assertIs(rows[0]["ok_to_open"], False)
+        self.assertEqual(rows[0]["reason"], "link too long to check; do not open")
+
     def test_unparsed_host_fallback_is_safe(self) -> None:
         rows = ryd_reply.check_links("see https://[bad\x1b[31m/x", [])
         out = {"reply_class": "verify_link", "also_matched": []}
