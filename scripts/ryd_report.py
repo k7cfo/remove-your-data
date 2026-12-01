@@ -68,21 +68,35 @@ def human_delta(iso: str | None, now: datetime) -> str:
 
 _SPACED_EMAIL_RE = re.compile(r"[\w.+-]+(?:\s*\.\s*[\w+-]+)*\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+")
 _EMAIL_RE = re.compile(r"\S+@\S+")
-_PHONE_RE = re.compile(r"(?<![\w])\+?\(?\d[\d\s().-]{5,}\d(?![\w])")
+# Emails written out: "jane [at] example [dot] com", "jane (at) example (dot) com",
+# "jane at example dot com", "jane@example dot com". The address must end in a 2+ letter label.
+_AT = r"(?:\s*@\s*|\s*[(\[{<]\s*at\s*[)\]}>]\s*|\s+at\s+)"
+_DOT = r"(?:\s*\.\s*|\s*[(\[{<]\s*dot\s*[)\]}>]\s*|\s+dot\s+)"
+_LABEL = r"[\w+-]+"
+_WORD_EMAIL_RE = re.compile(
+    rf"{_LABEL}(?:{_DOT}{_LABEL})*{_AT}{_LABEL}(?:{_DOT}{_LABEL})*{_DOT}[^\W\d_]{{2,}}\b", re.IGNORECASE
+)
+# A phone is 7+ digits in a run that only letters can break: any dash (en, em, U+2011, minus),
+# comma, colon, "~", "#", quote or space between the groups still counts, and so does "Tel9165550142".
+_PHONE_RE = re.compile(r"\+?\(?\d[\d\W_]{5,}\d")
 
 
 def _redact_contact(text: str) -> str:
     """Drop email-shaped and phone-shaped runs (7+ digits) before any length cap."""
-    s = _SPACED_EMAIL_RE.sub(" ", text)
+    s = _WORD_EMAIL_RE.sub(" ", text)
+    s = _SPACED_EMAIL_RE.sub(" ", s)
     s = _EMAIL_RE.sub(" ", s)
     if "@" in s:  # leftover "name @" fragments
         s = " ".join(tok for tok in s.split() if "@" not in tok)
     return _PHONE_RE.sub(lambda m: " " if sum(c.isdigit() for c in m.group()) >= 7 else m.group(), s)
 
 
+_CLEAN_MAX_INPUT = 300  # every caller prints <= 48 chars; the redaction regexes are quadratic on huge input
+
+
 def clean(text: Any, limit: int = 40) -> str:
     """Untrusted DB text -> single-line, no markdown/table/control characters."""
-    s = unicodedata.normalize("NFKC", str(text or ""))
+    s = unicodedata.normalize("NFKC", str(text or "")[:_CLEAN_MAX_INPUT])
     s = re.sub(r"\b[a-zA-Z][\w+.-]*://\S*", " ", s)
     s = "".join(ch if ch.isprintable() else " " for ch in s)
     # Delimiters become spaces BEFORE redaction, so 916|555|0142 or 916_555_0142 is still a phone.

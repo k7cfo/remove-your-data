@@ -143,6 +143,85 @@ class CardTests(unittest.TestCase):
                 self.assertEqual(rr.clean(raw), want)
         self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
 
+    # (raw vendor name, expected clean() output). Every row hides a phone (7+ digits) or an
+    # email written with other separators or words; none of it may reach a renderer.
+    ADVERSARIAL_CONTACT = (
+        ("Acme 916\u2013555\u20130142", "Acme"),               # en dash
+        ("Acme 916\u2014555\u20140142", "Acme"),               # em dash
+        ("916\u2011555\u20110142", "Unknown vendor"),          # non-breaking hyphen
+        ("916\u2010555\u20100142", "Unknown vendor"),          # hyphen
+        ("916\u2012555\u20120142", "Unknown vendor"),          # figure dash
+        ("916\u2015555\u20150142", "Unknown vendor"),          # horizontal bar
+        ("Acme 916\u2212555\u22120142 Data", "Acme Data"),     # minus sign
+        ("916,555,0142", "Unknown vendor"),
+        ("Acme 916, 555, 0142", "Acme"),
+        ("916:555:0142", "Unknown vendor"),
+        ("Tel:916-555-0142", "Tel:"),
+        ("916~555~0142", "Unknown vendor"),
+        ("916 ~ 555 ~ 0142", "Unknown vendor"),
+        ("916#555#0142", "Unknown vendor"),
+        ("916;555;0142", "Unknown vendor"),
+        ("916'555'0142", "Unknown vendor"),
+        ("916+555+0142", "Unknown vendor"),
+        ("(916) 555\u20130142", "Unknown vendor"),
+        ("+1 916.555.0142", "Unknown vendor"),
+        ("916\u00a0555\u00a00142", "Unknown vendor"),
+        ("Tel9165550142", "Tel"),
+        ("jane [at] example [dot] com", "Unknown vendor"),
+        ("jane [ at ] example [ dot ] com", "Unknown vendor"),
+        ("jane (at) example (dot) com", "Unknown vendor"),
+        ("jane(at)example(dot)com", "Unknown vendor"),
+        ("jane (AT) example (DOT) com", "Unknown vendor"),
+        ("jane{at}example{dot}com", "Unknown vendor"),
+        ("jane<at>example<dot>com", "Unknown vendor"),
+        ("jane at example dot com", "Unknown vendor"),
+        ("jane AT example DOT com", "Unknown vendor"),
+        ("jane [at] example.com", "Unknown vendor"),
+        ("jane at example.com", "Unknown vendor"),
+        ("jane@example dot com", "Unknown vendor"),
+        ("jane.doe [at] example [dot] co [dot] uk", "Unknown vendor"),
+        ("jane dot doe at example dot com", "Unknown vendor"),
+        ("Acme jane [at] example [dot] com Data", "Acme Data"),
+        ("Acme jane (at) example (dot) com", "Acme"),
+        ("Acme jane at example dot com 916\u2013555\u20130142 Data", "Acme Data"),
+        ("jane\uff3bat\uff3dexample\uff3bdot\uff3dcom", "Unknown vendor"),  # fullwidth brackets
+        ("916\u2013555\u20130142 / jane [at] example [dot] com", "Unknown vendor"),
+    )
+
+    def test_adversarial_phone_and_word_email_separators_are_redacted(self) -> None:
+        self.assertEqual(len(self.ADVERSARIAL_CONTACT), 40)
+        for raw, want in self.ADVERSARIAL_CONTACT:
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
+        # Earlier follow-up cases stay as they were.
+        for raw, want in (
+            ("Spokeo Inc./Acme", "Spokeo Inc./Acme"), ("AT/T Data", "AT/T Data"), ("916/555/0142", "Unknown vendor"),
+            ("Acme @ Home", "Acme Home"), ("Vendor 2026", "Vendor 2026"), ("Data at Work Inc", "Data at Work Inc"),
+            ("Look at Spokeo", "Look at Spokeo"), ("Acme Hours 9-5", "Acme Hours 9-5"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
+
+    def test_huge_vendor_name_is_capped_before_redaction(self) -> None:
+        # Uncapped, the redaction regexes take minutes on 200k characters.
+        self.assertEqual(rr.clean("a" * 200_000), "a" * 40)
+        self.assertEqual(rr.clean("916\u2013555\u20130142 " * 20_000), "Unknown vendor")
+
+    def test_adversarial_contact_never_reaches_md_text_json_or_png(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [
+            dict(base, id=500 + i, broker=raw) for i, (raw, _want) in enumerate(self.ADVERSARIAL_CONTACT)
+        ]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        png, _ = rr.render_png(m, backend="stdlib")
+        png_info(png)
+        names = " ".join(v["vendor"] for v in m["vendors"])
+        blobs = [names, rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        for blob in blobs:
+            for needle in ("555", "0142", "jane", "example", "[at]", "(at)", " dot "):
+                self.assertNotIn(needle, blob, needle)
+
     def test_vendor_rolls_up_to_worst_listing_status(self) -> None:
         base = self.report["listings"][0]
         self.report["listings"] = [
