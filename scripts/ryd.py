@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from string import Template
 from typing import Any
-from urllib.parse import parse_qs, quote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 SCHEMA = Path(__file__).resolve().parent / "schema.sql"
@@ -75,6 +75,9 @@ IDENT_KINDS = (
     "other",
 )
 KEEP_KINDS = frozenset({"keep_host", "keep_url"})
+# Statuses a hand-recorded listing can start in. pending_drop belongs to the California DROP flow.
+LISTING_STATUSES = ("found", "filed", "pending_verify", "gone", "leftover", "blocked")
+LISTING_URL_MAX = 2048
 MAX_PEOPLE = 12
 MAX_IDENTS = 40
 SETTINGS_DEFAULTS = {
@@ -1977,6 +1980,80 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
         refresh_family_intake(con, person_id)
 
 
+def normalize_listing_url(value: str) -> str:
+    """Canonical listing address: http(s) only, no credentials, lowercase scheme and host, no fragment."""
+    text = check_text(unicodedata.normalize("NFKC", value).strip(), "Listing URL", LISTING_URL_MAX)
+    if not text or any(ch.isspace() for ch in text):
+        raise ValueError("Listing URL must be one web address with no spaces.")
+    parts = urlsplit(text)
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        raise ValueError("Listing URL must start with http:// or https://.")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("Listing URL must not contain a username or password.")
+    netloc = f"[{host}]" if ":" in host else host
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("Listing URL has an invalid port.") from exc
+    if port:
+        netloc += f":{port}"
+    return urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query, ""))
+
+
+def add_listing(
+    con: sqlite3.Connection,
+    person_id: int,
+    broker: str,
+    url: str,
+    status: str = "found",
+    found_via: str | None = None,
+    pii_shown: str | None = None,
+) -> int:
+    """Record one listing the person confirmed is theirs. The status-history row comes from the schema trigger."""
+    begin_write(con)
+    if status not in LISTING_STATUSES:
+        raise ValueError(f"Status must be one of: {', '.join(LISTING_STATUSES)}.")
+    person = con.execute(
+        "SELECT active, consent_basis, intake_complete FROM person WHERE id = ?", (person_id,)
+    ).fetchone()
+    if person is None:
+        raise ValueError(f"No such person {person_id}.")
+    if not person[0] or not consent_ok(person[1]) or not person[2]:
+        raise ValueError("Finish intake and confirm consent for this person before recording a listing.")
+    name = clean_name(broker)
+    if not name:
+        raise ValueError("Broker name required.")
+    norm = normalize_listing_url(url)
+    via = check_text(" ".join((found_via or "").split()), "Found-via note") or None
+    shown = check_text(" ".join((pii_shown or "").split()), "Shown-details note", 512) or None
+    if con.execute("SELECT 1 FROM listing WHERE person_id = ? AND url = ?", (person_id, norm)).fetchone():
+        raise ValueError("That listing is already recorded for this person.")
+    row = con.execute(
+        "SELECT id FROM broker WHERE name = ? COLLATE NOCASE ORDER BY id LIMIT 1", (name,)
+    ).fetchone()
+    if row:
+        broker_id = int(row[0])
+    else:
+        con.execute("INSERT INTO broker (name) VALUES (?)", (name,))
+        broker_id = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    now = utc_iso()
+    try:
+        con.execute(
+            """
+            INSERT INTO listing (
+              person_id, broker_id, url, found_via, pii_shown, status, created_at_utc, updated_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (person_id, broker_id, norm, via, shown, status, now, now),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("That listing is already recorded for this person.") from exc
+    listing_id = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    clear_sample(con)
+    return listing_id
+
+
 def check_consent_fits(relationship: str, consent: str) -> None:
     """Parent-of-minor consent only makes sense for a child on the roster."""
     if consent == "parent_of_minor" and relationship != "child":
@@ -2964,6 +3041,23 @@ def cmd_add_ident(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_add_listing(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            listing_id = add_listing(
+                con, args.person_id, args.broker, args.url,
+                args.status, args.found_via, args.pii_shown,
+            )
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    # The address stays in the private workspace; only the id is echoed.
+    print(listing_id)
+    return 0
+
+
 
 def _report_module():
     here = str(Path(__file__).resolve().parent)
@@ -3902,6 +3996,16 @@ def build_parser() -> argparse.ArgumentParser:
     ai.add_argument("--kind", required=True, choices=IDENT_KINDS)
     ai.add_argument("--value", required=True)
     ai.set_defaults(func=cmd_add_ident)
+
+    al = sub.add_parser("add-listing", help="record a listing the person confirmed is theirs")
+    al.add_argument("--workspace", type=Path, required=True)
+    al.add_argument("--person-id", type=_row_id, required=True)
+    al.add_argument("--broker", required=True, help="site name as the person would say it, e.g. Whitepages")
+    al.add_argument("--url", required=True, help="the listing's web address (kept in the private workspace)")
+    al.add_argument("--status", choices=LISTING_STATUSES, default="found")
+    al.add_argument("--found-via", help="how it was found, e.g. 'Google search' (optional)")
+    al.add_argument("--pii-shown", help="what the listing shows, e.g. 'name, city, age range' (optional)")
+    al.set_defaults(func=cmd_add_listing)
 
     pk = sub.add_parser("pack", help="print search queries for consented people")
     pk.add_argument("--workspace", type=Path, required=True)

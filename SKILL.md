@@ -152,6 +152,7 @@ On every later run:
 1. `SELECT * FROM person WHERE active=1 AND consent_basis != 'unconfirmed'`
 2. For each: `ryd.py pack --person-id` (or `identifier` where `scan=1`) → search pack
 3. File listings onto **that** `person_id`. Own DROP. Own verify email. Own clocks.
+   Record a result only once the person confirms it is theirs: `ryd.py add-listing --workspace "$WORKSPACE" --person-id 1 --broker Whitepages --url "<listing address>" [--found-via "Google search"] [--pii-shown "name, city, age range"]` (prints the listing id). A match they are unsure about is not a listing yet: say what you saw and ask again next time. The verb refuses a person whose intake is incomplete or whose consent is unconfirmed.
 4. Shared street: still a separate filing if the card names that person. Site family-member option only when it exists.
 
 Cap: 12 people, 40 identifiers each. Pause an identifier with `UPDATE identifier SET scan=0 WHERE id=N` (sqlite3, see section 3) instead of deleting history; `add-ident` has no `--scan` flag.
@@ -210,7 +211,7 @@ python3 scripts/ryd.py init --workspace "$WORKSPACE"
 
 (`scripts/schema.sql` is applied for you. chmod 700 workspace, 600 db.)
 
-Write path: `ryd.py` verbs write the person, identifier, case, reply, law-request and law-event rows (`reply`, `recheck`, `mark-sent`, `law-*` also write their clocks and `action_log` rows). `recheck` also writes two rows this playbook asks for: `--outcome missing` opens the `relist_90d` clock, and `--outcome present` opens a `leftover` row when the case is tied to a listing. The rest have no verb: `listing`, `email_event`, and any `action_log`, `clock` or `leftover` row outside those verbs (a filing you log by hand, a leftover found without a case). Write those with `sqlite3 "$WORKSPACE/takedown.db"` against the tables in `scripts/schema.sql`, or on the paper log. Use a verb where one exists; use SQL only for these.
+Write path: `ryd.py` verbs write the person, identifier, case, reply, law-request and law-event rows (`reply`, `recheck`, `mark-sent`, `law-*` also write their clocks and `action_log` rows). `recheck` also writes two rows this playbook asks for: `--outcome missing` opens the `relist_90d` clock, and `--outcome present` opens a `leftover` row when the case is tied to a listing. `add-listing` writes a `listing` row. The rest have no verb: `email_event`, and any `action_log`, `clock` or `leftover` row outside those verbs (a filing you log by hand, a leftover found without a case). Write those with `sqlite3 "$WORKSPACE/takedown.db"` against the tables in `scripts/schema.sql`, or on the paper log. Use a verb where one exists; use SQL only for these.
 
 No Python: copy `templates/paper-log.md` to `$WORKSPACE/roster.md` and keep `action-log.csv` / clocks / leftovers there. chmod 700 if you can. CSV is the system of record on that host. If they later get Python, `ryd.py init` and copy the rows in — do not keep two sources of truth.
 
