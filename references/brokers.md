@@ -14,7 +14,7 @@ Do not pay a site to remove a listing. Registry membership is not a spray list â
 | Spokeo | https://www.spokeo.com/optout | Paste profile URL. Keep request id. Consumer inbox; some agent domains rejected. Drop window often 24â€“48h. |
 | BeenVerified | https://www.beenverified.com/svc/optout/search/ | Email verify. Old `/app/optout/search` redirects here (2026-11-30). |
 | TruePeopleSearch | https://www.truepeoplesearch.com/removal | Datacenter IP often 403. File FastPeopleSearch too. `truepeoplesearch.net` is a different host; opt-out can be a Google Form that needs a signed-in consumer Google account. |
-| FastPeopleSearch | https://www.fastpeoplesearch.com/removal | Same operator family as TruePeopleSearch. |
+| FastPeopleSearch | https://www.fastpeoplesearch.com/removal | Same operator family as TruePeopleSearch. Email goes *In Progress*, then *processed*; a "no records" result is not proof either way, so recheck the exact page. |
 | FastBackgroundCheck | https://www.fastbackgroundcheck.com/opt-out | Sister of FastPeopleSearch. Datacenter curl often CF challenge; non-curl fetch can read pages. Opt-out = name+email+captcha then emailed form (~3 days). Relative pages can reprint subject phones. |
 | Radaris | https://radaris.com/control/privacy | Confirm email required. Recheck name-index and regional mirrors. |
 | Open Data USA | origin parked | **defunct.** No MX for `optout@`. Cancel the letter. Leftover SERP last-step. |
