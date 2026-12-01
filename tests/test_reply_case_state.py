@@ -60,6 +60,140 @@ class CaseStateTests(unittest.TestCase):
         self.assertIn("appeal marked sent; waiting on the controller", item["action"])
         self.assertEqual(row["draft_status"], "sent")
 
+    def _appeal_sent(self, con, pid, bid, sent: date) -> int:
+        ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-10-01",
+                             today=date(2026, 10, 1))
+        self.reply(con, pid, bid, REFUSED, date(2026, 10, 20))
+        first = ryd_reply.prepare_next(con, today=date(2026, 10, 20), person_id=pid)
+        self.assertEqual(first["items"][0]["draft_kind"], "appeal")
+        case_id = first["items"][0]["case_id"]
+        ryd_reply.mark_sent(con, case_id=case_id, today=sent)
+        return case_id
+
+    def test_refusal_after_a_sent_appeal_goes_to_the_regulator_rung(self) -> None:
+        pid, bid, _lid = self.seed("CO")
+        with self.connect() as con:
+            case_id = self._appeal_sent(con, pid, bid, date(2026, 10, 21))
+            out = self.reply(con, pid, bid, "After review of your appeal, your request has been denied.",
+                             date(2026, 11, 10))
+            self.assertEqual(out["reply_class"], "refused")
+            second = ryd_reply.prepare_next(con, today=date(2026, 11, 10), person_id=pid)
+            item = second["items"][0]
+            self.assertEqual(item["draft_kind"], "regulator")
+            self.assertNotIn("appeal draft", item["action"])
+            sent = ryd_reply.mark_sent(con, case_id=case_id, today=date(2026, 11, 11))
+            self.assertEqual(sent["step"], "regulator")
+            after = ryd_reply.prepare_next(con, today=date(2026, 11, 12), person_id=pid)["items"][0]
+            # A third refusal after the regulator step starts nothing new.
+            self.reply(con, pid, bid, "Your request has been denied.", date(2026, 11, 20))
+            last = ryd_reply.prepare_next(con, today=date(2026, 11, 20), person_id=pid)["items"][0]
+            row = dict(con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone())
+        self.assertIsNone(after["draft_kind"])
+        self.assertEqual(after["bucket"], "waiting")
+        self.assertIsNone(last["draft_kind"])
+        self.assertEqual(row["appeal_sent_on"], "2026-10-21")
+
+    def test_sent_appeal_gets_a_reminder_then_offers_the_regulator_draft(self) -> None:
+        pid, bid, _lid = self.seed("CO")
+        with self.connect() as con:
+            case_id = self._appeal_sent(con, pid, bid, date(2026, 10, 21))
+            row = dict(con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone())
+            waiting = ryd_reply.prepare_next(con, today=date(2026, 10, 22), person_id=pid)["items"][0]
+            later = ryd_reply.prepare_next(con, today=date(2027, 6, 1), person_id=pid)["items"][0]
+        # CO appeal response: 45 calendar days, counted from the send date as a reminder.
+        self.assertEqual(row["due_on"], "2026-12-05")
+        self.assertEqual(row["due_verified"], 0)
+        self.assertEqual(waiting["bucket"], "waiting")
+        self.assertEqual(waiting["due_on"], "2026-12-05")
+        self.assertFalse(waiting["due_verified"])
+        self.assertIn("unverified", waiting["due_basis"])
+        self.assertIn("45 calendar days from 2026-10-21", waiting["due_basis"])
+        self.assertEqual(later["bucket"], "overdue")
+        self.assertEqual(later["draft_kind"], "regulator")
+        self.assertEqual(later["due_on"], "2026-12-05")
+
+    def test_acknowledgement_after_a_sent_appeal_keeps_waiting_on_the_appeal(self) -> None:
+        pid, bid, _lid = self.seed("CO")
+        with self.connect() as con:
+            case_id = self._appeal_sent(con, pid, bid, date(2026, 10, 21))
+            ack = self.reply(con, pid, bid, "We have received your appeal. Reference number 5.", date(2026, 10, 25))
+            item = ryd_reply.prepare_next(con, today=date(2026, 11, 20), person_id=pid)["items"][0]
+            row = dict(con.execute("SELECT * FROM broker_case WHERE id = ?", (case_id,)).fetchone())
+        self.assertEqual(ack["reply_class"], "acknowledged")
+        self.assertEqual(row["reply_class"], "refused")
+        self.assertEqual((row["draft_kind"], row["draft_status"]), ("appeal", "sent"))
+        self.assertIsNone(item["draft_kind"])
+        self.assertEqual(item["bucket"], "waiting")
+        self.assertEqual(item["due_on"], "2026-12-05")
+
+    def test_sent_appeal_without_pack_days_uses_a_labelled_unverified_reminder(self) -> None:
+        pid, bid, _lid = self.seed("CO")
+        with self.connect() as con:
+            # The pack review date (2027-04-29) has passed on the send date, so no pack length applies.
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2027-03-01",
+                                 today=date(2027, 3, 1))
+            self.reply(con, pid, bid, REFUSED, date(2027, 4, 20))
+            first = ryd_reply.prepare_next(con, today=date(2027, 4, 20), person_id=pid)
+            case_id = first["items"][0]["case_id"]
+            self.assertEqual(first["items"][0]["draft_kind"], "appeal")
+            sent = ryd_reply.mark_sent(con, case_id=case_id, today=date(2027, 5, 3))
+            waiting = ryd_reply.prepare_next(con, today=date(2027, 5, 4), person_id=pid)["items"][0]
+            later = ryd_reply.prepare_next(con, today=date(2027, 5, 18), person_id=pid)["items"][0]
+        self.assertEqual(sent["due_on"], "2027-05-17")
+        self.assertTrue(sent["due_basis"].startswith("unverified"))
+        self.assertIn("reminder", sent["due_basis"])
+        self.assertEqual(waiting["due_on"], "2027-05-17")
+        self.assertFalse(waiting["due_verified"])
+        self.assertEqual(later["draft_kind"], "regulator")
+
+    def test_refile_closes_the_open_escalation_clock(self) -> None:
+        pid, bid, _lid = self.seed()
+        with self.connect() as con:
+            opened = ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-10-01",
+                                          today=date(2026, 10, 1))
+            drafted = ryd_reply.prepare_next(con, today=date(2026, 11, 20), person_id=pid)
+            self.assertEqual(drafted["items"][0]["draft_kind"], "follow_up")
+            sent = ryd_reply.mark_sent(con, case_id=opened["case_id"], today=date(2026, 12, 21))
+            self.assertEqual(sent["due_on"], "2027-02-04")
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2027-01-05",
+                                 today=date(2027, 1, 5))
+            clocks = {r["kind"]: r["status"] for r in con.execute(
+                "SELECT kind, status FROM clock WHERE kind = 'site_window'")}
+            open_due = [r[0] for r in con.execute(
+                "SELECT due_at_utc FROM clock WHERE status IN ('open', 'overdue') ORDER BY id")]
+        self.assertEqual(clocks, {"site_window": "done"})
+        self.assertEqual(open_due, ["2027-02-19T23:59:59Z"])
+
+    def test_refile_clears_the_appeal_marker(self) -> None:
+        pid, bid, _lid = self.seed("CO")
+        with self.connect() as con:
+            case_id = self._appeal_sent(con, pid, bid, date(2026, 10, 21))
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-12-01",
+                                 today=date(2026, 12, 1))
+            self.reply(con, pid, bid, REFUSED, date(2026, 12, 10))
+            item = ryd_reply.prepare_next(con, today=date(2026, 12, 10), person_id=pid)["items"][0]
+            marker = con.execute("SELECT appeal_sent_on FROM broker_case WHERE id = ?", (case_id,)).fetchone()[0]
+        self.assertIsNone(marker)
+        self.assertEqual(item["draft_kind"], "appeal")
+
+    def test_refile_with_request_id_keeps_the_request_clocks(self) -> None:
+        pid, bid, _lid = self.seed()
+        with self.connect() as con:
+            req = ryd.create_law_request(con, pid, "Example Broker", rights=["delete"],
+                                         received_on="2026-10-01", today=date(2026, 10, 1))
+            own = [r[0] for r in con.execute(
+                "SELECT clock_id FROM privacy_request_clock WHERE request_id = ?", (req["id"],))]
+            self.assertEqual(len(own), 2)
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-10-01",
+                                 today=date(2026, 10, 1), request_id=req["id"])
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-10-05",
+                                 today=date(2026, 10, 5), request_id=req["id"])
+            statuses = [con.execute("SELECT status FROM clock WHERE id = ?", (cid,)).fetchone()[0] for cid in own]
+            case_clocks = [r[0] for r in con.execute(
+                "SELECT status FROM clock WHERE id NOT IN (SELECT clock_id FROM privacy_request_clock) ORDER BY id")]
+        self.assertEqual(statuses, ["open", "open"])
+        self.assertEqual(case_clocks, ["done", "open"])
+
     def test_new_reply_clears_unsent_draft_and_keeps_removal_claim(self) -> None:
         pid, bid, _lid = self.seed()
         with self.connect() as con:
@@ -153,7 +287,8 @@ class CaseStateTests(unittest.TestCase):
     def test_reply_without_request_id_keeps_the_linked_request_clock(self) -> None:
         pid, bid, _lid = self.seed()
         with self.connect() as con:
-            req = ryd.create_law_request(con, pid, "Example Broker", rights=["delete"], received_on="2026-01-05")
+            req = ryd.create_law_request(con, pid, "Example Broker", rights=["delete"], received_on="2026-01-05",
+                                         today=date(2026, 1, 5))
             con.execute("UPDATE privacy_request SET extended_on = '2026-02-10' WHERE id = ?", (req["id"],))
             opened = ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-01-05",
                                           today=date(2026, 1, 6), request_id=req["id"])

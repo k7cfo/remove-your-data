@@ -572,6 +572,41 @@ def appeal_available(region: str, received_on: date | None, today: date, atteste
     return False, note
 
 
+def appeal_reminder(region: str, received_on: date | None, sent_on: date, attested: bool) -> tuple[str, str]:
+    """Reminder date for an appeal the person sent, in calendar days from the send date.
+
+    The statutory appeal clock runs from the controller's receipt of the appeal, which is not
+    recorded, so this is always unverified. The pack is read as of the send date so the date
+    does not move later.
+    """
+    why = "no receipt date"
+    if received_on is not None:
+        laws = _laws()
+        try:
+            sel = laws.select_pack(laws.load_packs(), region, on=received_on, today=sent_on, attested=attested)
+        except laws.LawError as exc:
+            sel, why = None, str(exc)
+        if sel is not None and sel.universal:
+            why = sel.reason
+        elif sel is not None:
+            resp = (sel.pack["clocks"].get("appeal") or {}).get("response") or {}
+            if resp.get("days"):
+                due = sent_on + timedelta(days=int(resp["days"]))
+                return due.isoformat(), (
+                    f"unverified: operational appeal reminder, {resp['days']} calendar days from "
+                    f"{sent_on.isoformat()} (the {sel.pack_ref} appeal response length"
+                    + (f", {resp['cite']}" if resp.get("cite") else "")
+                    + "), counted from the send date. The statutory appeal clock runs from the "
+                    "controller's receipt of the appeal, which is not recorded."
+                )
+            why = f"{sel.pack_ref} has no appeal response length"
+    due = sent_on + timedelta(days=UNVERIFIED_REMINDER_DAYS)
+    return due.isoformat(), (
+        f"unverified: {why}. Operational reminder {UNVERIFIED_REMINDER_DAYS} calendar days after the "
+        f"appeal was sent on {sent_on.isoformat()}, not a statutory deadline."
+    )
+
+
 def _due_in(due_on: str | None, today: date) -> str:
     if not due_on:
         return "-"
@@ -659,10 +694,41 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         bucket, action, ask_user = "needs_you", "recheck the live listing; no-record is not gone", True
     elif reply_class == "refused":
         bucket, ask_user = "needs_you", True
-        ok, why = appeal_available(row.get("region") or "", received, today, attested)
-        if row.get("draft_kind") == "appeal" and row.get("draft_status") == "sent":
+        appeal_sent = row.get("appeal_sent_on")
+        drafted = (row.get("draft_kind"), row.get("draft_status"))
+        ok, why = False, ""
+        if appeal_sent:
+            reminder_on, reminder_basis = appeal_reminder(
+                row.get("region") or "", received, date.fromisoformat(appeal_sent), attested,
+            )
+        else:
+            ok, why = appeal_available(row.get("region") or "", received, today, attested)
+        if appeal_sent and rung >= 3:
             bucket, ask_user = "waiting", False
-            action = "appeal marked sent; waiting on the controller"
+            action = "regulator step recorded as sent; no further draft"
+            due_on, basis, verified = None, "unverified: regulator step recorded as sent; no further clock", False
+        elif appeal_sent and drafted == ("appeal", "sent"):
+            # No reply since the appeal went out: wait until the reminder, then offer the regulator rung.
+            due_on, basis, verified = reminder_on, reminder_basis, False
+            if today > date.fromisoformat(reminder_on):
+                bucket, draft_kind = "overdue", "regulator"
+                action = f"appeal sent {appeal_sent} has no answer past its reminder; regulator draft awaiting approval"
+            else:
+                bucket, ask_user = "waiting", False
+                action = "appeal marked sent; waiting on the controller"
+        elif appeal_sent and drafted == ("regulator", "awaiting_approval"):
+            draft_kind = "regulator"
+            action = f"regulator draft awaiting approval after the appeal sent {appeal_sent}"
+            due_on, basis, verified = reminder_on, reminder_basis, False
+            if today > date.fromisoformat(reminder_on):
+                bucket = "overdue"
+        elif appeal_sent:
+            # A refusal recorded after the appeal was sent answers the appeal: no second appeal.
+            draft_kind = "regulator"
+            action = f"appeal sent {appeal_sent} was refused; regulator draft awaiting approval"
+            due_on, verified = None, False
+            basis = (f"unverified: refused again after the appeal sent {appeal_sent}; "
+                     "no further statutory clock is computed")
         elif ok:
             draft_kind = "appeal"
             action = "appeal draft awaiting approval"
@@ -820,6 +886,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "draft_kind": case.get("draft_kind"),
         "draft_status": case.get("draft_status"),
         "draft_text": case.get("draft_text"),
+        "appeal_sent_on": case.get("appeal_sent_on"),
         "universal": bool(req and req.get("universal")),
         "pack_id": req.get("pack_id") if req else None,
         "pack_version": req.get("pack_version") if req else None,
@@ -1078,14 +1145,17 @@ def open_filed(
             "due_verified = ?, wait_days = ?, wait_day_type = ?, wait_cite = ?, listing_id = COALESCE(listing_id, ?), "
             "privacy_request_id = COALESCE(privacy_request_id, ?), status = 'waiting', reply_class = NULL, "
             "silence_rung = 0, recheck_due_on = NULL, draft_kind = NULL, draft_status = NULL, "
-            "draft_text = NULL, draft_sha256 = NULL, updated_at_utc = ? WHERE id = ?",
+            "draft_text = NULL, draft_sha256 = NULL, appeal_sent_on = NULL, updated_at_utc = ? WHERE id = ?",
             (received, received, fields["due_on"], fields["due_basis"], fields["due_verified"],
              fields["wait_days"], fields["wait_day_type"], fields["wait_cite"],
              base["listing_id"], request_id, when, case_id),
         )
+        # Close the old case's response and escalation clocks. A privacy request's own statutory
+        # clocks belong to the request (law-event closes them), so they stay open.
         con.execute(
             "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
-            "AND kind = 'legal_response' AND status IN ('open', 'overdue')",
+            "AND kind IN ('legal_response', 'site_window') AND status IN ('open', 'overdue') "
+            "AND id NOT IN (SELECT clock_id FROM privacy_request_clock)",
             (person_id, broker_id, existing["listing_id"] or base["listing_id"]),
         )
         if fields["due_on"] and fields["due_verified"]:
@@ -1199,10 +1269,12 @@ def record_reply(
     if req is None and existing and existing.get("privacy_request_id"):
         req = _request(con, int(existing["privacy_request_id"]))
     received = received_on or (existing.get("received_on") if existing else None) or (req.get("received_on") if req else None)
-    # A late acknowledgement or an unreadable reply must not undo a removal claim or a reopen.
+    # A late acknowledgement or an unreadable reply must not undo a removal claim, a reopen,
+    # or a refusal whose appeal the person already sent.
     keep_state = bool(
-        existing and existing["status"] in ("claimed_removed", "reopened")
-        and result["reply_class"] in ("acknowledged", "unknown")
+        existing and result["reply_class"] in ("acknowledged", "unknown")
+        and (existing["status"] in ("claimed_removed", "reopened")
+             or (existing.get("appeal_sent_on") and existing["reply_class"] == "refused"))
     )
     if keep_state:
         status = existing["status"]
@@ -1243,6 +1315,10 @@ def record_reply(
         "wait_days": existing.get("wait_days") if existing else None,
         "wait_day_type": existing.get("wait_day_type") if existing else None,
         "wait_cite": existing.get("wait_cite") if existing else None,
+        "appeal_sent_on": existing.get("appeal_sent_on") if existing else None,
+        # A kept state keeps its draft; any other reply drops it (see the UPDATE below).
+        "draft_kind": existing.get("draft_kind") if keep_state else None,
+        "draft_status": existing.get("draft_status") if keep_state else None,
     }
     fields = _deadline_fields(ctx, today)
     # Keep the recheck date as the visible due date for a removal claim.
@@ -1594,7 +1670,10 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
     when = f"{today.isoformat()}T12:00:00Z"
     ctx = _context_from_case(con, case)
     rung = int(case.get("silence_rung") or 0)
-    if kind in ("follow_up", "final_notice", "regulator"):
+    if kind == "regulator":
+        # The regulator is the last rung, whether it follows silence or a refused appeal.
+        rung = 3
+    elif kind in ("follow_up", "final_notice"):
         rung = min(3, rung + 1)
     anchor = today.isoformat()
     due_on = None
@@ -1611,12 +1690,16 @@ def mark_sent(con: Any, *, case_id: int, today: date | None = None, step: str | 
         _insert_clock(con, ctx, "site_window", basis, anchor, due_on,
                       "Escalation wait after the person sent a draft. Not an extra statutory period.")
     elif kind == "appeal":
-        basis = "Appeal marked sent by the person. A statutory appeal clock starts only when the controller's receipt date is recorded. Until then it is unverified."
-        due_on = None
+        received = ctx.get("received_on")
+        due_on, basis = appeal_reminder(
+            ctx.get("region") or "", date.fromisoformat(received) if received else None, today,
+            bool(ctx.get("attested_region") and ctx["attested_region"] == ctx.get("region")),
+        )
     con.execute(
         "UPDATE broker_case SET draft_status = 'sent', silence_rung = ?, wait_anchor = ?, "
-        "due_on = ?, due_basis = ?, due_verified = ?, updated_at_utc = ? WHERE id = ?",
-        (rung, anchor, due_on, basis, verified, when, case_id),
+        "due_on = ?, due_basis = ?, due_verified = ?, updated_at_utc = ?, "
+        "appeal_sent_on = CASE WHEN ? = 'appeal' THEN ? ELSE appeal_sent_on END WHERE id = ?",
+        (rung, anchor, due_on, basis, verified, when, kind, anchor, case_id),
     )
     _log(con, ctx, "mark_sent", kind, None, when)
     return {

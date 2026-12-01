@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS broker_case (
     CHECK (draft_status IS NULL OR draft_status IN ('awaiting_approval', 'sent')),
   draft_text TEXT,
   draft_sha256 TEXT,
+  appeal_sent_on TEXT,
   created_at_utc TEXT NOT NULL,
   updated_at_utc TEXT NOT NULL
 );

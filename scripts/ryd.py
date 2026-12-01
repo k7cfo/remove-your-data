@@ -219,6 +219,8 @@ def migrate(con: sqlite3.Connection) -> None:
         "TEXT NOT NULL DEFAULT 'UNKNOWN' "
         "CHECK (operator_region IN ('NA','SA','EU','AF','AS','OC','UNKNOWN'))",
     )
+    # Marks a case whose appeal the person sent, kept through later replies.
+    ensure_column(con, "broker_case", "appeal_sent_on", "TEXT")
     # Old snapshots do not tell us when previous transitions happened.
     con.execute(
         """
