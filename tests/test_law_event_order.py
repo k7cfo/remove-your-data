@@ -53,6 +53,16 @@ class EventOrderCase(unittest.TestCase):
             self.event(rid, "closed", "2027-03-09")
         self.assertEqual(self.closed_on(rid), "2026-11-20")
 
+    def test_extension_after_closure_opens_no_clock(self) -> None:
+        rid = self.request(received_on="2026-11-02")
+        self.event(rid, "closed", "2026-11-20")
+        with self.assertRaisesRegex(ValueError, "closed on 2026-11-20"):
+            self.event(rid, "extended", "2026-11-21")
+        self.assertEqual(self.con.execute(
+            "SELECT COUNT(*) FROM clock WHERE status IN ('open', 'overdue')").fetchone()[0], 0)
+        self.assertIsNone(self.con.execute(
+            "SELECT extended_on FROM privacy_request WHERE id = ?", (rid,)).fetchone()[0])
+
     def test_closure_before_receipt_is_refused(self) -> None:
         rid = self.request(received_on="2026-11-02")
         with self.assertRaisesRegex(ValueError, "earlier than the receipt date"):
