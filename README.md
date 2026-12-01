@@ -61,7 +61,7 @@ Search first, then file only with sites that actually list you. This project doe
 
 - Use a spare email alias for filings, not your daily inbox.
 - Give each form only the fields it requires, ideally details the listing already shows.
-- Never send a government ID, a Social Security number, or payment information. If a broker asks for ID, the skill explains safer alternatives and does not request it unless you decide to send one.
+- Never send a government ID, a Social Security number, or payment information unless you decide to. If a broker asks for ID, the skill explains safer alternatives and does not request it.
 
 ## How it compares
 
