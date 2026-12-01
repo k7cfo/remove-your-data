@@ -633,7 +633,9 @@ def seed_demo(con: sqlite3.Connection) -> None:
 
 
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-PHONE_EXT_RE = re.compile(r"(?i)[\s,;]*(?:ext\.?|extension|x)\s*\d+\s*$")
+# No leading [\s,;]* here: that made the match quadratic on a long run of separators
+# (",;" * 16000 + "x1a" took 7 s), and digit extraction drops separators anyway.
+PHONE_EXT_RE = re.compile(r"(?i)(?:ext\.?|extension|x)\s*\d+\s*$")
 
 
 def normalize_ident(kind: str, value: str) -> str:

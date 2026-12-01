@@ -2,6 +2,7 @@
 # Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
 from __future__ import annotations
 
+import time
 import unittest
 
 import test_ryd as support
@@ -34,6 +35,20 @@ class NormalizeTests(unittest.TestCase):
 
     def test_phone_hash_extension_is_cut(self) -> None:
         for raw in ("+1 404 555 0100 #12", "404-555-0100#9"):
+            with self.subTest(raw=raw):
+                self.assertEqual(ryd.normalize_ident("phone", raw), "4045550100")
+
+    def test_phone_extension_strip_is_linear(self) -> None:
+        # The old [\s,;]* prefix made this quadratic (7 s at 32 KB, reachable from POST /roster).
+        for raw in (",;" * 16000 + "x1a", ",;" * 32000 + "x1a", " ;" * 16000 + "ext 1 a", "x1" * 16000 + "a"):
+            with self.subTest(size=len(raw)):
+                started = time.perf_counter()
+                ryd.normalize_ident("phone", raw)
+                elapsed = time.perf_counter() - started
+                self.assertLess(elapsed, 0.5, f"{len(raw)} chars took {elapsed:.2f}s")
+
+    def test_phone_extension_after_separators_is_still_cut(self) -> None:
+        for raw in ("404-555-0100;ext 5", "404-555-0100,,x12", "404 555 0100 ; extension 7"):
             with self.subTest(raw=raw):
                 self.assertEqual(ryd.normalize_ident("phone", raw), "4045550100")
 
