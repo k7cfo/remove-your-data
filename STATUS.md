@@ -36,7 +36,7 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | Addresses.com / AnyWho / 411 | untested | site privacy / opt-out | Directory leftovers. |
 | ContactOut | verified | https://contactout.com/optout | 200. Email-verify + Turnstile; one attempt. Fallback `support@contactout.com`. Complete verify from a residential/consumer browser; escalate letter/regulator if still live after legal clock — do not loop Turnstile. |
 | PublicDataUSA | defunct | — | Distinct from Open Data USA. No DNS A record for `publicdatausa.com` / `www` on 2026-09-01. |
-| PeekYou | defunct | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | 2026-11-30: HTTP 200 but the page is a "Domain Update" notice. `peekyou.com` is now controlled by Atlas Data Privacy Corporation under a court settlement; there is no opt-out form. `ccpa@peekyou.com` is unverified; do not rely on it. |
+| PeekYou | defunct | — | 2026-11-30: the old opt-out path https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ and `https://peekyou.com/` both return HTTP 200 with the same "Domain Update" notice. `peekyou.com` is now controlled by Atlas Data Privacy Corporation under a court settlement; there is no opt-out form. `ccpa@peekyou.com` is unverified; do not rely on it. |
 | PeopleSmart | untested | https://www.peoplesmart.com/svc/optout/search/ | 2026-11-30: the old `/optout` path redirects here; still 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
 | SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/optout | 200. Title: Record Removal Requests. Email verify. |
 | SearchPeopleFree | untested | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |

@@ -720,7 +720,6 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             "mylife.com",
             "intelius.com",
             "clustrmaps.com",
-            "peekyou.com",
             "peoplesmart.com",
             "smartbackgroundchecks.com",
             "searchpeoplefree.com",

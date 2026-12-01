@@ -114,7 +114,6 @@ phonedigitsonly
 "Full Name" site:mylife.com
 "Full Name" site:intelius.com
 "Full Name" site:clustrmaps.com
-"Full Name" site:peekyou.com
 "Full Name" site:peoplesmart.com
 "Full Name" site:smartbackgroundchecks.com
 "Full Name" site:searchpeoplefree.com

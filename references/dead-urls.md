@@ -10,6 +10,7 @@ Hosts, paths, and mailboxes that 404, 410, null-MX, park, or permanently redirec
 | `opendatausa.com` (origin) | Parked (parity.domains lander). TLS EOF on `/`, `/contact`, `/privacy`. People and privacy URLs 404/park. | 2026-09-01 | None. Do not send a letter to a WHOIS privacy proxy after the origin parks. |
 | `publicdatausa.com` / `www.publicdatausa.com` | DoH A lookup: no records. Distinct from Open Data USA. | 2026-09-01 | None until DNS returns. |
 | `https://peekyou.com/about/contact/ccpa_optout/do_not_sell/` | HTTP 200 but only a "Domain Update" notice: `peekyou.com` is controlled by Atlas Data Privacy Corporation (Atlas v. PeekYou settlement). No form. | 2026-11-30 | None found. Do not file against this domain. |
+| `peekyou.com` (origin) | `https://peekyou.com/` returns the same "Domain Update" notice, byte for byte, as the old opt-out path. No people pages left to search or file against. | 2026-11-30 | None. `ryd.py pack` no longer emits `site:peekyou.com`. |
 | `https://clearbit.com/opt-out` | HTTP 404 | 2026-09-01 | https://www.hubspot.com/hubspot-privacy-preferences |
 | `https://www.clearbit.com/opt-out` | HTTP 404 | 2026-09-01 | https://www.hubspot.com/hubspot-privacy-preferences |
 | `https://www.hubspot.com/data-privacy/request` | HTTP 404 | 2026-09-01 | https://www.hubspot.com/hubspot-privacy-preferences |

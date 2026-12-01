@@ -93,6 +93,7 @@ class UnitTests(unittest.TestCase):
         self.assertIn('"Jane Public" site:spokeo.com', pack)
         self.assertFalse(any("linkedin.com" in q for q in pack))
         self.assertFalse(any("opendatausa.com" in q for q in pack))
+        self.assertFalse(any("peekyou.com" in q for q in pack))
         self.assertFalse(any("9165550142" in q for q in pack))
 
     def test_unsafe_listing_url_is_not_clickable(self) -> None:
