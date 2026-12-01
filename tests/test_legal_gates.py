@@ -72,6 +72,21 @@ HOLIDAYS = {
         "2021-12-24",  # Saturday Christmas observed on Friday
         "2021-12-31",  # Saturday January 1, 2022 observed on Friday
     ],
+    # 2023 is the year that checks _observed on New Year's Day and Veterans Day:
+    # neither falls on a weekend in 2021, 2026 or 2027.
+    2023: [
+        "2023-01-02",  # New Year's Day, Sunday January 1 observed on Monday
+        "2023-01-16",  # MLK
+        "2023-02-20",  # Washington's Birthday
+        "2023-05-29",  # Memorial Day
+        "2023-06-19",  # Juneteenth (Mon)
+        "2023-07-04",  # Independence Day (Tue)
+        "2023-09-04",  # Labor Day
+        "2023-10-09",  # Columbus Day
+        "2023-11-10",  # Veterans Day, Saturday November 11 observed on Friday
+        "2023-11-23",  # Thanksgiving
+        "2023-12-25",  # Christmas (Mon)
+    ],
 }
 
 
@@ -120,6 +135,8 @@ class AddDaysTableTests(unittest.TestCase):
         ((2026, 7, 2), 1, "business", (2026, 7, 6), "Saturday July 4 observed Friday July 3"),
         ((2027, 7, 2), 1, "business", (2027, 7, 6), "Sunday July 4 observed Monday July 5"),
         ((2021, 12, 30), 1, "business", (2022, 1, 3), "Saturday Jan 1 observed Friday Dec 31"),
+        ((2022, 12, 30), 1, "business", (2023, 1, 3), "Sunday Jan 1 observed Monday Jan 2"),
+        ((2023, 11, 9), 1, "business", (2023, 11, 13), "Saturday Veterans Day observed Friday Nov 10"),
         ((2026, 1, 16), 1, "business", (2026, 1, 20), "MLK Monday is skipped"),
         ((2026, 5, 22), 1, "business", (2026, 5, 26), "Memorial Day Monday is skipped"),
     ]
