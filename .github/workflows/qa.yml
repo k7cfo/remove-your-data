@@ -69,8 +69,11 @@ jobs:
             timeout 60 google-chrome --headless --no-sandbox --disable-gpu \
               --window-size=1440,1400 \
               --screenshot="${RUNNER_TEMP}/${route}.png" "${url}"
-            size="$(stat -c %s "${RUNNER_TEMP}/${route}.png")"
-            if test "${size}" -lt 5000; then
+            # Real pages render >= 48 KB at this size; about:blank is ~9 KB and a bare
+            # error page ~15 KB, so 30000 catches a blank or broken render. A missing
+            # file counts as 0 bytes.
+            size="$(stat -c %s "${RUNNER_TEMP}/${route}.png" 2>/dev/null || echo 0)"
+            if test "${size:-0}" -lt 30000; then
               echo "${route}.png is missing or too small (${size} bytes)" >&2
               exit 1
             fi
