@@ -53,6 +53,18 @@ class BrokerNameTests(support.WorkspaceCase):
         with self.connect() as con:
             self.assertEqual(ryd.broker_id_for(con, "evil rules: x " + "b" * 500), bid)
 
+    def test_brokers_differing_only_in_case_resolve_to_the_lowest_id(self) -> None:
+        # A ledger written before names were matched case-insensitively can hold both spellings.
+        # The lookup must not depend on which index SQLite scans: the oldest row wins.
+        with self.connect() as con:
+            con.execute("INSERT INTO broker (name, channel) VALUES ('Acme', 'privacy_request')")
+            first = con.execute("SELECT last_insert_rowid()").fetchone()[0]
+            con.execute("INSERT INTO broker (name, channel) VALUES ('ACME', 'privacy_request')")
+            con.commit()
+            for spelling in ("acme", "ACME", "Acme", " aCmE "):
+                self.assertEqual(ryd.broker_id_for(con, spelling), first, spelling)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM broker").fetchone()[0], 2)
+
     def test_law_request_controller_cannot_inject_header_lines(self) -> None:
         pid = self.person()
         ws = str(self.workspace)

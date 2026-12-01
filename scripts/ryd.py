@@ -2637,7 +2637,11 @@ def broker_id_for(con: sqlite3.Connection, name: str) -> int:
     name = clean_name(name)
     if not name:
         raise ValueError("controller name is required")
-    row = con.execute("SELECT id FROM broker WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    # An older ledger can hold two spellings that differ only in case; the oldest row wins,
+    # whichever index SQLite happens to scan.
+    row = con.execute(
+        "SELECT id FROM broker WHERE name = ? COLLATE NOCASE ORDER BY id LIMIT 1", (name,)
+    ).fetchone()
     if row:
         return int(row[0])
     con.execute("INSERT INTO broker (name, channel) VALUES (?, 'privacy_request')", (name,))
