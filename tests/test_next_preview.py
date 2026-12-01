@@ -29,7 +29,7 @@ class NextPreviewTests(support.WorkspaceCase):
         ws = str(self.workspace)
         self.cli("attest-residency", "--workspace", ws, "--person-id", str(self.pid), "--region", "CA", "--confirm")
         code, out = self.cli("reply", "--workspace", ws, "--person-id", str(self.pid), "--broker", "Acme",
-                             "--filed", "--received", "2026-11-30")
+                             "--filed", "--received", "2026-11-30", "--on", "2026-11-30")
         self.assertEqual(code, 0, out)
 
     def state(self) -> tuple:
@@ -81,6 +81,31 @@ class NextPreviewTests(support.WorkspaceCase):
             self.assertNotIn("nothing saved", out)
             code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2027-01-21")
             self.assertIn("nothing saved", out)
+
+    def test_on_the_local_date_persists_when_utc_is_already_tomorrow(self) -> None:
+        # 16:35 in Los Angeles on 2026-11-30 is 00:35 UTC on 2026-12-01. The person's today is
+        # the local date, so `next --on 2026-11-30` must save its drafts for mark-sent.
+        real = ryd._reply_module()
+        ws = str(self.workspace)
+        code, out = self.cli("reply", "--workspace", ws, "--person-id", str(self.pid), "--broker", "Beta",
+                             "--filed", "--received", "2026-10-01", "--on", "2026-10-01")
+        self.assertEqual(code, 0, out)
+
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):  # type: ignore[override]
+                if tz is None:
+                    return cls(2026, 11, 30, 16, 35)
+                return cls(2026, 12, 1, 0, 35, tzinfo=dt.timezone.utc).astimezone(tz)
+
+        with mock.patch.object(real, "datetime", Clock):
+            self.assertEqual(real.default_today(), dt.date(2026, 11, 30))
+            code, out = self.cli("next", "--workspace", ws, "--person-id", str(self.pid), "--on", "2026-11-30")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("nothing saved", out)
+            self.assertIn("follow up draft awaiting approval", out)
+            code, out = self.cli("mark-sent", "--workspace", ws, "--case-id", "2")
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

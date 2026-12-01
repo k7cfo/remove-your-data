@@ -242,8 +242,12 @@ def utcnow() -> datetime:
 
 
 def default_today() -> date:
-    """The date commands use when --on is omitted. The one place that decides it (UTC here)."""
-    return utcnow().date()
+    """The date commands use when --on is omitted, and the one place that decides it.
+
+    It is the person's local date, as the law commands use: at 16:35 in Los Angeles the
+    UTC date is already tomorrow, and `next --on <today>` must still save its drafts.
+    """
+    return datetime.now().date()
 
 
 def utc_iso(dt: datetime | None = None) -> str:
