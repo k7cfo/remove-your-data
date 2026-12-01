@@ -826,7 +826,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "rights": rights,
         "extended": bool(req and req.get("extended_on")),
         "attested_region": _attested_region(con, person["id"]),
-        "sender": (req.get("sender") if req else None) or "self",
+        "sender": (req.get("sender") if req else None) or _filing_sender(con, person),
     }
 
 
@@ -899,6 +899,31 @@ def _load_rows(con: Any, person_id: int | None) -> list[dict[str, Any]]:
             except ValueError:
                 continue
     return rows
+
+
+# Mirrors ryd.FAMILY and ryd.default_filing_mode: family files as the person (household inbox).
+_FAMILY = ("spouse", "partner", "child", "parent")
+
+
+def _filing_sender(con: Any, person: dict[str, Any]) -> str:
+    """Letter sender for a case with no linked request: the person's current record-filer note
+    (MODE_TO_SENDER), else the same default law-request uses for this roster entry."""
+    laws = _laws()
+    if _table(con, "filing_authority"):
+        row = con.execute(
+            "SELECT mode FROM filing_authority WHERE person_id = ? AND revoked_at_utc IS NULL "
+            "ORDER BY id DESC LIMIT 1",
+            (person["id"],),
+        ).fetchone()
+        if row and row[0] in laws.MODE_TO_SENDER:
+            return laws.MODE_TO_SENDER[row[0]]
+    consent = person.get("consent_basis") or "self"
+    rel = person.get("relationship") or "self"
+    if consent == "self" or rel == "self":
+        return "self"
+    if consent == "authorized_agent" and rel not in _FAMILY:
+        return laws.CONSENT_TO_SENDER["authorized_agent"]
+    return "household"
 
 
 def _table(con: Any, name: str) -> bool:
@@ -1065,7 +1090,7 @@ def open_filed(
         "pack_version": req.get("pack_version") if req else None,
         "attested_region": _attested_region(con, person_id),
         "recheck_due_on": None,
-        "sender": "self",
+        "sender": (req.get("sender") if req else None) or _filing_sender(con, person),
     }
     fields = _deadline_fields(base, today)
     base.update(fields)
@@ -1193,7 +1218,7 @@ def record_reply(
         "pack_version": req.get("pack_version") if req else None,
         "attested_region": _attested_region(con, person_id),
         "recheck_due_on": recheck_due,
-        "sender": (req.get("sender") if req else None) or "self",
+        "sender": (req.get("sender") if req else None) or _filing_sender(con, person),
         "wait_days": existing.get("wait_days") if existing else None,
         "wait_day_type": existing.get("wait_day_type") if existing else None,
         "wait_cite": existing.get("wait_cite") if existing else None,
@@ -1369,6 +1394,8 @@ def _window_phrase(kind: str, row: dict[str, Any]) -> str:
         after = row.get("wait_anchor")
         return "the response period I allowed after my follow-up" + (f" of {after}" if after else "")
     began = f" that began on {row['received_on']}" if row.get("received_on") else ""
+    if row.get("extended"):
+        return f"the extended response period{_extended_total(row)}{began}"
     days, day_type = row.get("wait_days"), row.get("wait_day_type")
     if days:
         unit = "business-day" if day_type == "business" else "day"
@@ -1377,19 +1404,47 @@ def _window_phrase(kind: str, row: dict[str, Any]) -> str:
     return f"the response period{began}"
 
 
+def _extended_total(row: dict[str, Any]) -> str:
+    """' (N days in total)' from the request's pack response plus extension, or '' if unknown."""
+    laws = _laws()
+    pack = laws.load_packs().get(row.get("pack_id") or "")
+    clocks = (pack or {}).get("clocks") or {}
+    resp, ext = clocks.get("response"), clocks.get("extension")
+    if not pack or pack.get("pack_id") == laws.UNIVERSAL_ID or not resp or not ext:
+        return ""
+    if resp["day_type"] == ext["day_type"]:
+        unit = "business days" if resp["day_type"] == "business" else "days"
+        return f" ({resp['days'] + ext['days']} {unit} in total)"
+    first = "business days" if resp["day_type"] == "business" else "days"
+    second = "business days" if ext["day_type"] == "business" else "days"
+    return f" ({resp['days']} {first} plus {ext['days']} {second})"
+
+
+def sender_voice(row: dict[str, Any]) -> dict[str, str]:
+    """Who a reply letter speaks as, for every rung (follow-up, final notice, regulator).
+
+    Keys: subject ("me" / "my child Name" / "Name"), possessive, identity_line, signoff, and
+    ``to`` (who receives a copy). Any renderer of these letters must take its identity from here.
+    """
+    name = row.get("name") or "the person"
+    sender = row.get("sender") or "self"
+    if sender == "parent":
+        return {"subject": f"my child {name}", "possessive": f"my child {name}'s",
+                "identity_line": "I am the parent or legal guardian of the person this record is about.",
+                "signoff": f"On behalf of {name}", "to": "the person"}
+    if sender == "agent":
+        return {"subject": name, "possessive": f"{name}'s",
+                "identity_line": "I am the authorized agent of the person this record is about.",
+                "signoff": f"On behalf of {name}", "to": "the person"}
+    return {"subject": "me", "possessive": "my", "identity_line": "I am the person this record is about.",
+            "signoff": name, "to": "me"}
+
+
 def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None = None) -> str:
     listing = row.get("listing_url") or "the listing recorded in the local ledger"
     received = row.get("received_on") or "the date recorded in the local ledger"
     name = row.get("name") or "the person"
-    sender = row.get("sender") or "self"
-    if sender == "parent":
-        subject, identity, signoff = f"my child {name}", (
-            "I am the parent or legal guardian of the person this record is about."), f"On behalf of {name}"
-    elif sender == "agent":
-        subject, identity, signoff = name, (
-            "I am the authorized agent of the person this record is about."), f"On behalf of {name}"
-    else:
-        subject, identity, signoff = "me", "I am the person this record is about.", name
+    voice = sender_voice(row)
     mapping = {
         "broker": row.get("broker") or "the broker",
         "name": name,
@@ -1397,10 +1452,10 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         "basis": basis or "deadline unverified",
         "listing": listing,
         "listing_line": f"\nListing: {row['listing_url']}" if row.get("listing_url") else "",
-        "rights_phrase": _rights_phrase(
-            list(row.get("rights") or ["delete"]), subject, "me" if sender not in ("parent", "agent") else "the person"),
-        "identity_line": identity,
-        "signoff": signoff,
+        "rights_phrase": _rights_phrase(list(row.get("rights") or ["delete"]), voice["subject"], voice["to"]),
+        "identity_line": voice["identity_line"],
+        "signoff": voice["signoff"],
+        "possessive": voice["possessive"],
         "window": _window_phrase(kind, row),
     }
     if kind == "follow_up":
@@ -1425,6 +1480,10 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     letter = source[idx:] if idx >= 0 else source
     letter = letter.replace("```text", "").replace("```", "")
     letter = strip_dashes(letter)
+    # Same sender identity as the follow-up and final notice (sender_voice).
+    letter = letter.replace("deletion of my personal information", f"deletion of {mapping['possessive']} personal information")
+    letter = letter.replace("I am the person this record is about.", mapping["identity_line"])
+    letter = letter.replace("Regards,\n[name as listed]", f"Regards,\n{mapping['signoff']}")
     letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "only what the listing already shows", letter)
     replacements = {
         "[broker]": mapping["broker"],

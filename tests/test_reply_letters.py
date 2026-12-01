@@ -158,5 +158,130 @@ class LetterTests(unittest.TestCase):
         self.assertNotIn("delete the personal information", draft)
 
 
+class CliLetterTests(unittest.TestCase):
+    """Letters as the real CLI writes them, read back from `next --json`."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="ryd-letters-cli-")
+        self.ws = Path(self.tmp.name) / "ws"
+        self.db = ryd.init_workspace(self.ws)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv: str) -> str:
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ryd.main([argv[0], "--workspace", str(self.ws), *argv[1:]])
+        self.assertEqual(code, 0, err.getvalue())
+        return out.getvalue()
+
+    def draft(self, on: str, person_id: int) -> dict:
+        import json
+        queue = json.loads(self.run_cli("next", "--person-id", str(person_id), "--on", on, "--json"))
+        items = [i for group in queue["groups"].values() for i in group if i.get("draft_text")]
+        self.assertEqual(len(items), 1, queue["groups"])
+        return items[0]
+
+    def add_person(self, name: str, relationship: str, consent: str, region: str) -> int:
+        with ryd.connect(self.db, readonly=False) as con:
+            con.execute(
+                "INSERT INTO person (legal_name, residency_country, residency_region, timezone, relationship,"
+                " consent_basis, active, drop_filed, intake_complete, created_at_utc)"
+                " VALUES (?, 'US', ?, 'UTC', ?, ?, 1, 0, 1, ?)",
+                (name, region, relationship, consent, ryd.utc_iso()),
+            )
+            pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+            ryd.record_attestation(con, pid, region, "2026-01-01")
+            con.execute("INSERT INTO identifier (person_id, kind, value, normalized, scan) VALUES (?, 'email', ?, ?, 1)",
+                        (pid, f"p{pid}@example.com", f"p{pid}@example.com"))
+            con.commit()
+        return pid
+
+    def test_extended_request_states_the_extended_period(self) -> None:
+        pid = self.add_person("Sam Example", "self", "self", "CA")
+        self.run_cli("law-request", "--person-id", str(pid), "--controller", "Acme Data", "--on", "2026-01-02")
+        self.run_cli("law-event", "--request-id", "1", "--event", "received", "--date", "2026-01-05")
+        self.run_cli("law-event", "--request-id", "1", "--event", "extended", "--date", "2026-02-01")
+        text = self.draft("2026-04-06", pid)["draft_text"]
+        self.assertIn("and the extended response period (90 days in total) that began on 2026-01-05 has passed", text)
+        self.assertNotIn("45-day", text)
+        self.assertNotIn("extension", text)
+
+    def test_guardian_listing_case_without_a_request_writes_as_the_guardian(self) -> None:
+        pid = self.add_person("Kid Example", "child", "parent_of_minor", "CO")
+        self.run_cli("record-filer", "--person-id", str(pid), "--mode", "guardian")
+        with ryd.connect(self.db, readonly=False) as con:
+            lid = _listing(con, pid, _broker(con, "Listing Broker"))
+            con.commit()
+        self.run_cli("reply", "--person-id", str(pid), "--broker", "Listing Broker", "--listing-id", str(lid),
+                     "--filed", "--received", "2026-01-05", "--on", "2026-01-06")
+        text = self.draft("2026-04-06", pid)["draft_text"]
+        self.assertIn("ask you to delete the personal information you publish about my child Kid Example", text)
+        self.assertIn("I am the parent or legal guardian of the person this record is about.", text)
+        self.assertIn("Regards,\nOn behalf of Kid Example", text)
+        self.assertNotIn("I am the person this record is about", text)
+        self.assertNotIn("about me", text)
+
+    def test_listing_case_without_a_request_or_filing_record_follows_the_filing_default(self) -> None:
+        # Same default as law-request: an outside client with agent consent files as the agent;
+        # family (a minor included) files as the person from their own inbox.
+        agent = self.add_person("Alex Client", "other", "authorized_agent", "CO")
+        minor = self.add_person("Kid Example", "child", "parent_of_minor", "CO")
+        with ryd.connect(self.db, readonly=False) as con:
+            bid = _broker(con, "Listing Broker")
+            lids = {pid: _listing(con, pid, bid) for pid in (agent, minor)}
+            con.commit()
+        for pid in (agent, minor):
+            self.run_cli("reply", "--person-id", str(pid), "--broker", "Listing Broker", "--listing-id",
+                         str(lids[pid]), "--filed", "--received", "2026-01-05", "--on", "2026-01-06")
+        agent_text = self.draft("2026-04-06", agent)["draft_text"]
+        self.assertIn("I am the authorized agent of the person this record is about.", agent_text)
+        self.assertIn("Regards,\nOn behalf of Alex Client", agent_text)
+        minor_text = self.draft("2026-04-06", minor)["draft_text"]
+        self.assertIn("I am the person this record is about.", minor_text)
+        self.assertIn("Regards,\nKid Example", minor_text)
+
+    def test_regulator_rung_keeps_the_agent_identity_of_the_follow_up(self) -> None:
+        pid = self.add_person("Alex Client", "other", "authorized_agent", "CA")
+        self.run_cli("record-filer", "--person-id", str(pid), "--mode", "authorized-agent")
+        self.run_cli("law-request", "--person-id", str(pid), "--controller", "Acme Data", "--on", "2026-01-02")
+        self.run_cli("law-event", "--request-id", "1", "--event", "received", "--date", "2026-01-05")
+        follow = self.draft("2026-02-21", pid)
+        self.assertEqual(follow["draft_kind"], "follow_up")
+        self.assertIn("Regards,\nOn behalf of Alex Client", follow["draft_text"])
+        self.run_cli("mark-sent", "--case-id", str(follow["case_id"]), "--on", "2026-02-21")
+        final = self.draft("2026-04-08", pid)
+        self.assertEqual(final["draft_kind"], "final_notice")
+        self.run_cli("mark-sent", "--case-id", str(final["case_id"]), "--on", "2026-04-08")
+        reg = self.draft("2026-05-24", pid)
+        self.assertEqual(reg["draft_kind"], "regulator")
+        text = reg["draft_text"]
+        self.assertIn("I requested deletion of Alex Client's personal information from Acme Data.", text)
+        self.assertIn("I am the authorized agent of the person this record is about.", text)
+        self.assertIn("Regards,\nOn behalf of Alex Client", text)
+        self.assertNotIn("I am the person this record is about", text)
+        self.assertNotIn("my personal information", text)
+
+
+class RegulatorIdentityTests(unittest.TestCase):
+    def test_regulator_letter_uses_the_shared_sender_voice(self) -> None:
+        parent = ryd_reply.render_draft("regulator", _row(sender="parent", name="Kid Example"), BASIS)
+        self.assertIn("I requested deletion of my child Kid Example's personal information", parent)
+        self.assertIn("I am the parent or legal guardian of the person this record is about.", parent)
+        self.assertIn("Regards,\nOn behalf of Kid Example", parent)
+        self.assertNotIn("I am the person this record is about", parent)
+        for sender in ("self", "household"):
+            mine = ryd_reply.render_draft("regulator", _row(sender=sender), BASIS)
+            self.assertIn("I requested deletion of my personal information", mine)
+            self.assertIn("I am the person this record is about.", mine)
+            self.assertIn("Regards,\nSam Example\n", mine)
+        voice = ryd_reply.sender_voice({"sender": "agent", "name": "Alex Client"})
+        self.assertEqual(voice["signoff"], "On behalf of Alex Client")
+        self.assertEqual(voice["possessive"], "Alex Client's")
+
+
 if __name__ == "__main__":
     unittest.main()
