@@ -160,5 +160,43 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(ws.stat().st_mode), 0o700)
 
 
+    def test_init_relocks_a_workspace_holding_paper_log_and_budget_files(self) -> None:
+        ws = self.root / "paper"
+        ws.mkdir()
+        for name in ("serpapi-usage.json", "roster.md", "action-log.csv", "leftovers.md", "clocks.md",
+                     "serp-hosts.txt"):
+            (ws / name).write_text("synthetic\n")
+        os.chmod(ws, 0o755)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ryd.init_workspace(ws)
+        self.assertEqual(stat.S_IMODE(ws.stat().st_mode), 0o700)
+        self.assertEqual(err.getvalue(), "")
+
+    def test_init_warns_once_when_it_leaves_a_shared_folder_alone(self) -> None:
+        shared = self.root / "shared-warn"
+        shared.mkdir()
+        (shared / "keep.txt").write_text("not ours")
+        os.chmod(shared, 0o755)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ryd.init_workspace(shared)
+        self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o755)
+        self.assertEqual(
+            err.getvalue().splitlines(),
+            [f"workspace {shared} has other files, so its permissions were not changed; consider chmod 700"],
+        )
+
+    def test_init_does_not_warn_about_an_already_private_folder(self) -> None:
+        private = self.root / "private-other"
+        private.mkdir()
+        (private / "keep.txt").write_text("not ours")
+        os.chmod(private, 0o700)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ryd.init_workspace(private)
+        self.assertEqual(err.getvalue(), "")
+
+
 if __name__ == "__main__":
     unittest.main()

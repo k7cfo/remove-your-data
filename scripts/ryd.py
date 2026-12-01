@@ -380,13 +380,18 @@ def init_workspace(workspace: Path) -> Path:
     created = not workspace.exists()
     workspace.mkdir(parents=True, exist_ok=True)
     # Only tighten a directory this call made, an empty one, or one holding only
-    # entries init itself owns; never chmod a folder that holds other files.
-    ours = {"evidence", "exports"}
+    # entries this skill puts there (the SerpApi budget and the paper-log files
+    # SKILL.md says to run init on); never chmod a folder that holds other files.
+    ours = {"evidence", "exports", SERPAPI_USAGE_FILE, "roster.md", "action-log.csv",
+            "leftovers.md", "clocks.md", "serp-hosts.txt"}
     owned = all(
         p.name in ours or p.name.startswith("takedown.db") for p in workspace.iterdir()
     )
     if created or owned:
         os.chmod(workspace, stat.S_IRWXU)
+    elif stat.S_IMODE(workspace.stat().st_mode) & 0o077:
+        print(f"workspace {workspace} has other files, so its permissions were not changed; "
+              "consider chmod 700", file=sys.stderr)
     for name in ("evidence", "exports"):
         sub = workspace / name
         fresh = not sub.exists()
