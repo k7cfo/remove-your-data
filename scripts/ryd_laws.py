@@ -160,7 +160,12 @@ def load_pack_file(path: Path) -> dict[str, Any]:
 def load_packs(packs_dir: Path = PACKS_DIR) -> dict[str, dict[str, Any]]:
     packs: dict[str, dict[str, Any]] = {}
     for path in sorted(packs_dir.glob("*.json")):
-        pack = load_pack_file(path)
+        try:
+            pack = load_pack_file(path)
+        except (OSError, ValueError, RecursionError) as exc:  # unreadable, bad UTF-8, bad JSON, too deep
+            raise LawError(f"law pack {path.name} is unreadable: {exc}") from None
+        if not isinstance(pack, dict):
+            raise LawError(f"law pack {path.name} is not a JSON object; run law-validate")
         packs[str(pack.get("pack_id") or path.stem)] = pack
     return packs
 

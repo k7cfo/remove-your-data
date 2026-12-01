@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -55,6 +57,36 @@ class BadPackFileTests(unittest.TestCase):
             (Path(tmp) / "x.json").write_bytes(b"\xff")
             _, out, _ = run(["law-validate", "--packs", tmp])
         self.assertRegex(out, r"^0/\d+ packs valid")
+
+
+@unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read a chmod 000 file")
+class UnreadablePackTests(support.WorkspaceCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.laws = ryd._laws_module()
+        self.packs = Path(self.tmp.name) / "packs"
+        self.packs.mkdir()
+        shutil.copy(self.laws.PACKS_DIR / "us-co.json", self.packs / "us-co.json")
+        self.locked = self.packs / "us-tx.json"
+        shutil.copy(self.laws.PACKS_DIR / "us-tx.json", self.locked)
+        self.locked.chmod(0)  # the workspace tmp dir is writable, so cleanup still removes it
+
+    def test_load_packs_raises_law_error_for_an_unreadable_file(self) -> None:
+        with self.assertRaises(self.laws.LawError) as ctx:
+            self.laws.load_packs(self.packs)
+        self.assertIn("us-tx.json", str(ctx.exception))
+        self.locked.chmod(0o600)
+        self.locked.write_text("[]", encoding="utf-8")
+        with self.assertRaises(self.laws.LawError):
+            self.laws.load_packs(self.packs)
+
+    def test_law_plan_with_a_chmod_000_pack_is_a_clean_error(self) -> None:
+        load = self.laws.load_packs
+        with mock.patch.object(self.laws, "load_packs", lambda: load(self.packs)):
+            code, _, err = run(["law-plan", "--workspace", str(self.workspace), "--person-id", "1"])
+        self.assertEqual(code, 1)
+        self.assertIn("us-tx.json", err)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":
