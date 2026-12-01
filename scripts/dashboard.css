@@ -18,7 +18,7 @@
   --accent-text: light-dark(#b5121a, #ff4d55);
   --success: light-dark(#2f6f3c, #4a9e5c);
   --warning: light-dark(#8a6200, #d4a843);
-  --interactive: light-dark(#007aff, #5b9bf6);
+  --interactive: light-dark(#0062cc, #5b9bf6);
 
   --bg: var(--black);
   --bg-elev: var(--surface);
@@ -228,7 +228,7 @@ footer {
 }
 .who em { font-style: normal; color: var(--faint); font: 10px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .who.on { border-color: var(--ink); }
-.who.skip { opacity: 0.55; }
+.who.skip { border-style: dashed; color: var(--muted); }
 .who.add { color: var(--muted); }
 .idents { max-width: 36em; }
 .ident-grid {

@@ -15,7 +15,7 @@ CSS = (support.REPO / "scripts" / "dashboard.css").read_text(encoding="utf-8")
 LANDSCAPE = (support.REPO / "scripts" / "landscape.html").read_text(encoding="utf-8")
 
 # Text tokens (and the badges that use them) against every surface they sit on.
-TEXT_TOKENS = ("--ink", "--muted", "--faint", "--blocked", "--pending", "--warn", "--gone", "--bad")
+TEXT_TOKENS = ("--ink", "--muted", "--faint", "--blocked", "--pending", "--warn", "--gone", "--bad", "--interactive")
 BACKGROUNDS = ("--bg", "--bg-elev", "--surface-raised")
 AA = 4.5
 
@@ -104,6 +104,25 @@ class ContrastTests(unittest.TestCase):
                         fg = resolve(tokens, rule.group(1), mode)
                         self.assertGreaterEqual(ratio(fg, mixed), AA, f"{fg} on callout tint {mixed}")
 
+    def test_skipped_person_label_meets_aa(self) -> None:
+        # .who.skip em: the relationship label on a skipped person, after any .who.skip opacity.
+        tokens = parse_tokens(CSS)
+        skip = re.search(r"\.who\.skip\s*\{([^}]*)\}", CSS)
+        self.assertTrue(skip)
+        alpha = float(re.search(r"opacity:\s*([\d.]+)", skip.group(1)).group(1)) if "opacity" in skip.group(1) else 1.0
+        em = re.search(r"\.who\.skip em\s*\{[^}]*color:\s*var\((--[\w-]+)\)", CSS) or \
+            re.search(r"\.who em\s*\{[^}]*color:\s*var\((--[\w-]+)\)", CSS)
+        self.assertTrue(em)
+        for mode, label in ((0, "light"), (1, "dark")):
+            for bg in BACKGROUNDS:
+                base = resolve(tokens, bg, mode)
+                fg = resolve(tokens, em.group(1), mode)
+                seen = "#" + "".join(
+                    f"{round(int(fg[1 + 2 * i:3 + 2 * i], 16) * alpha + int(base[1 + 2 * i:3 + 2 * i], 16) * (1 - alpha)):02x}"
+                    for i in range(3))
+                with self.subTest(mode=label, bg=bg):
+                    self.assertGreaterEqual(ratio(seen, base), AA, f".who.skip em {seen} on {bg} {base}")
+
     def test_blocked_is_a_distinct_hue_from_pending(self) -> None:
         tokens = parse_tokens(CSS)
         for mode in (0, 1):
@@ -172,9 +191,16 @@ class MarkupTests(support.WorkspaceCase):
         self.assertEqual(len(labels), len(set(labels)))
 
     def test_play_button_has_a_static_label_and_toggles_pressed_only(self) -> None:
-        self.assertIn('id="landscape-play" type="button" aria-label="Play recorded history" aria-pressed="false"', LANDSCAPE)
+        label = re.search(r'id="landscape-play" type="button" aria-label="([^"]+)" aria-pressed="false"', LANDSCAPE)
+        self.assertTrue(label)
         self.assertNotIn("play.setAttribute('aria-label'", LANDSCAPE)
         self.assertEqual(LANDSCAPE.count("play.setAttribute('aria-pressed'"), 2)
+        # Label in name (WCAG 2.5.3): every word the button shows is in its static accessible name.
+        shown = set(re.findall(r"play\.textContent = '([^']+)'", LANDSCAPE))
+        shown.add(re.search(r'id="landscape-play"[^>]*>([^<]+)<', LANDSCAPE).group(1))
+        self.assertEqual(shown, {"Play", "Pause"})
+        for word in shown:
+            self.assertIn(word.lower(), label.group(1).lower())
 
 
 if __name__ == "__main__":
