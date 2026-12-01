@@ -209,7 +209,7 @@ python3 scripts/ryd.py init --workspace "$WORKSPACE"
 
 (`scripts/schema.sql` is applied for you. chmod 700 workspace, 600 db.)
 
-Write path: `ryd.py` verbs write the person, identifier, case, reply, law-request and law-event rows (`reply`, `recheck`, `mark-sent`, `law-*` also write their clocks and `action_log` rows). Every other row this playbook tells you to insert (`action_log`, `listing`, `clock`, `email_event`, `leftover`, `relist_90d`) has no verb: write it with `sqlite3 "$WORKSPACE/takedown.db"` against the tables in `scripts/schema.sql`, or on the paper log. Use a verb where one exists; use SQL only for these.
+Write path: `ryd.py` verbs write the person, identifier, case, reply, law-request and law-event rows (`reply`, `recheck`, `mark-sent`, `law-*` also write their clocks and `action_log` rows). `recheck` also writes two rows this playbook asks for: `--outcome missing` opens the `relist_90d` clock, and `--outcome present` opens a `leftover` row when the case is tied to a listing. The rest have no verb: `listing`, `email_event`, and any `action_log`, `clock` or `leftover` row outside those verbs (a filing you log by hand, a leftover found without a case). Write those with `sqlite3 "$WORKSPACE/takedown.db"` against the tables in `scripts/schema.sql`, or on the paper log. Use a verb where one exists; use SQL only for these.
 
 No Python: copy `templates/paper-log.md` to `$WORKSPACE/roster.md` and keep `action-log.csv` / clocks / leftovers there. chmod 700 if you can. CSV is the system of record on that host. If they later get Python, `ryd.py init` and copy the rows in — do not keep two sources of truth.
 
