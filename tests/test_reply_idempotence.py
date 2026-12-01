@@ -79,6 +79,49 @@ class IdempotenceTests(support.WorkspaceCase):
         third = self.record(pid, bid, REMOVED, received_on="2026-02-25")
         self.assertEqual(third["note"], "already recorded")
 
+    def test_same_template_after_the_case_changed_is_recorded(self) -> None:
+        # Filed, removal claim, recheck finds the listing (reopened), filed again, and the broker
+        # sends the same template: that is a new claim, not a duplicate of the first one.
+        pid, bid = self.seed()
+        template = "Your opt-out is complete. Your profile has been removed."
+        with ryd.connect(self.db, readonly=False) as con:
+            lid = con.execute(
+                "INSERT INTO listing (person_id, broker_id, url, status, created_at_utc, updated_at_utc) "
+                "VALUES (?, ?, 'https://example.com/people/sam', 'filed', 'x', 'x')", (pid, bid),
+            ).lastrowid
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, listing_id=lid,
+                                 received_on="2026-10-01", today=date(2026, 10, 1))
+            first = ryd_reply.record_reply(con, workspace=self.workspace, person_id=pid, broker_id=bid,
+                                           listing_id=lid, text=template, today=date(2026, 10, 10))
+            ryd_reply.recheck(con, case_id=first["case_id"], outcome="present", today=date(2026, 10, 20))
+            ryd_reply.open_filed(con, person_id=pid, broker_id=bid, listing_id=lid,
+                                 received_on="2026-10-25", today=date(2026, 10, 25))
+            before = con.execute("SELECT COUNT(*) FROM broker_reply").fetchone()[0]
+            again = ryd_reply.record_reply(con, workspace=self.workspace, person_id=pid, broker_id=bid,
+                                           listing_id=lid, text=template, today=date(2026, 11, 4))
+            row = dict(con.execute("SELECT * FROM broker_case WHERE id = ?", (first["case_id"],)).fetchone())
+            after = con.execute("SELECT COUNT(*) FROM broker_reply").fetchone()[0]
+            # Recorded again straight away, before anything changes the case: now a duplicate.
+            third = ryd_reply.record_reply(con, workspace=self.workspace, person_id=pid, broker_id=bid,
+                                           listing_id=lid, text=template, today=date(2026, 11, 4))
+        self.assertNotIn("note", again)
+        self.assertEqual(again["case_id"], first["case_id"])
+        self.assertEqual(row["status"], "claimed_removed")
+        self.assertEqual(row["recheck_due_on"], "2026-11-11")
+        self.assertEqual(after, before + 1)
+        self.assertEqual(third["note"], "already recorded")
+
+    def test_only_the_latest_reply_counts_as_a_duplicate(self) -> None:
+        pid, bid = self.seed()
+        ack = "We have received your request. Reference number 5."
+        first = self.record(pid, bid, ack)
+        self.record(pid, bid, "We could not find any record of you.", case_id=first["case_id"])
+        before = self.counts()
+        again = self.record(pid, bid, ack, case_id=first["case_id"])
+        self.assertNotIn("note", again)
+        self.assertEqual(again["status"], "waiting")
+        self.assertEqual(self.counts()[0], before[0] + 1)
+
     def test_a_different_message_is_still_recorded(self) -> None:
         pid, bid = self.seed()
         first = self.record(pid, bid, REMOVED)

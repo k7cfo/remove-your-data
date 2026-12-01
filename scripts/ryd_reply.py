@@ -1175,10 +1175,19 @@ def record_reply(
         listing_id=listing_id, request_id=request_id,
     )
     if existing:
-        seen = con.execute(
-            "SELECT evidence_path FROM broker_reply WHERE case_id = ? AND evidence_sha256 = ? ORDER BY id LIMIT 1",
-            (int(existing["id"]), sha256_text(text)),
+        # Only the latest reply can be repeated, and only while the case still holds the state
+        # that reply produced. After a recheck, re-file or another reply, the same template is news.
+        latest = con.execute(
+            "SELECT reply_class, also_json, evidence_sha256, evidence_path FROM broker_reply "
+            "WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+            (int(existing["id"]),),
         ).fetchone()
+        seen = None
+        if latest is not None and latest["evidence_sha256"] == sha256_text(text):
+            produced = status_for({"reply_class": latest["reply_class"],
+                                   "also_matched": json.loads(latest["also_json"] or "[]")})
+            if existing["status"] == produced and existing.get("reply_class") == latest["reply_class"]:
+                seen = latest
         corrected = bool(received_on) and parse_day(received_on).isoformat() != (existing.get("received_on") or "")
         if seen is not None and not corrected:
             # Same message again: nothing new to record, so no new rows and no
