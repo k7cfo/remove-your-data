@@ -2098,17 +2098,24 @@ def report_from_db(db: Path, person_id: int | None = None) -> dict[str, Any]:
 
 
 def mkdir_private(path: Path) -> None:
-    """mkdir -p; directories this call creates are 0700, existing ones are untouched."""
-    missing: list[Path] = []
-    cur = path
-    while not cur.exists() and cur not in missing:
-        missing.append(cur)
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    path.mkdir(parents=True, exist_ok=True)
-    for created in missing:
-        os.chmod(created, stat.S_IRWXU)
+    """mkdir -p; directories this call creates are 0700, existing ones are untouched.
+
+    Walks the path one component at a time, the way the OS resolves it, and chmods only a
+    directory its own os.mkdir made. Folding '..' first would be wrong both ways: for
+    "P/newdir/.." the old parent walk chmodded P itself, and a lexical abspath disagrees
+    with the OS when a component is a symlink.
+    """
+    cur = Path()
+    for part in Path(path).parts:
+        cur = cur / part
+        if cur.exists():
+            continue
+        try:
+            os.mkdir(cur, stat.S_IRWXU)
+        except FileExistsError:
+            continue
+        os.chmod(cur, stat.S_IRWXU)  # mkdir's mode is masked by the umask
+    path.mkdir(parents=True, exist_ok=True)  # raises if something on the way is not a directory
 
 
 def write_private_bytes(path: Path, data: bytes) -> None:
@@ -2133,7 +2140,11 @@ def write_private_text(path: Path, content: str) -> None:
 
 
 def check_out_path(out: Path, workspace: Path) -> None:
-    """Refuse an --out that would clobber the ledger (or its sidecars) or a directory."""
+    """Refuse an --out that is a symlink, a directory, or would clobber the ledger (or its sidecars)."""
+    if out.is_symlink():
+        # Checked up front: write_private_bytes would refuse it anyway, but only after
+        # law-request had already recorded the request.
+        raise ValueError(f"--out is a symlink; refusing to write through it: {out}")
     if out.is_dir():
         raise ValueError(f"--out is a directory: {out}")
     db = workspace / "takedown.db"

@@ -139,6 +139,45 @@ class OutPathSafetyTests(support.WorkspaceCase):
             n = con.execute("SELECT COUNT(*) FROM privacy_request").fetchone()[0]
         self.assertEqual(n, 0)
 
+    def test_law_request_symlinked_out_is_refused_before_anything_is_recorded(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            con.commit()
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("keep me")
+        link = self.workspace / "exports" / "req.txt"
+        link.symlink_to(victim)
+        argv = self.ws("law-request", "--person-id", str(pid), "--controller", "Acme", "--out", str(link))
+        for _ in range(2):  # a retry must not add a second request either
+            code, _, err = run(argv)
+            self.assertEqual(code, 1)
+            self.assertIn("symlink", err)
+        with ryd.connect(self.db, readonly=True) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM privacy_request").fetchone()[0], 0)
+        self.assertEqual(victim.read_text(), "keep me")
+
+    def test_check_out_path_refuses_any_symlink(self) -> None:
+        for target in (Path(os.devnull), Path(self.tmp.name) / "missing.txt"):
+            with self.subTest(target=str(target)):
+                link = Path(self.tmp.name) / f"link-{target.name}"
+                link.symlink_to(target)
+                with self.assertRaisesRegex(ValueError, "symlink"):
+                    ryd.check_out_path(link, self.workspace)
+
+    def test_dotdot_out_does_not_chmod_an_existing_directory(self) -> None:
+        base = Path(self.tmp.name) / "parent"
+        base.mkdir()
+        os.chmod(base, 0o755)
+        old = os.umask(0o022)
+        try:
+            code, _, err = run(self.ws("export", "--out", str(base / "newdir" / ".." / "report.html")))
+        finally:
+            os.umask(old)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(mode(base), 0o755)
+        self.assertEqual(mode(base / "report.html"), 0o600)
+        self.assertEqual(mode(base / "newdir"), 0o700)
+
     def test_report_image_error_wording(self) -> None:
         # ValueError from check_out_path keeps "error:"; an OSError on the write says "cannot write <path>".
         code, _, err = run(self.ws("report", "--image", "--backend", "stdlib")
