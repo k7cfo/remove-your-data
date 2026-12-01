@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -96,6 +97,76 @@ class HtmlParsingTests(unittest.TestCase):
             "--BND\nContent-Type: text/plain; charset=foo-bar\n\nWe have removed your listing.\n--BND--\n"
         ).encode("utf-8")
         self.assertIn("We have removed your listing.", ryd_reply.parse_eml(multi)[0])
+
+
+class HrefWhitespaceTests(unittest.TestCase):
+    """Browsers drop tab, CR and LF inside a URL, so the guard must judge the URL they would open."""
+
+    def rows_for(self, href: str) -> list:
+        raw = eml(f'<p>Please verify your email.</p><a href="{href}">Verify</a>', "text/html; charset=utf-8")
+        text, _domain = ryd_reply.parse_eml(raw)
+        return ryd_reply.check_links(text, ["https://www.spokeo.com/optout"])
+
+    def test_tab_entity_before_at_sign_is_judged_as_the_real_host(self) -> None:
+        rows = self.rows_for("https://www.spokeo.com&#9;@evil.example/verify?t=1")
+        self.assertTrue(rows)
+        self.assertEqual([r["host"] for r in rows], ["evil.example"])
+        self.assertFalse(any(r["ok_to_open"] for r in rows))
+
+    def test_newline_entity_inside_host_is_judged_as_the_real_host(self) -> None:
+        rows = self.rows_for("https://www.spokeo.com&#10;.evil.example/v2")
+        self.assertTrue(rows)
+        self.assertFalse(any(r["ok_to_open"] for r in rows))
+        self.assertTrue(all(ryd_reply.registrable(r["host"]) == "evil.example" for r in rows), rows)
+
+    def test_carriage_return_entity_is_stripped_too(self) -> None:
+        rows = self.rows_for("https://www.spokeo.com&#13;@evil.example/v3")
+        self.assertEqual([r["host"] for r in rows], ["evil.example"])
+        self.assertFalse(any(r["ok_to_open"] for r in rows))
+
+    def test_plain_broker_href_is_still_ok(self) -> None:
+        rows = self.rows_for("https://www.spokeo.com/verify?t=1&amp;u=2")
+        self.assertEqual([r["host"] for r in rows], ["spokeo.com"])
+        self.assertTrue(rows[0]["ok_to_open"])
+
+
+class HtmlParsingIsLinearTests(unittest.TestCase):
+    """Hostile HTML must not take quadratic time (the file cap is 2 MB)."""
+
+    def assert_fast(self, markup: str) -> None:
+        started = time.perf_counter()
+        ryd_reply._html_to_text(markup)
+        elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 0.5, f"{len(markup)} chars took {elapsed:.2f}s")
+
+    def test_many_open_brackets(self) -> None:
+        self.assert_fast("<" * (160 * 1024))
+
+    def test_many_unclosed_style_tags(self) -> None:
+        self.assert_fast("<style>" * (56 * 1024 // 7))
+
+    def test_many_unclosed_comments(self) -> None:
+        self.assert_fast("<!--" * (32 * 1024 // 4))
+
+    def test_unclosed_comment_script_and_style_hide_to_the_end(self) -> None:
+        for opener in ("<!-- ", "<script>", "<STYLE type='text/css'>"):
+            with self.subTest(opener=opener):
+                text, links = ryd_reply._html_to_text(
+                    f'<p>We have received your request.</p>{opener}<a href="https://evil.example/x">x</a> tail'
+                )
+                self.assertIn("We have received your request.", text)
+                self.assertNotIn("tail", text)
+                self.assertEqual(links, [])
+
+    def test_closed_blocks_are_removed_and_text_after_them_stays(self) -> None:
+        text, links = ryd_reply._html_to_text(
+            '<!-- <a href="https://evil.example/c">c</a> --><Script type="x">var a = "<a href=https://evil.example/s>";'
+            '</script ><style>p{}</style>after <a href="https://www.example.com/ok">ok</a><styles>kept</styles>'
+        )
+        self.assertEqual(links, ["https://www.example.com/ok"])
+        self.assertIn("after", text)
+        self.assertIn("kept", text)
+        self.assertNotIn("var a", text)
 
 
 class EmptyMessageTests(unittest.TestCase):

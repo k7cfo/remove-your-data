@@ -323,20 +323,67 @@ def status_for(result: dict[str, Any]) -> str:
 
 
 _HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
-_HTML_SKIP_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL)
+# [^<>] keeps the tag strip linear: a run of '<' with no '>' fails at once, not after a rescan.
+_TAG_RE = re.compile(r"<[^<>]*>")
+# Browsers drop these from a URL before they parse it, so the guard must drop them too.
+_URL_STRIP_RE = re.compile(r"[\t\n\r]")
 # A plain part shorter than this is often a stub ("view this email in an HTML client").
 STUB_PLAIN_CHARS = 200
+
+
+def _skip_hidden_html(markup: str) -> str:
+    """Drop <!-- -->, <script> and <style> blocks in one forward pass (linear time).
+
+    An unclosed one hides everything to the end of the text.
+    """
+    lower = markup.lower()
+
+    def name_ends(at: int) -> bool:  # like the regex \b after a tag name
+        return not (at < len(lower) and (lower[at].isalnum() or lower[at] == "_"))
+
+    out: list[str] = []
+    i = 0
+    while True:
+        j = lower.find("<", i)
+        if j < 0:
+            out.append(markup[i:])
+            break
+        end = -1
+        if lower.startswith("<!--", j):
+            close = lower.find("-->", j + 4)
+            end = len(markup) if close < 0 else close + 3
+        else:
+            for name in ("script", "style"):
+                after = j + 1 + len(name)
+                if lower.startswith(name, j + 1) and name_ends(after):
+                    close = lower.find("</" + name, after)
+                    while close >= 0 and not name_ends(close + 2 + len(name)):
+                        close = lower.find("</" + name, close + 1)
+                    gt = lower.find(">", close + 2 + len(name)) if close >= 0 else -1
+                    end = len(markup) if gt < 0 else gt + 1
+                    break
+        if end < 0:
+            out.append(markup[i:j + 1])
+            i = j + 1
+            continue
+        out.append(markup[i:j])
+        out.append(" ")
+        i = end
+        if i >= len(markup):
+            break
+    return "".join(out)
 
 
 def _html_to_text(markup: str) -> tuple[str, list[str]]:
     """Visible text with entities decoded, plus the http(s) href values the tags would have hidden."""
     links = []
-    markup = _HTML_SKIP_RE.sub(" ", markup)  # comments, scripts and styles are not visible links
+    markup = _skip_hidden_html(markup)  # comments, scripts and styles are not visible links
     for match in _HREF_RE.finditer(markup):
-        url = html.unescape(next(g for g in match.groups() if g is not None)).strip()
+        url = html.unescape(next(g for g in match.groups() if g is not None))
+        url = _URL_STRIP_RE.sub("", url).strip()
         if url.lower().startswith(("http://", "https://")) and url not in links:
             links.append(url)
-    text = re.sub(r"<[^>]+>", " ", markup)
+    text = _TAG_RE.sub(" ", markup)
     return html.unescape(text), links
 
 
