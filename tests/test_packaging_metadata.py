@@ -34,15 +34,24 @@ class PackagingMetadataTests(unittest.TestCase):
         names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
         self.assertIn(func, names)
 
-    def test_force_include_sources_exist(self) -> None:
-        inc = self.cfg["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-        self.assertTrue(inc)
+    def wheel(self) -> dict:
+        return self.cfg["tool"]["hatch"]["build"]["targets"]["wheel"]
+
+    def test_only_include_sources_exist(self) -> None:
+        inc = self.wheel()["only-include"]
+        self.assertIsInstance(inc, list)
         for src in inc:
             self.assertTrue((ROOT / src).exists(), src)
-        # data files the code reads via Path(__file__)/.. must ship at the same relative path
-        for needed in ("scripts", "laws/packs", "laws/templates", "templates", "references"):
+        # data files the code reads via Path(__file__)/.. ship at the same relative path
+        for needed in ("scripts", "laws/packs", "laws/templates", "laws/schema.json", "templates", "references"):
             self.assertIn(needed, inc)
-            self.assertEqual(inc[needed], needed)
+
+    def test_wheel_does_not_force_include(self) -> None:
+        # force-include ignores .gitignore, so a local takedown.db, leftovers.md or evidence
+        # file inside scripts/, references/ or laws/packs/ would ship in the wheel.
+        wheel = self.wheel()
+        self.assertFalse("only-include" in wheel and "force-include" in wheel)
+        self.assertNotIn("force-include", wheel)
 
 
 if __name__ == "__main__":

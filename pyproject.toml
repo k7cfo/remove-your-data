@@ -33,14 +33,10 @@ build-backend = "hatchling.build"
 
 # The code finds schema.sql, dashboard.css, laws/, templates/ and references/
 # through Path(__file__)/.., so the installed tree must keep the repo layout.
-[tool.hatch.build.targets.wheel.force-include]
-"scripts" = "scripts"
-"laws/packs" = "laws/packs"
-"laws/templates" = "laws/templates"
-"laws/schema.json" = "laws/schema.json"
-"templates" = "templates"
-"references" = "references"
-"STATUS.md" = "STATUS.md"
+# only-include (not force-include) so .gitignore still applies: a local
+# takedown.db, leftovers.md or evidence file never ships in the wheel.
+[tool.hatch.build.targets.wheel]
+only-include = ["scripts", "laws/packs", "laws/templates", "laws/schema.json", "templates", "references", "STATUS.md"]
 
 [tool.hatch.build.targets.sdist]
 exclude = ["docs/assets", ".claude", ".github"]
