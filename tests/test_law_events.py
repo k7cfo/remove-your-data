@@ -61,6 +61,41 @@ class ExtensionTests(LawEventCase):
         self.assertEqual(self.open_clocks(), [])
 
 
+class AppealExtensionTests(LawEventCase):
+    def appeal(self, received: str) -> int:
+        out = self.request(self.person(), received_on="2026-08-01")
+        appeal = ryd.create_law_appeal(self.con, out["id"], packs=PACKS)
+        ryd.law_request_event(self.con, appeal["id"], "received", received, packs=PACKS)
+        return appeal["id"]
+
+    def appeal_clocks(self, rid: int) -> list[tuple[str, str, str]]:
+        return [(r["role"], r["status"], r["due_at_utc"][:10]) for r in self.con.execute(
+            "SELECT p.role, c.status, c.due_at_utc FROM clock c JOIN privacy_request_clock p "
+            "ON p.clock_id = c.id WHERE p.request_id = ? ORDER BY c.id", (rid,))]
+
+    def test_a_late_appeal_extension_notice_is_refused(self) -> None:
+        # CO appeal received 2026-10-01: 45 calendar days, due 2026-11-15.
+        rid = self.appeal("2026-10-01")
+        with self.assertRaisesRegex(ValueError, "after the appeal response period; the original deadline stands"):
+            ryd.law_request_event(self.con, rid, "extended", "2026-11-25", packs=PACKS)
+        self.assertEqual(self.appeal_clocks(rid), [("appeal", "open", "2026-11-15")])
+        extended_on = self.con.execute("SELECT extended_on FROM privacy_request WHERE id = ?", (rid,)).fetchone()[0]
+        self.assertIsNone(extended_on)
+
+    def test_an_appeal_extension_noticed_on_the_due_date_counts(self) -> None:
+        rid = self.appeal("2026-10-01")
+        ryd.law_request_event(self.con, rid, "extended", "2026-11-15", packs=PACKS)
+        self.assertEqual(self.appeal_clocks(rid), [("appeal", "done", "2026-11-15"),
+                                                   ("appeal_extended", "open", "2027-01-14")])
+
+    def test_a_closed_appeal_cannot_be_extended(self) -> None:
+        rid = self.appeal("2026-10-01")
+        ryd.law_request_event(self.con, rid, "closed", "2026-10-20", packs=PACKS)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            ryd.law_request_event(self.con, rid, "extended", "2026-10-21", packs=PACKS)
+        self.assertEqual([c for c in self.appeal_clocks(rid) if c[1] == "open"], [])
+
+
 class RecordFilerTests(LawEventCase):
     def test_guardian_mode_needs_parent_of_minor_consent(self) -> None:
         adult = self.person(consent="authorized_agent", relationship="parent")

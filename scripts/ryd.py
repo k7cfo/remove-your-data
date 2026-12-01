@@ -2827,6 +2827,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
         if req["kind"] == "appeal":
             if not pack["clocks"]["appeal"].get("extension"):
                 raise ValueError(f"{pack['law']['name']} has no appeal extension")
+            # Like the original request: notice must come within the initial appeal period.
+            if day > laws.appeal_clock(pack, req["received_on"])["due"]:
+                raise ValueError("extension notice came after the appeal response period; "
+                                 "the original deadline stands")
             clocks = [laws.appeal_clock(pack, req["received_on"], extended=True)]
             replace = ("appeal",)
         else:
