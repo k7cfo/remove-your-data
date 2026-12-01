@@ -14,6 +14,85 @@ def cls(text: str) -> str:
     return ryd_reply.classify(text)["reply_class"]
 
 
+# One table, run together, so a fix for one phrasing cannot quietly break another.
+# Each row: a synthetic broker reply and the class it must get.
+REGRESSION_TABLE: tuple[tuple[str, str], ...] = (
+    # Boilerplate about deleted data, or a removal that is promised or conditional, is not a claim.
+    ("Thank you for contacting us. We have received your deletion request. "
+     "Please note that data that is deleted cannot be recovered.", "acknowledged"),
+    ("Your data is removed from our marketing lists within 10 business days.", "unknown"),
+    ("Your record is deleted only after you confirm via the link we sent.", "unknown"),
+    ("We received your request. Data that was deleted cannot be restored.", "acknowledged"),
+    ("Your data is deleted once our review is complete.", "unknown"),
+    ("Your record is deleted unless you object within 10 days.", "unknown"),
+    ("Your listing will be removed within 72 hours.", "unknown"),
+    ("Your profile is removed only if you click the confirmation link below.", "verify_link"),
+    ("We will notify you once your information has been removed.", "unknown"),
+    ("Your listing has not been removed.", "unknown"),
+    # Form nouns are asks again, unless the sentence acknowledges a form already sent.
+    ("Please complete our online opt-out form at https://example.com/optout.", "use_form"),
+    ("Opt-out requests must be submitted through our web form.", "use_form"),
+    ("Requests sent by email are not accepted; use the online form.", "use_form"),
+    ("We do not take removal requests by email. Please use our opt-out form.", "use_form"),
+    ("Please submit the web form on our site.", "use_form"),
+    ("Please fill out the form at https://example.com/privacy.", "use_form"),
+    ("Please visit our opt-out form to continue.", "use_form"),
+    ("We have received your online form submission. Reference number 123.", "acknowledged"),
+    ("We have received your web form submission. For more details see our FAQ.", "acknowledged"),
+    ("Thank you for submitting your request through our web form. Your ticket number is 4471.", "acknowledged"),
+    ("We have received your opt-out request and it is being processed. "
+     "For more information see our privacy policy.", "acknowledged"),
+    # Clear removal claims.
+    ("Your listing has been removed from our site.", "removed"),
+    ("Your listing was removed.", "removed"),
+    ("Your listing is removed.", "removed"),
+    ("Your profile is removed and will no longer appear in search results.", "removed"),
+    ("We have taken down your listing.", "removed"),
+    ("Your data was deleted successfully.", "removed"),
+    ("Your information has been deleted. Thank you.", "removed"),
+    ("After reviewing your request, we have removed your listing.", "removed"),
+    ("Your profile has been removed from our site. Your data has not been sold.", "removed"),
+    ("On Mon, Jan 5 2026, Broker <a@b.example> wrote:\n> quoted text\n\nYour listing has been removed.", "removed"),
+    # The other classes.
+    ("Your request has been received and is under review.", "acknowledged"),
+    ("We are reviewing your request and will respond within 45 days.", "acknowledged"),
+    ("We are unable to delete the information you asked about. Your request is denied.", "refused"),
+    ("We are not able to remove your listing.", "refused"),
+    ("We will not remove your record.", "refused"),
+    ("There is no record of that name.", "no_record"),
+    ("We were unable to locate a listing for this name.", "no_record"),
+    ("We cannot process your request without a copy of your government-issued ID.", "needs_id"),
+    ("We are unable to proceed without a copy of your driver's license.", "needs_id"),
+    ("Please send a copy of your passport.", "needs_id"),
+    ("Please do not send a copy of your passport.", "unknown"),
+    ("Click this link to verify your email and confirm your opt-out.", "verify_link"),
+    ("Enter the verification code we sent to finish.", "verify_link"),
+    ("We need more information to find the right profile.", "needs_more_info"),
+    ("Could you send more details about which profile?", "needs_more_info"),
+    ("Your message was not delivered. This is a permanent error.", "bounced"),
+    ("Thanks for the note about the weather.", "unknown"),
+    ("This call has no recording.", "unknown"),
+)
+
+
+class RegressionTableTests(unittest.TestCase):
+    def test_every_row_together(self) -> None:
+        wrong = [(text, want, cls(text)) for text, want in REGRESSION_TABLE if cls(text) != want]
+        self.assertEqual(wrong, [])
+        self.assertGreaterEqual(len(REGRESSION_TABLE), 45)
+
+    def test_non_claims_keep_their_follow_up(self) -> None:
+        # A false removal claim would drop the statutory follow-up for a recheck.
+        for text in (
+            "Thank you for contacting us. We have received your deletion request. "
+            "Please note that data that is deleted cannot be recovered.",
+            "Your data is removed from our marketing lists within 10 business days.",
+            "Your record is deleted only after you confirm via the link we sent.",
+        ):
+            got = ryd_reply.classify(text)
+            self.assertNotEqual(ryd_reply.status_for(got), "claimed_removed", text)
+
+
 class AcknowledgementBoilerplateTests(unittest.TestCase):
     def test_boilerplate_does_not_hijack_an_acknowledgement(self) -> None:
         for text in (

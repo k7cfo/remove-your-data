@@ -53,9 +53,26 @@ _FORM_NOUNS = (
     "opt-out form", "opt out form", "online form", "web form", "privacy request form",
     "suppression form", "form",
 )
-_FORM_PHRASES = tuple(
+# The form nouns master matched on their own still count as an ask ("please complete our online
+# opt-out form", "requests must be submitted through our web form"), unless the sentence
+# acknowledges a form already sent (see _FORM_ACK).
+_FORM_BARE = (
+    "opt-out form", "opt out form", "please use our form", "use the form", "online form",
+    "privacy request form", "submit the form", "web form", "suppression form",
+)
+_FORM_PHRASES = tuple(dict.fromkeys(_FORM_BARE + tuple(
     f"{ask} {det} {noun}" for ask in _FORM_ASKS for det in _FORM_DETS for noun in _FORM_NOUNS
-) + ("use the form",)
+)))
+
+# "Your <thing> was/is/has been removed/deleted" is a removal claim only in a sentence with no
+# condition, promise or limit in it (see _REMOVAL_CONDITION). Bare "is removed"/"is deleted" are
+# not phrases: "data that is deleted cannot be recovered" is boilerplate, not a claim.
+_REMOVAL_SUBJECTS = ("listing", "profile", "record", "information", "data", "page")
+_REMOVAL_CLAIMS = tuple(
+    f"your {noun} {verb} {done}"
+    for noun in _REMOVAL_SUBJECTS for verb in ("was", "is", "has been") for done in ("removed", "deleted")
+)
+_CONDITIONAL_REMOVAL = frozenset(_REMOVAL_CLAIMS + ("was removed", "was deleted"))
 
 # First matching class wins. Phrases are lowercase and match whole words only.
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -140,9 +157,8 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "request has been completed",
         "erasure is complete",
         "was removed",
-        "is removed",
         "was deleted",
-        "is deleted",
+        *_REMOVAL_CLAIMS,
         "have taken down",
         "has been taken down",
         "have been taken down",
@@ -304,6 +320,15 @@ _FUTURE_CUE = re.compile(
     r"\b(?:once|when|until|if|as soon as|will be|will notify|will let you know|"
     r"will confirm|will send|so that)\b"
 )
+# Any of these in the sentence makes "your data is deleted" a promise, a condition or a limit.
+_REMOVAL_CONDITION = re.compile(
+    r"\b(?:within|only after|once|until|cannot be|can't be|will be|after you|if you|unless|may be)\b"
+)
+# A form sentence that acknowledges a form already sent is not an ask to use one.
+_FORM_ACK = re.compile(
+    r"\b(?:received|submission|thank you for submitting|"
+    r"(?:you|was|were|been|have|has|already|you've) submitted)\b"
+)
 _NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|nor)\b")
 _SENTENCE_END = re.compile(r"[.!?;](?:\s|$)")
 WINDOW = 40
@@ -334,14 +359,18 @@ def _sentence_bounds(low: str, start: int, end: int) -> tuple[int, int]:
     return left, (nxt.start() + 1 if nxt else len(low))
 
 
-def _hit_ok(cls: str, low: str, start: int, end: int) -> bool:
+def _hit_ok(cls: str, low: str, start: int, end: int, phrase: str = "") -> bool:
     """False when this occurrence is negated, conditional, or a promise about the future."""
-    if cls not in ("removed", "needs_id"):
+    if cls not in ("removed", "needs_id", "use_form"):
         return True
     left, right = _sentence_bounds(low, start, end)
     before = low[max(left, start - WINDOW):start]
+    if cls == "use_form":
+        return _FORM_ACK.search(low[left:right]) is None
     if cls == "removed":
-        if any(phrase in low[left:right] for phrase in REMOVED_BLOCK):
+        if any(block in low[left:right] for block in REMOVED_BLOCK):
+            return False
+        if phrase in _CONDITIONAL_REMOVAL and _REMOVAL_CONDITION.search(low[left:right]):
             return False
         return _FUTURE_CUE.search(before) is None
     return _NEGATED_ID.search(before) is None
@@ -353,7 +382,7 @@ def classify(text: str) -> dict[str, Any]:
     hits: list[tuple[str, str]] = []
     for cls, phrases in RULES:
         for phrase in phrases:
-            if any(_hit_ok(cls, low, m.start(), m.end()) for m in _phrase_rx(phrase).finditer(low)):
+            if any(_hit_ok(cls, low, m.start(), m.end(), phrase) for m in _phrase_rx(phrase).finditer(low)):
                 hits.append((cls, phrase))
     if not hits:
         return {
@@ -369,7 +398,7 @@ def classify(text: str) -> dict[str, Any]:
         for cls, phrase in hits:
             if cls in spans:
                 for m in _phrase_rx(phrase).finditer(low):
-                    if _hit_ok(cls, low, m.start(), m.end()):
+                    if _hit_ok(cls, low, m.start(), m.end(), phrase):
                         spans[cls].append(_sentence_bounds(low, m.start(), m.end()))
         id_shares_removal = any(b in spans["removed"] for b in spans["needs_id"])
     matched = [phrase for cls, phrase in hits if cls == winner]
