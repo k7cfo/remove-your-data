@@ -3,6 +3,7 @@
 """The reply loop defaults to the local calendar day, like the law commands. Synthetic people only."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import time
@@ -114,6 +115,49 @@ class LocalTodayTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             rc, out, _err = _cli("recheck", "--workspace", str(ws), "--case-id", "1", "--outcome", "present")
             self.assertEqual(rc, 0)
+
+    def test_recap_and_report_queue_use_the_same_local_day_as_next(self) -> None:
+        # Pick a zone whose calendar day differs from the UTC day right now, then put the case's
+        # due date on the earlier of the two: one clock calls it overdue and the other does not.
+        tmp = tempfile.TemporaryDirectory(prefix="ryd-today-")
+        self.addCleanup(tmp.cleanup)
+        ws = Path(tmp.name) / "ws"
+        db = ryd.init_workspace(ws)
+        for zone in (EAST, WEST):
+            with _Zone(zone):
+                local, utc = date.today(), datetime.now(timezone.utc).date()
+                if local != utc:
+                    break
+        self.assertNotEqual(local, utc)
+        due = min(local, utc)
+        anchor = date.fromordinal(due.toordinal() - 45)
+        with ryd.connect(db, readonly=False) as con:
+            pid = _person(con)
+            bid = _broker(con)
+            out = ryd_reply.open_filed(con, person_id=pid, broker_id=bid, received_on="2026-01-05",
+                                       today=date(2026, 1, 6))
+            # An escalation wait counts from its own anchor, so the due date does not depend on a pack.
+            con.execute(
+                "UPDATE broker_case SET silence_rung = 1, wait_anchor = ?, wait_days = 45, "
+                "wait_day_type = 'calendar' WHERE id = ?", (anchor.isoformat(), out["case_id"]),
+            )
+            con.commit()
+        expected = 1 if local > due else 0
+        with _Zone(zone):
+            self.assertEqual(date.today(), local)
+            with ryd.connect(db, readonly=True) as con:
+                report_queue = ryd.load_report(con, pid)["queue"]
+            rc, recap, _err = _cli("recap", "--workspace", str(ws), "--json")
+            self.assertEqual(rc, 0)
+            rc, nxt, _err = _cli("next", "--workspace", str(ws), "--json")
+            self.assertEqual(rc, 0)
+        recap_counts = json.loads(recap)["next_counts"]
+        next_queue = json.loads(nxt)
+        self.assertEqual(report_queue["as_of"], local.isoformat())
+        self.assertEqual(next_queue["as_of"], local.isoformat())
+        self.assertEqual(report_queue["counts"]["overdue"], expected)
+        self.assertEqual(next_queue["counts"]["overdue"], expected)
+        self.assertEqual(recap_counts["overdue"], expected)
 
 
 if __name__ == "__main__":

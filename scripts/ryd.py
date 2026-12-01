@@ -1119,7 +1119,8 @@ def load_report(
         "drop_filed": drop_filed,
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": sum(1 for row in emails if not row["handled"]),
-        "queue": _safe_queue(con, pid, now.date()),
+        # The person's calendar day, the same one `next` plans with, not the UTC date.
+        "queue": _safe_queue(con, pid, local_today()),
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
             not in (None, "0", "")
