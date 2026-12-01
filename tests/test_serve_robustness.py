@@ -72,6 +72,28 @@ class BindTests(support.WorkspaceCase):
             thread.join(timeout=2)
 
 
+class PortZeroBannerTests(support.WorkspaceCase):
+    def test_banner_shows_the_port_the_os_bound(self) -> None:
+        class Bound(Exception):
+            pass
+
+        seen: list = []
+
+        def stop_instead_of_serving(httpd) -> None:
+            seen.append(httpd.server_address[1])
+            httpd.server_close()
+            raise Bound
+
+        err = io.StringIO()
+        with mock.patch.object(ryd.ThreadingHTTPServer, "serve_forever", stop_instead_of_serving), \
+                contextlib.redirect_stderr(err), self.assertRaises(Bound):
+            ryd.serve(self.db, "127.0.0.1", 0)
+        self.assertEqual(len(seen), 1)
+        self.assertNotEqual(seen[0], 0)
+        self.assertIn(f"Dashboard http://127.0.0.1:{seen[0]}/", err.getvalue())
+        self.assertNotIn("127.0.0.1:0/", err.getvalue())
+
+
 class SampleFlagTests(support.WorkspaceCase):
     def test_real_data_from_the_cli_clears_the_demo_flag(self) -> None:
         with self.connect() as con:

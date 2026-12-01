@@ -2345,6 +2345,7 @@ def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> Non
     except (OSError, OverflowError) as exc:
         print(f"Cannot listen on {host}:{port}: {exc}", file=sys.stderr)
         sys.exit(2)
+    port = httpd.server_address[1]  # --port 0 lets the OS pick; show the port it picked
     shown = f"[{host}]" if ":" in host else host
     print(f"Dashboard http://{shown}:{port}/  (db {db})", file=sys.stderr)
     httpd.serve_forever()
