@@ -70,7 +70,7 @@ def fromiso(raw: str) -> datetime:
 
 
 def _parse(iso: str | None) -> datetime | None:
-    if not iso:
+    if not isinstance(iso, str) or not iso:  # a BLOB or number in a date column is no date
         return None
     try:
         dt = fromiso(iso.strip().replace("Z", "+00:00"))

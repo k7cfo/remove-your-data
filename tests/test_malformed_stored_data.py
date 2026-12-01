@@ -3,6 +3,7 @@
 """One bad stored value must not break the dashboard or the card. Synthetic data only."""
 from __future__ import annotations
 
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -44,6 +45,51 @@ class MalformedStoredDataTests(support.WorkspaceCase):
             self.assertEqual([v["vendor"] for v in model["vendors"]], ["Unknown vendor"], name)
             self.assertEqual(model["vendors"][0]["next_due"], "2030-01-01T00:00:00Z")
             self.assertIn("| Unknown vendor |", rr.render_md(model))
+
+
+class BlobStoredDataTests(support.WorkspaceCase):
+    """SQLite lets any column hold a BLOB; a byte value must render, not raise."""
+
+    def seed(self, sql: str) -> None:
+        with self.connect() as con:
+            ryd.seed_demo(con)
+            con.execute(sql)
+            con.commit()
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(support.REPO / "scripts" / "ryd.py"), *args, "--workspace", str(self.workspace)],
+            cwd=support.REPO, text=True, capture_output=True, check=False,
+        )
+
+    def test_parsers_and_url_check_reject_non_text(self) -> None:
+        for value in (b"\x00", b"2025-01-01T00:00:00Z", 20250101, 1.5):
+            with self.subTest(value=value):
+                self.assertIsNone(ryd.parse_utc(value))
+                self.assertIsNone(rr._parse(value))
+                self.assertFalse(ryd.safe_http_url(value))
+                self.assertIn("<td", ryd.cell(value, url=True))
+        self.assertNotIn("href", ryd.cell(b"https://example.invalid/x", url=True))
+
+    def test_blob_due_at_does_not_break_recap_or_any_report_format(self) -> None:
+        self.seed("UPDATE clock SET due_at_utc = X'00'")
+        for args in (("recap",), ("report",), ("report", "--text"), ("report", "--json"), ("report", "--image"), ("next",)):
+            with self.subTest(args=args):
+                run = self.cli(*args)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
+    def test_blob_listing_url_does_not_break_the_dashboard_or_export(self) -> None:
+        self.seed("UPDATE listing SET url = X'00' WHERE id = (SELECT MIN(id) FROM listing)")
+        with self.connect(readonly=True) as con:
+            report = ryd.load_report(con, None)
+        for live in (True, False):
+            with self.subTest(live=live):
+                page = ryd.render_html(report, live=live)
+                self.assertIn('class="item-url"', page)
+        run = self.cli("export")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.cli("report").returncode, 0)
 
 
 class TimestampTests(unittest.TestCase):

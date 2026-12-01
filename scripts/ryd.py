@@ -118,7 +118,7 @@ def utc_iso(dt: datetime | None = None) -> str:
 
 
 def parse_utc(value: str | None) -> datetime | None:
-    if not value:
+    if not isinstance(value, str) or not value:  # a BLOB or number in a date column is no date
         return None
     raw = value.strip().replace("Z", "+00:00")
     try:
@@ -1176,7 +1176,7 @@ def cell(value: Any, url: bool = False) -> str:
     if value is None or value == "":
         return "<td class='empty'>—</td>"
     text = str(value)
-    if url and safe_http_url(text):
+    if url and isinstance(value, str) and safe_http_url(value):
         return (
             f'<td><a href="{escape(text, quote=True)}" rel="noreferrer noopener">'
             f"{escape(text)}</a></td>"
@@ -1185,6 +1185,8 @@ def cell(value: Any, url: bool = False) -> str:
 
 
 def safe_http_url(value: str) -> bool:
+    if not isinstance(value, str):  # a BLOB url is shown as text, never linked
+        return False
     try:
         parsed = urlparse(value.strip())
         return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
@@ -1241,16 +1243,23 @@ def status_bar(counts: dict[str, int], total: int) -> str:
     return '<div class="bar">' + "".join(parts) + "</div>"
 
 
+def _as_text(value: Any) -> str:
+    """A stored value as display text; SQLite can hand back a BLOB (bytes) or a number."""
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
 def listing_cards(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return '<p class="none">No listings yet.</p>'
     bits = ['<div class="list">']
     for row in rows:
-        status = row["status"]
-        broker = escape(row["broker"] or "Unknown")
-        url = row["url"] or ""
+        status = _as_text(row["status"])
+        broker = escape(_as_text(row["broker"]) or "Unknown")
+        url = _as_text(row["url"])
         meta = " · ".join(
-            part for part in (row.get("pii_shown"), row.get("request_id")) if part
+            _as_text(part) for part in (row.get("pii_shown"), row.get("request_id")) if part
         )
         if safe_http_url(url):
             url_html = (
