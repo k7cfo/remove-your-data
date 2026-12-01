@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
@@ -452,6 +453,119 @@ class AddListingTests(WorkspaceCase):
         self.assertEqual(card.returncode, 0, card.stderr)
         self.assertIn('"vendor": "Whitepages"', card.stdout)
         self.assertNotIn("Dolores-Quimby", card.stdout)
+
+
+class ListingCaseAgreementTests(unittest.TestCase):
+    """The report's listing row and the reply case for one broker must move together.
+
+    The documented commands record a listing, then file with person + broker and no
+    --listing-id. One listing for that broker is unambiguous. Several stay untied.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="ryd-link-")
+        self.ws = Path(self.tmp.name) / "ws"
+        self.script = str(REPO / "scripts" / "ryd.py")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, self.script, *args, "--workspace", str(self.ws)],
+            cwd=REPO, text=True, capture_output=True, check=False,
+        )
+
+    def ready(self) -> None:
+        self.assertEqual(self.cli("init").returncode, 0)
+        added = self.cli(
+            "add-primary", "--name", "Jane_Q_Testcase", "--country", "US", "--region", "GA",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        done = self.cli("intake-complete", "--person-id", "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_sole_listing_is_filed_with_the_case_then_gone_after_recheck(self) -> None:
+        self.ready()
+        listing = self.cli(
+            "add-listing", "--person-id", "1", "--broker", "ExampleBroker",
+            "--url", "https://example.com/jane", "--status", "found",
+        )
+        self.assertEqual((listing.returncode, listing.stdout), (0, "1\n"), listing.stderr)
+        received = date.today().isoformat()
+        filed = self.cli(
+            "reply", "--person-id", "1", "--broker", "ExampleBroker",
+            "--received", received, "--filed",
+        )
+        self.assertEqual(filed.returncode, 0, filed.stderr)
+        self.assertIn("filed -> waiting", filed.stdout)
+        again = self.cli(
+            "reply", "--person-id", "1", "--broker", "ExampleBroker",
+            "--received", received, "--filed",
+        )
+        self.assertEqual(again.returncode, 0, again.stderr)
+        report = self.cli("report", "--no-emoji")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("1 in progress", report.stdout)
+        self.assertIn("| [>] | ExampleBroker | Filed |", report.stdout)
+        self.assertIn("1 waiting on a broker", report.stdout)
+        self.assertNotIn("not yet filed", report.stdout)
+        self.assertNotIn("example.com", report.stdout)
+        db = self.ws / "takedown.db"
+        con = sqlite3.connect(db)
+        try:
+            status = con.execute("SELECT status FROM listing WHERE id = 1").fetchone()[0]
+            cases = con.execute(
+                "SELECT listing_id, status FROM broker_case ORDER BY id"
+            ).fetchall()
+        finally:
+            con.close()
+        self.assertEqual(status, "filed")
+        self.assertEqual(cases, [(1, "waiting")])
+        checked = self.cli("recheck", "--case-id", "1", "--outcome", "missing")
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertIn("-> gone", checked.stdout)
+        after = self.cli("report", "--no-emoji")
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertIn("1 listings: 1 gone.", after.stdout)
+        self.assertIn("1 confirmed gone", after.stdout)
+        self.assertIn("| [v] | ExampleBroker | Gone |", after.stdout)
+        self.assertNotIn("not yet filed", after.stdout)
+        self.assertNotIn("Found", after.stdout)
+        self.assertNotIn("example.com", after.stdout)
+        con = sqlite3.connect(db)
+        try:
+            status = con.execute("SELECT status FROM listing WHERE id = 1").fetchone()[0]
+            linked = con.execute(
+                "SELECT listing_id, status FROM broker_case WHERE id = 1"
+            ).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(status, "gone")
+        self.assertEqual(tuple(linked), (1, "gone"))
+
+    def test_several_listings_for_one_broker_stay_untied(self) -> None:
+        self.ready()
+        for url in ("https://example.com/jane", "https://example.com/jane-other"):
+            added = self.cli(
+                "add-listing", "--person-id", "1", "--broker", "ExampleBroker", "--url", url,
+            )
+            self.assertEqual(added.returncode, 0, added.stderr)
+        filed = self.cli(
+            "reply", "--person-id", "1", "--broker", "ExampleBroker",
+            "--received", date.today().isoformat(), "--filed",
+        )
+        self.assertEqual(filed.returncode, 0, filed.stderr)
+        con = sqlite3.connect(self.ws / "takedown.db")
+        try:
+            statuses = [row[0] for row in con.execute("SELECT status FROM listing ORDER BY id")]
+            linked = con.execute("SELECT listing_id FROM broker_case").fetchone()[0]
+            ncases = con.execute("SELECT COUNT(*) FROM broker_case").fetchone()[0]
+        finally:
+            con.close()
+        self.assertEqual(statuses, ["found", "found"])
+        self.assertIsNone(linked)
+        self.assertEqual(ncases, 1)
 
 
 class CliSmokeTests(unittest.TestCase):
