@@ -12,14 +12,14 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | --- | --- | --- |
 | Whitepages | https://www.whitepages.com/suppression-requests | Often verifies with an automated phone call. Extra profiles per old address. Property Intel: email privacyrequest@. Auto-replies may omit California; reply on the same thread (CCPA/CPRA/Delete Act). A same-thread follow-up can mint a new Zendesk number; treat as the same request, do not reply again. |
 | Spokeo | https://www.spokeo.com/optout | Paste profile URL. Keep request id. Consumer inbox; some agent domains rejected. Drop window often 24–48h. |
-| BeenVerified | https://www.beenverified.com/app/optout/search | Email verify. |
+| BeenVerified | https://www.beenverified.com/svc/optout/search/ | Email verify. Old `/app/optout/search` redirects here (2026-11-30). |
 | TruePeopleSearch | https://www.truepeoplesearch.com/removal | Datacenter IP often 403. File FastPeopleSearch too. `truepeoplesearch.net` is a different host; opt-out can be a Google Form that needs a signed-in consumer Google account. |
 | FastPeopleSearch | https://www.fastpeoplesearch.com/removal | Same operator family as TruePeopleSearch. |
 | FastBackgroundCheck | https://www.fastbackgroundcheck.com/opt-out | Sister of FastPeopleSearch. Datacenter curl often CF challenge; non-curl fetch can read pages. Opt-out = name+email+captcha then emailed form (~3 days). Relative pages can reprint subject phones. |
 | Radaris | https://radaris.com/control/privacy | Confirm email required. Recheck name-index and regional mirrors. |
 | Open Data USA | origin parked | **defunct.** No MX for `optout@`. Cancel the letter. Leftover SERP last-step. |
 | PeopleFinders | https://www.peoplefinders.com/opt-out | Public form may be Turnstile-blocked; `privacy@` has bounced. Log and move. |
-| USPhoneBook | https://www.usphonebook.com/opt-out | Reverse-phone. Profile URLs 403 from datacenters; verify drops on every name-index `?page=N`. A processed opt-out can also clear FastBackgroundCheck within ~3 days; recheck FBC first. |
+| USPhoneBook | https://www.usphonebook.com/removal | Old `/opt-out` redirects here (2026-11-30). Reverse-phone. Profile URLs 403 from datacenters; verify drops on every name-index `?page=N`. A processed opt-out can also clear FastBackgroundCheck within ~3 days; recheck FBC first. |
 | MyLife | https://www.mylife.com/privacyrequest | Slow. Jotforms can disappear; do not send ID alone. A 410 can still SERP; dropped pages can reappear in Bing/Yahoo. Atlassian support can confirm account + published-profile deletion and quote 3–5 business days for a full purge; origin can go 404. Watch 24–72h. Do not file SERP while leftover origins are still live. |
 | Nuwber | https://nuwber.com/optout | |
 | ThatsThem | https://thatsthem.com/optout | |
@@ -30,11 +30,11 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | Addresses.com / AnyWho / 411 | site privacy / opt-out | Directory leftovers. |
 | ContactOut | https://contactout.com/optout | CA-registered B2B finder. `/optout` is email-verify + Turnstile; datacenter often fails. Fallback `support@contactout.com`. Do not loop Turnstile. |
 | PublicDataUSA | — | **defunct.** No DNS for `publicdatausa.com` (2026-09-01). Distinct from Open Data USA. |
-| PeekYou | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | `www.peekyou.com` has no A. 403 from datacenter. Fallback `ccpa@peekyou.com`. |
+| PeekYou | — | **defunct.** `peekyou.com` now shows an Atlas Data Privacy Corporation "Domain Update" notice and no opt-out form (checked 2026-11-30). Old path: https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ |
 | CheckPeople | https://www.checkpeople.com/do-not-sell-info | `support@` can confirm expunge while the public URL lags or stays CF-blocked ~48h. After that, a Google name-index `/name/…` snippet can still show PII while origin is CF. Do not refile. SERP last-step. |
 | National Public Data | https://nationalpublicdata.com/optout.html | Unique `/people/…` URL required. `/optout.html` is Turnstile; datacenter often fails. One try. Fallback `support@nationalpublicdata.com` with the profile URL. Vendor confirm can cover unique + name-index; watch 24–72h for reappear. Do not file SERP while leftover origins are still live. |
-| PeopleSmart | https://www.peoplesmart.com/optout | 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
-| SmartBackgroundChecks | https://www.smartbackgroundchecks.com/optout | Email verify. Live 200 on 2026-09-01. |
+| PeopleSmart | https://www.peoplesmart.com/svc/optout/search/ | Old `/optout` redirects here (2026-11-30). 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
+| SmartBackgroundChecks | https://www.smartbackgroundchecks.com/remove | Email verify. Live 200 on 2026-09-01. |
 | SearchPeopleFree | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |
 | PeopleSearchNow | https://www.peoplesearchnow.com/opt-out | 403 from datacenter. |
 | InfoTracer | https://infotracer.com/optout/ | Email verify; often 24–48h. Live 200 on 2026-09-01. |
@@ -51,7 +51,7 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | Broker | Opt-out | Notes |
 | --- | --- | --- |
 | Acxiom | https://www.acxiom.com/optout/ | Identity-gated. Not a single-form POST. |
-| LexisNexis people search | https://optout.lexisnexis.com/ | Not a credit freeze. |
+| LexisNexis people search | https://consumer.risk.lexisnexis.com/opt | Not a credit freeze. |
 | Clearbit | — | Old `/opt-out` 404. Use HubSpot. |
 | HubSpot (Clearbit dataset) | https://www.hubspot.com/hubspot-privacy-preferences | Delete from HubSpot’s commercial dataset. |
 | ZoomInfo | https://privacy.zoominfo.com/ | Email-verify. Not a bare POST. |

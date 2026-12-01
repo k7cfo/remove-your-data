@@ -7,12 +7,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import io
 import json
 import os
+import re
+import socket
 import sqlite3
 import stat
 import sys
+from contextlib import closing
+import unicodedata
+import zoneinfo
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +51,14 @@ REGION_ANCHORS = (
 )
 RELATIONSHIPS = ("self", "spouse", "partner", "child", "parent", "other")
 CONSENT = ("self", "parent_of_minor", "authorized_agent", "unconfirmed")
+# Allow-list used by every consent gate: anything else (typos, case, blanks,
+# NULL) counts as not consented. Keep in sync with ryd_reply.CONSENT_OK.
+CONSENT_OK = ("self", "parent_of_minor", "authorized_agent")
+
+
+def consent_ok(basis: object) -> bool:
+    """True only for an exact, known consented basis; fails closed otherwise."""
+    return basis in CONSENT_OK
 IDENT_KINDS = (
     "name",
     "alias",
@@ -111,31 +126,64 @@ def utcnow() -> datetime:
 
 
 def utc_iso(dt: datetime | None = None) -> str:
-    return (dt or utcnow()).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dt = dt or utcnow()
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def parse_utc(value: str | None) -> datetime | None:
-    if not value:
+    if not isinstance(value, str) or not value:  # a BLOB or number in a date column is no date
         return None
-    raw = value.strip().replace("Z", "+00:00")
+    raw = value.strip().replace("Z", "+00:00").replace("z", "+00:00")
     try:
-        dt = datetime.fromisoformat(raw)
-    except ValueError:
+        dt = _report_module().fromiso(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+
+
+def is_paused(settings: dict[str, str]) -> bool:
+    return _report_module().is_paused(settings)
+
+
+class ClosingConnection(sqlite3.Connection):
+    """``with connect(...) as con`` commits or rolls back, then closes.
+
+    Plain sqlite3 connections only end the transaction on ``with`` exit and stay
+    open until garbage collection, which leaks file handles in ``serve``.
+    """
+
+    def __exit__(self, *exc: Any) -> bool:
+        try:
+            return bool(super().__exit__(*exc))
+        finally:
+            self.close()
 
 
 def connect(db: Path, readonly: bool) -> sqlite3.Connection:
+    # sqlite3.connect creates an empty file for a missing path; refuse instead so
+    # a mistyped --workspace never leaves a stray 0-byte takedown.db behind.
+    if not db.exists():
+        raise FileNotFoundError(
+            f"No workspace database at {db}. Run: ryd.py init --workspace {db.parent}"
+        )
     if readonly:
         uri = db.resolve().as_uri() + "?mode=ro"
-        con = sqlite3.connect(uri, uri=True)
+        con = sqlite3.connect(uri, uri=True, factory=ClosingConnection)
     else:
-        con = sqlite3.connect(db)
+        con = sqlite3.connect(db, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
+
+
+def begin_write(con: sqlite3.Connection) -> None:
+    """Take the write lock before a check-then-insert, so two writers cannot both pass the check."""
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
 
 
 def table_cols(con: sqlite3.Connection, table: str) -> set[str]:
@@ -164,6 +212,32 @@ def schema_create_table(sql: str, name: str) -> str:
     raise RuntimeError(f"unclosed CREATE TABLE {name}")
 
 
+def rebuild_table(con: sqlite3.Connection, sql: str, name: str) -> None:
+    """Recreate ``name`` from schema.sql, keeping rows and child foreign keys.
+
+    ``ALTER TABLE x RENAME`` rewrites foreign keys in child tables to follow
+    the renamed table, so renaming the old table out of the way leaves the
+    children pointing at a table that is then dropped. Build the new table
+    under a temporary name and rename it into place instead.
+    """
+    cols = ", ".join(sorted(table_cols(con, name)))
+    con.commit()
+    con.execute("PRAGMA foreign_keys = OFF")
+    con.execute("PRAGMA legacy_alter_table = ON")
+    try:
+        tmp = f"{name}_new"
+        con.execute(f"DROP TABLE IF EXISTS {tmp}")
+        stmt = schema_create_table(sql, name)
+        con.execute(stmt.replace(f"CREATE TABLE {name}", f"CREATE TABLE {tmp}", 1))
+        con.execute(f"INSERT INTO {tmp} ({cols}) SELECT {cols} FROM {name}")
+        con.execute(f"DROP TABLE {name}")
+        con.execute(f"ALTER TABLE {tmp} RENAME TO {name}")
+        con.commit()
+    finally:
+        con.execute("PRAGMA legacy_alter_table = OFF")
+        con.execute("PRAGMA foreign_keys = ON")
+
+
 def rebuild_clock_kinds(con: sqlite3.Connection, sql: str) -> None:
     row = con.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='clock'"
@@ -171,10 +245,19 @@ def rebuild_clock_kinds(con: sqlite3.Connection, sql: str) -> None:
     current = (row[0] if row else "") or ""
     if "relist_90d" in current:
         return
-    con.execute("ALTER TABLE clock RENAME TO clock_rebuild")
-    con.execute(schema_create_table(sql, "clock"))
-    con.execute("INSERT INTO clock SELECT * FROM clock_rebuild")
-    con.execute("DROP TABLE clock_rebuild")
+    rebuild_table(con, sql, "clock")
+
+
+def repair_clock_children(con: sqlite3.Connection, sql: str) -> None:
+    """Fix tables an earlier migration left pointing at the dropped clock_rebuild."""
+    broken = [
+        r[0]
+        for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%clock_rebuild%'"
+        )
+    ]
+    for name in broken:
+        rebuild_table(con, sql, name)
 
 
 def load_dead_urls() -> list[tuple[str, str]]:
@@ -187,11 +270,50 @@ def load_dead_urls() -> list[tuple[str, str]]:
         cols = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cols) < 2:
             continue
-        key = cols[0].strip().replace("`", "")
+        key = cols[0].replace("`", "").replace("*", "").strip()
         if not key or key.lower().startswith("url") or set(key) <= set("-: "):
             continue
         rows.append((key, cols[1]))
     return rows
+
+
+VIEW_STMT = re.compile(
+    r"CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+AS\b.*?;", re.IGNORECASE | re.DOTALL
+)
+
+
+def schema_views(sql: str) -> dict[str, str]:
+    """Each CREATE VIEW statement in the schema text, keyed by view name."""
+    return {m.group(1): m.group(0) for m in VIEW_STMT.finditer(sql)}
+
+
+def _view_text(stmt: str | None) -> str:
+    """Whitespace-normalised view SQL, comparable with sqlite_master.sql."""
+    if not stmt:
+        return ""
+    stmt = re.sub(r"\bIF\s+NOT\s+EXISTS\s+", "", stmt, flags=re.IGNORECASE)
+    return " ".join(stmt.rstrip().rstrip(";").split())
+
+
+def refresh_views(con: sqlite3.Connection, sql: str) -> None:
+    """Re-create the schema views only when they differ, inside one transaction.
+
+    executescript() commits first, so dropping a view and re-creating it with
+    it left readers in WAL mode with a missing view in between.
+    """
+    views = schema_views(sql)
+    stored = {
+        row[0]: row[1]
+        for row in con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'view'")
+    }
+    if all(_view_text(stored.get(n)) == _view_text(v) for n, v in views.items()):
+        return
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    for name in views:
+        con.execute(f"DROP VIEW IF EXISTS {name}")
+    for stmt in views.values():
+        con.execute(stmt)
 
 
 def migrate(con: sqlite3.Connection) -> None:
@@ -210,15 +332,38 @@ def migrate(con: sqlite3.Connection) -> None:
         )
         ensure_column(con, "person", "active", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(con, "person", "drop_filed", "INTEGER NOT NULL DEFAULT 0")
+        # Stray values must not read as consented: normalise once (idempotent).
+        # Case and padding variants of a known value keep their meaning first.
+        con.execute(
+            "UPDATE person SET consent_basis = lower(trim(consent_basis)) "
+            "WHERE consent_basis IS NOT NULL AND consent_basis != lower(trim(consent_basis))"
+        )
+        con.execute(
+            "UPDATE person SET relationship = lower(trim(relationship)) "
+            "WHERE relationship IS NOT NULL AND relationship != lower(trim(relationship))"
+        )
+        con.execute(
+            "UPDATE person SET consent_basis = 'unconfirmed' "
+            f"WHERE consent_basis IS NULL OR consent_basis NOT IN ({','.join('?' * len(CONSENT))})",
+            CONSENT,
+        )
+        con.execute(
+            "UPDATE person SET relationship = 'other' "
+            f"WHERE relationship IS NULL OR relationship NOT IN ({','.join('?' * len(RELATIONSHIPS))})",
+            RELATIONSHIPS,
+        )
     if "identifier" in tables:
         ensure_column(con, "identifier", "scan", "INTEGER NOT NULL DEFAULT 1")
     if "clock" in tables:
         rebuild_clock_kinds(con, sql)
+        repair_clock_children(con, sql)
     ensure_column(
         con, "broker", "operator_region",
         "TEXT NOT NULL DEFAULT 'UNKNOWN' "
         "CHECK (operator_region IN ('NA','SA','EU','AF','AS','OC','UNKNOWN'))",
     )
+    # Marks a case whose appeal the person sent, kept through later replies.
+    ensure_column(con, "broker_case", "appeal_sent_on", "TEXT")
     # Old snapshots do not tell us when previous transitions happened.
     con.execute(
         """
@@ -231,9 +376,7 @@ def migrate(con: sqlite3.Connection) -> None:
         ORDER BY l.id
         """
     )
-    con.execute("DROP VIEW IF EXISTS v_evidence_chronology")
-    con.execute("DROP VIEW IF EXISTS v_open_clocks")
-    con.executescript(sql)
+    refresh_views(con, sql)
     row = con.execute(
         "SELECT value FROM config WHERE key = 'drop_filed'"
     ).fetchone()
@@ -254,6 +397,8 @@ def get_settings(con: sqlite3.Connection) -> dict[str, str]:
     for key in SETTINGS_DEFAULTS:
         if key in rows and rows[key] not in (None, ""):
             out[key] = str(rows[key])
+    if out["refresh_seconds"] not in ("0", "15", "30", "60", "120"):
+        out["refresh_seconds"] = SETTINGS_DEFAULTS["refresh_seconds"]
     return out
 
 
@@ -283,6 +428,17 @@ def parse_cadence(raw: str) -> int:
     raise ValueError("Cadence must be like 7d, 24h, or an hour count.")
 
 
+def valid_timezone(name: str) -> bool:
+    """True for an IANA zone name. Accepts anything if this host ships no tz database."""
+    try:
+        zoneinfo.ZoneInfo(name)
+        return True
+    except zoneinfo.ZoneInfoNotFoundError:
+        return not zoneinfo.available_timezones()
+    except (ValueError, OSError):
+        return False
+
+
 def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     cadence = parse_cadence(fields.get("cadence_hours") or fields.get("cadence") or "168")
     anonymity = fields.get("anonymity_mode") or "dedicated"
@@ -291,10 +447,14 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     timezone_name = (fields.get("timezone") or "UTC").strip() or "UTC"
     if len(timezone_name) > 64:
         raise ValueError("Timezone too long.")
+    # Validate only a new value: a stored legacy name (US/Eastern is valid on many hosts but not
+    # in Debian 13's tz database) must not block pausing or any other unrelated save.
+    if timezone_name != get_settings(con)["timezone"] and not valid_timezone(timezone_name):
+        raise ValueError(f"Unknown timezone {timezone_name!r}. Use an IANA name such as America/New_York.")
     refresh = int(fields.get("refresh_seconds") or "30")
     if refresh not in (0, 15, 30, 60, 120):
         raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.")
-    paused = "1" if fields.get("paused") in ("1", "true", "on", "yes") else "0"
+    paused = "1" if (fields.get("paused") or "").strip().lower() in ("1", "true", "on", "yes") else "0"
     values = {
         "cadence_hours": str(cadence),
         "anonymity_mode": anonymity,
@@ -320,12 +480,32 @@ def init_workspace(workspace: Path) -> Path:
     resolved = workspace.resolve()
     if resolved == REPO or REPO in resolved.parents:
         raise ValueError("Workspace must be outside this git clone.")
+    created = not workspace.exists()
     workspace.mkdir(parents=True, exist_ok=True)
-    os.chmod(workspace, stat.S_IRWXU)
-    (workspace / "evidence").mkdir(exist_ok=True)
-    (workspace / "exports").mkdir(exist_ok=True)
+    # Only tighten a directory this call made, an empty one, or one holding only
+    # entries this skill puts there (the SerpApi budget and the paper-log files
+    # SKILL.md says to run init on); never chmod a folder that holds other files.
+    ours = {"evidence", "exports", SERPAPI_USAGE_FILE, "roster.md", "action-log.csv",
+            "leftovers.md", "clocks.md", "serp-hosts.txt"}
+    owned = all(
+        p.name in ours or p.name.startswith("takedown.db") for p in workspace.iterdir()
+    )
+    if created or owned:
+        os.chmod(workspace, stat.S_IRWXU)
+    elif stat.S_IMODE(workspace.stat().st_mode) & 0o077:
+        print(f"workspace {workspace} has other files, so its permissions were not changed; "
+              "consider chmod 700", file=sys.stderr)
+    for name in ("evidence", "exports"):
+        sub = workspace / name
+        fresh = not sub.exists()
+        sub.mkdir(exist_ok=True)
+        if (created or owned) and (fresh or not any(sub.iterdir())):
+            os.chmod(sub, stat.S_IRWXU)
     db = workspace / "takedown.db"
-    with sqlite3.connect(db) as con:
+    if not db.exists():
+        # Private before the first write so SQLite's -wal/-shm sidecars inherit a safe mode.
+        os.close(os.open(db, os.O_WRONLY | os.O_CREAT, 0o600))
+    with closing(sqlite3.connect(db)) as con:
         con.row_factory = sqlite3.Row
         migrate(con)
     os.chmod(db, stat.S_IRUSR | stat.S_IWUSR)
@@ -630,25 +810,54 @@ def seed_demo(con: sqlite3.Connection) -> None:
     con.commit()
 
 
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# No leading [\s,;]* here: that made the match quadratic on a long run of separators
+# (",;" * 16000 + "x1a" took 7 s), and digit extraction drops separators anyway.
+PHONE_EXT_RE = re.compile(r"(?i)(?:ext\.?|extension|x)\s*\d+\s*$")
+
+
 def normalize_ident(kind: str, value: str) -> str:
-    text = " ".join(value.strip().split())
+    # NFKC folds width/compatibility forms (fullwidth digits and "@", NFD
+    # accents) so the same identifier typed two ways is stored once.
+    text = " ".join(unicodedata.normalize("NFKC", value).strip().split())
     if kind == "phone":
-        return "".join(c for c in text if c.isdigit())
+        digits = "".join(c for c in PHONE_EXT_RE.sub("", text.split("#", 1)[0]) if c in "0123456789")
+        # +1 404 555 0100 and 404-555-0100 are the same US number.
+        if len(digits) == 11 and digits.startswith("1"):
+            digits = digits[1:]
+        return digits
     if kind == "email":
-        return text.lower()
+        return text.casefold()
     if kind in KEEP_KINDS:
-        raw = text.lower()
-        if "://" in raw or kind == "keep_url":
-            parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-            if kind == "keep_url":
-                return (parsed.geturl() if "://" in raw else raw).rstrip("/")
-            host = (parsed.hostname or raw).lower()
-        else:
-            host = raw.split("/")[0]
+        raw = text.casefold()
+        if kind == "keep_url":
+            try:
+                parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+            except ValueError:
+                return raw.rstrip("/")  # unparseable (e.g. "["): keep the typed text as before
+            return (parsed.geturl() if "://" in raw else raw).rstrip("/")
+        # keep_host: reduce any URL, host:port or user@host form to a bare host.
+        try:
+            host = (urlparse(raw if "://" in raw else f"//{raw}").hostname or "").rstrip(".")
+        except ValueError:
+            host = raw.rstrip(".")  # unparseable (e.g. "["): keep the typed text as before
         if host.startswith("www."):
             host = host[4:]
         return host
-    return text.lower()
+    return text.casefold()
+
+
+def email_dedupe_key(value: str) -> str:
+    """Key for 'same mailbox' checks across roster people; stored values stay unchanged."""
+    text = normalize_ident("email", value)
+    local, sep, domain = text.rpartition("@")
+    if not sep:
+        return text
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local = local.replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
 
 
 def list_people(con: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -671,6 +880,14 @@ def list_idents(con: sqlite3.Connection, person_id: int) -> list[dict[str, Any]]
     ]
 
 
+def search_eligible(person: dict[str, Any]) -> bool:
+    """Only active, consented, intake-complete people may be searched for."""
+    consent = person.get("consent_basis")
+    # Use the fail-closed consent rule (junk or NULL is refused) when it exists (consent-gate PR).
+    ok = consent_ok(consent) if "consent_ok" in globals() else consent != "unconfirmed"
+    return bool(person.get("active", 1) and ok and person.get("intake_complete", 0))
+
+
 def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
     names, cities, streets, phones = [], [], [], []
     for row in idents:
@@ -679,7 +896,10 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             continue
         if not row.get("scan", 1):
             continue
-        value = row["value"]
+        # A double quote inside a value would close the quoted search phrase early.
+        value = " ".join(row["value"].replace('"', " ").split())
+        if not value:
+            continue
         if kind in ("name", "alias"):
             names.append(value)
         elif kind == "city":
@@ -720,7 +940,6 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             "mylife.com",
             "intelius.com",
             "clustrmaps.com",
-            "peekyou.com",
             "peoplesmart.com",
             "smartbackgroundchecks.com",
             "searchpeoplefree.com",
@@ -772,6 +991,32 @@ SERPAPI_DEFAULT_MONTHLY_CAP = 100  # well under the free plan's 250/mo
 SERPAPI_USAGE_FILE = "serpapi-usage.json"
 
 
+def _load_used(path: Path, month: str) -> int | None:
+    """Searches already used this month, 0 for an earlier month, None when unreadable."""
+    try:
+        data = json.loads(path.read_text())
+    except (ValueError, OSError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stored = data.get("month")
+    if not isinstance(stored, str):
+        return None
+    try:
+        stored_month = datetime.strptime(stored, "%Y-%m")
+        this_month = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return None  # no readable month: do not treat it as "another month" and reset to 0
+    if stored_month > this_month:
+        return None  # a month that has not happened yet is not a record of spend either
+    if stored_month < this_month:
+        return 0
+    used = data.get("used")
+    if isinstance(used, bool) or not isinstance(used, int) or used < 0:
+        return None
+    return used
+
+
 class SerpBudget:
     """Hard monthly search budget persisted in the workspace (never in the repo)."""
 
@@ -782,12 +1027,13 @@ class SerpBudget:
         self.used = 0
         self.remote_left = remote_left
         if path and path.exists():
-            try:
-                data = json.loads(path.read_text())
-                if data.get("month") == self.month:
-                    self.used = int(data.get("used", 0))
-            except (ValueError, OSError):
-                pass
+            used = _load_used(path, self.month)
+            if used is None:
+                # Fail closed: a corrupt file must not re-enable paid spend.
+                print("serpapi-usage.json unreadable; assuming the monthly cap is spent (delete it to reset)",
+                      file=sys.stderr)
+                used = cap
+            self.used = used
 
     @property
     def left(self) -> int:
@@ -827,6 +1073,12 @@ def serpapi_account_left(api_key: str, *, opener: Any = None, timeout: float = 1
     return None
 
 
+def display_safe(text: Any, limit: int = 300) -> str:
+    """Make untrusted text safe to print: non-printable characters (controls, C1, bidi) become spaces."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(text))
+    return " ".join(text.split())[:limit]
+
+
 def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30.0,
                    opener: Any = None) -> list[dict[str, str]]:
     params = {"engine": engine, SERPAPI_QUERY_PARAM.get(engine, "q"): query, "api_key": api_key}
@@ -840,8 +1092,9 @@ def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30
         link = row.get("link") or ""
         if not safe_http_url(link):
             continue
-        out.append({"engine": engine, "query": query, "url": link,
-                    "title": row.get("title") or "", "snippet": row.get("snippet") or ""})
+        out.append({"engine": engine, "query": query, "url": display_safe(link, 2000).replace(" ", "%20"),
+                    "title": display_safe(row.get("title") or ""),
+                    "snippet": display_safe(row.get("snippet") or ""), "untrusted": True})
     return out
 
 
@@ -888,7 +1141,7 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=True) as con:
         settings = get_settings(con)
-        if settings.get("paused") in ("1", "true", "yes"):
+        if is_paused(settings):
             print("# paused=1", file=sys.stderr)
             return 0
         if settings.get("anonymity_mode") == "max" and not args.allow_max:
@@ -904,8 +1157,11 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
         for person in list_people(con):
             if args.person_id and person["id"] != args.person_id:
                 continue
-            if not person.get("active", 1) or person.get("consent_basis") == "unconfirmed" \
-                    or not person.get("intake_complete", 0):
+            if not search_eligible(person):
+                continue
+            if person.get("anonymity_mode") == "max" and not args.allow_max:
+                print(f"# skip {person['legal_name']} (anonymity_mode=max: not sending "
+                      "names to SerpApi; pass --allow-max only if they said yes)", file=sys.stderr)
                 continue
             for row in serpapi_check(list_idents(con, person["id"]), engines, api_key=api_key, budget=budget):
                 row["person_id"] = person["id"]
@@ -972,13 +1228,14 @@ def load_landscape(con: sqlite3.Connection, person_id: int | None) -> dict[str, 
 
 
 def load_report(
-    con: sqlite3.Connection, person_id: int | None = None
+    con: sqlite3.Connection, person_id: int | None = None, *, fallback: bool = False
 ) -> dict[str, Any]:
+    """`fallback`: an unknown person_id selects the default person (pages), not nobody (landscape)."""
     people = list_people(con)
     person = None
     if person_id is not None:
         person = next((p for p in people if p["id"] == person_id), None)
-    if person_id is None and people:
+    if person is None and people and (person_id is None or fallback):
         person = next((p for p in people if p.get("relationship") == "self"), people[0])
     now = utcnow()
     counts = {status: 0 for status in STATUSES}
@@ -996,8 +1253,8 @@ def load_report(
           c.id, c.kind, c.legal_basis, c.started_at_utc, c.due_at_utc,
           c.status, c.notes, b.name AS broker, l.url AS listing_url
         FROM clock c
-        LEFT JOIN broker b ON b.id = c.broker_id
         LEFT JOIN listing l ON l.id = c.listing_id
+        LEFT JOIN broker b ON b.id = COALESCE(c.broker_id, l.broker_id)
     """
     clocks_sql += " WHERE c.person_id = ?"
     clock_args: tuple[Any, ...] = (pid,)
@@ -1011,10 +1268,10 @@ def load_report(
             clock["status"] in ("open", "overdue")
             and due is not None
             and due <= now
-        )
+        ) or (clock["status"] == "overdue" and due is None)  # unparseable date: trust the stored status
         if clock["status"] in ("open", "overdue"):
             open_clocks.append(clock)
-            if clock["overdue"] or clock["status"] == "overdue":
+            if clock["overdue"]:
                 overdue.append(clock)
     listings: list[dict[str, Any]] = []
     leftovers: list[dict[str, Any]] = []
@@ -1092,6 +1349,12 @@ def load_report(
                 (pid,),
             )
         ]
+    unhandled_mail = 0
+    if pid:
+        unhandled_mail = con.execute(
+            "SELECT COUNT(*) FROM email_event WHERE person_id = ? AND handled = 0",
+            (pid,),
+        ).fetchone()[0]
     drop_filed = bool(person and person.get("drop_filed"))
     next_due = None
     for clock in open_clocks:
@@ -1105,7 +1368,7 @@ def load_report(
         "person": person,
         "people": people,
         "identifiers": idents,
-        "pack": scan_pack(idents),
+        "pack": scan_pack(idents) if person and search_eligible(person) else [],
         "settings": settings,
         "counts": counts,
         "total": total,
@@ -1118,8 +1381,9 @@ def load_report(
         "log": log,
         "drop_filed": drop_filed,
         "next_due": utc_iso(next_due) if next_due else None,
-        "unhandled_mail": sum(1 for row in emails if not row["handled"]),
-        "queue": _safe_queue(con, pid, now.date()),
+        "unhandled_mail": unhandled_mail,
+        # The person's calendar day, the same one `next` plans with, not the UTC date.
+        "queue": _safe_queue(con, pid, local_today()),
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
             not in (None, "0", "")
@@ -1173,7 +1437,7 @@ def cell(value: Any, url: bool = False) -> str:
     if value is None or value == "":
         return "<td class='empty'>—</td>"
     text = str(value)
-    if url and safe_http_url(text):
+    if url and isinstance(value, str) and safe_http_url(value):
         return (
             f'<td><a href="{escape(text, quote=True)}" rel="noreferrer noopener">'
             f"{escape(text)}</a></td>"
@@ -1182,8 +1446,13 @@ def cell(value: Any, url: bool = False) -> str:
 
 
 def safe_http_url(value: str) -> bool:
-    parsed = urlparse(value.strip())
-    return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+    if not isinstance(value, str):  # a BLOB url is shown as text, never linked
+        return False
+    try:
+        parsed = urlparse(value.strip())
+        return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+    except ValueError:  # e.g. "http://[::1" -> Invalid IPv6 URL; show it unlinked
+        return False
 
 
 def table(headers: list[str], rows: list[list[str]]) -> str:
@@ -1195,21 +1464,8 @@ def table(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def human_delta(iso: str | None, now: datetime) -> str:
-    dt = parse_utc(iso)
-    if not dt:
-        return "—"
-    secs = int((dt - now).total_seconds())
-    overdue = secs < 0
-    secs = abs(secs)
-    if secs < 90:
-        return "just now" if overdue else "now"
-    if secs < 3600:
-        label = f"{secs // 60}m"
-    elif secs < 86400:
-        label = f"{secs // 3600}h"
-    else:
-        label = f"{secs // 86400}d"
-    return f"{label} overdue" if overdue else f"in {label}"
+    """One implementation, shared with the recap in ryd_report.py."""
+    return _report_module().human_delta(iso, now)
 
 
 def status_bar(counts: dict[str, int], total: int) -> str:
@@ -1235,16 +1491,23 @@ def status_bar(counts: dict[str, int], total: int) -> str:
     return '<div class="bar">' + "".join(parts) + "</div>"
 
 
+def _as_text(value: Any) -> str:
+    """A stored value as display text; SQLite can hand back a BLOB (bytes) or a number."""
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
 def listing_cards(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return '<p class="none">No listings yet.</p>'
     bits = ['<div class="list">']
     for row in rows:
-        status = row["status"]
-        broker = escape(row["broker"] or "Unknown")
-        url = row["url"] or ""
+        status = _as_text(row["status"])
+        broker = escape(_as_text(row["broker"]) or "Unknown")
+        url = _as_text(row["url"])
         meta = " · ".join(
-            part for part in (row.get("pii_shown"), row.get("request_id")) if part
+            _as_text(part) for part in (row.get("pii_shown"), row.get("request_id")) if part
         )
         if safe_http_url(url):
             url_html = (
@@ -1267,11 +1530,11 @@ def listing_cards(rows: list[dict[str, Any]]) -> str:
 def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: str) -> str:
     if not people:
         return ""
-    bits = ['<nav class="people">']
+    bits = ['<nav class="people" aria-label="People">']
     for person in people:
         on = " on" if selected_id == person["id"] else ""
         skip = ""
-        if person.get("consent_basis") == "unconfirmed" or not person.get("active", 1):
+        if not consent_ok(person.get("consent_basis")) or not person.get("active", 1):
             skip = " skip"
         base = {"roster": "/roster", "landscape": "/landscape"}.get(current, "/")
         href = f"{base}?p={person['id']}"
@@ -1291,7 +1554,7 @@ def ident_line(idents: list[dict[str, Any]]) -> str:
     for row in idents:
         if not row.get("scan", 1):
             continue
-        if row["kind"] in ("name", "dob"):
+        if row["kind"] in ("name", "dob") or row["kind"] not in IDENT_KINDS:
             continue
         bits.append(f'{row["kind"]} {row["value"]}')
     if not bits:
@@ -1349,13 +1612,14 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         if live
         else "<span>snapshot</span>"
     )
-    who = "" if hero else people_nav(
+    who = "" if hero or not live else people_nav(
         report.get("people") or [],
         person["id"] if person else None,
         "report",
     )
-    scans = ident_line(report.get("identifiers") or [])
-    paused = settings.get("paused") in ("1", "true", "yes")
+    # Identifiers stay off the hero shot and off every static export (live=False); only the local live page shows them.
+    scans = "" if (hero or not live) else ident_line(report.get("identifiers") or [])
+    paused = is_paused(settings)
     pause_banner = (
         '<div class="callout"><strong>Routine paused.</strong>'
         "<span>The agent should not search or file until you unpause in Settings.</span></div>"
@@ -1443,7 +1707,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
 </head>
 <body class="{body_cls}">
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       {sample_chip}
@@ -1475,7 +1739,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
       </div>
     </div>
     <div class="panel {pulse_cls}">
-      <p class="eyebrow">Next legal clock</p>
+      <p class="eyebrow">Next clock</p>
       <p class="big">{escape(pulse_big)}</p>
       <p class="pulse-note">{escape(pulse_note)}</p>
     </div>
@@ -1510,7 +1774,7 @@ def _next_html(report: dict[str, Any]) -> str:
     summary = (
         f"{int(counts.get('needs_you', 0))} need you · "
         f"{int(counts.get('waiting', 0))} waiting on a broker · "
-        f"{int(counts.get('overdue', 0))} overdue · "
+        f"{int(counts.get('overdue', 0))} overdue case{'' if int(counts.get('overdue', 0)) == 1 else 's'} · "
         f"{int(counts.get('gone', 0))} confirmed gone"
     )
     labels = (
@@ -1557,7 +1821,7 @@ def render_landscape(report: dict[str, Any]) -> str:
         default=0,
     )
     peak = max(peak, max(counts["exposed"] for counts in data["current"].values()), 1)
-    for code, label, (x, y) in zip(REGION_CODES, REGION_LABELS, REGION_ANCHORS):
+    for code, label, (x, y) in zip(REGION_CODES, REGION_LABELS, REGION_ANCHORS, strict=True):
         counts = data["current"][code]
         exposed, gone = counts["exposed"], counts["gone"]
         radius = 32 * (exposed / peak) ** 0.5
@@ -1647,11 +1911,36 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
     )
 
 
+# Controls, format characters (zero-width, soft hyphen, BOM, bidi marks) and line/paragraph separators.
+_REJECTED_CATEGORIES = frozenset(("Cc", "Cf", "Zl", "Zp"))
+_BIDI_CONTROLS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# ZWNJ and ZWJ are Cf but are part of ordinary Persian, Kurdish and Indic spelling.
+_ALLOWED_FORMAT = frozenset("\u200c\u200d")
+
+
+def check_text(value: str, what: str, limit: int = 256) -> str:
+    """Reject over-long values and control or bidi characters before they reach the db or agent-facing output."""
+    if len(value) > limit:
+        raise ValueError(f"{what} is longer than {limit} characters.")
+    if any((unicodedata.category(ch) in _REJECTED_CATEGORIES and ch not in _ALLOWED_FORMAT)
+           or ch in _BIDI_CONTROLS for ch in value):
+        raise ValueError(f"{what} contains a control character.")
+    return value
+
+
+def clear_sample(con: sqlite3.Connection) -> None:
+    """Real data entered by the CLI or the dashboard means this is no longer a synthetic demo database."""
+    con.execute("DELETE FROM config WHERE key = 'sample'")
+
+
 def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: str) -> None:
+    begin_write(con)
     kind = kind if kind in IDENT_KINDS else "other"
-    value = value.strip()
+    value = check_text(value.strip(), "Identifier")
     if not value:
         raise ValueError("Identifier value required.")
+    if not con.execute("SELECT 1 FROM person WHERE id = ?", (person_id,)).fetchone():
+        raise ValueError(f"No such person {person_id}.")
     n = con.execute(
         "SELECT COUNT(*) FROM identifier WHERE person_id = ?",
         (person_id,),
@@ -1662,11 +1951,15 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
     if not norm:
         raise ValueError("Could not normalize that value.")
     if kind == "email":
-        taken = con.execute(
-            "SELECT person_id FROM identifier WHERE kind = 'email' AND normalized = ?",
-            (norm,),
-        ).fetchone()
-        if taken and int(taken[0]) != person_id:
+        if not EMAIL_RE.fullmatch(norm):
+            raise ValueError("That does not look like an email address.")
+        key = email_dedupe_key(norm)
+        taken = next(
+            (r for r in con.execute("SELECT person_id, normalized FROM identifier WHERE kind = 'email'")
+             if int(r[0]) != person_id and (r[1] == norm or email_dedupe_key(r[1]) == key)),
+            None,
+        )
+        if taken:
             raise ValueError("That verify email is already on another roster person.")
     scan = 0 if kind in KEEP_KINDS else 1
     try:
@@ -1679,15 +1972,26 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
         )
     except sqlite3.IntegrityError as exc:
         raise ValueError("Already on this person.") from exc
+    clear_sample(con)
     if kind == "email":
         refresh_family_intake(con, person_id)
 
 
+def check_consent_fits(relationship: str, consent: str) -> None:
+    """Parent-of-minor consent only makes sense for a child on the roster."""
+    if consent == "parent_of_minor" and relationship != "child":
+        raise ValueError(
+            "parent_of_minor consent applies only to the relationship 'child'. "
+            "Use authorized_agent for an adult."
+        )
+
+
 def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
+    begin_write(con)
     n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
     if n >= MAX_PEOPLE:
         raise ValueError("Household cap is 12 people.")
-    name = fields.get("legal_name", "").strip()
+    name = check_text(fields.get("legal_name", "").strip(), "Name", 128)
     if not name:
         raise ValueError("Name required.")
     rel = fields.get("relationship", "other")
@@ -1696,6 +2000,7 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     consent = fields.get("consent_basis", "unconfirmed")
     if consent not in CONSENT or consent == "self":
         consent = "unconfirmed"
+    check_consent_fits(rel, consent)
     primary = con.execute(
         "SELECT * FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
     ).fetchone()
@@ -1715,18 +2020,97 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
         (name, country, region, tz, cadence, anon, rel, consent, utc_iso()),
     )
     pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    clear_sample(con)
     add_identifier(con, pid, "name", name)
     return pid
+
+
+def row_id(raw: str | None) -> int:
+    """Parse a posted row id; anything SQLite cannot bind is a plain bad request."""
+    if raw == "":
+        raise ValueError("Invalid id.")
+    try:
+        value = int((raw or "0").strip() or "0")
+    except (TypeError, ValueError):
+        raise ValueError("Invalid id.") from None  # never leak int()'s own error text
+    if not 0 <= value <= 2**63 - 1:
+        raise ValueError("That id is out of range.")
+    return value
+
+
+def add_primary_person(
+    con: sqlite3.Connection, name: str, country: str = "US", region: str | None = None
+) -> int:
+    """Create the primary (self) roster person; there can be only one."""
+    name = " ".join((name or "").split())
+    if not name:
+        raise ValueError("Name required.")
+    country = (country or "US").strip().upper()
+    region = (region or "").strip().upper() or None
+    if not (len(country) == 2 and country.isascii() and country.isalpha()):
+        raise ValueError("Country must be a two-letter code such as US.")
+    if country == "US" and not region:
+        # No other command sets residency_region later, and nothing may be searched before it is known.
+        raise ValueError("A US primary needs their state: pass --region with the state code or DC (for example GA).")
+    if country == "US" and region not in _laws_module().US_REGIONS:
+        raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    # Take the write lock before the checks, so two writers cannot both see "no primary yet".
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    existing = con.execute(
+        "SELECT id FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
+    ).fetchone()
+    if existing:
+        raise ValueError(f"A primary person already exists (id {existing['id']}).")
+    n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
+    if n >= MAX_PEOPLE:
+        raise ValueError("Household cap is 12 people.")
+    defaults = get_settings(con)
+    con.execute(
+        """
+        INSERT INTO person (
+          legal_name, residency_country, residency_region, timezone,
+          cadence_hours, anonymity_mode, household_scope, relationship,
+          consent_basis, active, drop_filed, intake_complete, created_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'self', 'self', 1, 0, 0, ?)
+        """,
+        (name, country, region, defaults["timezone"], int(defaults["cadence_hours"]),
+         defaults["anonymity_mode"], utc_iso()),
+    )
+    pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    add_identifier(con, pid, "name", name)
+    return pid
+
+
+def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
+    """Mark the primary's intake finished (SKILL.md: only after the nine questions)."""
+    row = con.execute(
+        "SELECT relationship, residency_country, residency_region FROM person WHERE id = ?", (person_id,)
+    ).fetchone()
+    if not row:
+        raise ValueError(f"No such person {person_id}.")
+    if row["relationship"] != "self":
+        raise ValueError(
+            "Only the primary person is completed by hand; a family member completes "
+            "when they have a confirmed consent and their own email."
+        )
+    if (row["residency_country"] or "").upper() == "US" and not (row["residency_region"] or "").strip():
+        raise ValueError(
+            "add the state first: ryd.py add-primary needs --region (for example --region GA), "
+            "or, for a primary already saved without one, set person.residency_region in takedown.db "
+            "(no ryd.py command changes it yet). Nothing is searched until residency is known."
+        )
+    con.execute("UPDATE person SET intake_complete = 1 WHERE id = ?", (person_id,))
 
 
 def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     action = fields.get("action", "")
     if action == "add_ident":
-        pid = int(fields.get("person_id", "0"))
+        pid = row_id(fields.get("person_id"))
         add_identifier(con, pid, fields.get("kind", "alias"), fields.get("value", ""))
         return f"/roster?p={pid}"
     if action == "delete_ident":
-        iid = int(fields.get("ident_id", "0"))
+        iid = row_id(fields.get("ident_id"))
         row = con.execute(
             "SELECT person_id FROM identifier WHERE id = ?", (iid,)
         ).fetchone()
@@ -1735,7 +2119,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
             refresh_family_intake(con, int(row["person_id"]))
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "toggle_scan":
-        iid = int(fields.get("ident_id", "0"))
+        iid = row_id(fields.get("ident_id"))
         con.execute(
             "UPDATE identifier SET scan = CASE scan WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
             (iid,),
@@ -1748,18 +2132,23 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         pid = add_family_member(con, fields)
         return f"/roster?p={pid}"
     if action == "set_consent":
-        pid = int(fields.get("person_id", "0"))
+        pid = row_id(fields.get("person_id"))
         consent = fields.get("consent_basis", "unconfirmed")
         if consent not in CONSENT:
             consent = "unconfirmed"
         rel = con.execute(
             "SELECT relationship FROM person WHERE id = ?", (pid,)
         ).fetchone()
-        if rel and rel["relationship"] != "self" and consent == "self":
+        if not rel:
+            raise ValueError(f"No such person {pid}.")
+        if rel["relationship"] != "self" and consent == "self":
             raise ValueError("Only the primary subject uses self-consent. Use authorized agent or parent of minor.")
+        if rel["relationship"] != "self":
+            check_consent_fits(rel["relationship"], consent)
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
         )
+        clear_sample(con)
         refresh_family_intake(con, pid)
         return f"/roster?p={pid}"
     raise ValueError("Unknown roster action.")
@@ -1787,12 +2176,12 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
                 '<form method="post" action="/roster" class="inline">'
                 '<input type="hidden" name="action" value="toggle_scan">'
                 '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit">{scan}</button>'
+                '<button type="submit" aria-label="{scan}: {val}">{scan}</button>'
                 "</form>"
                 '<form method="post" action="/roster" class="inline">'
                 '<input type="hidden" name="action" value="delete_ident">'
                 '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit" class="danger">remove</button>'
+                '<button type="submit" class="danger" aria-label="remove: {val}">remove</button>'
                 "</form>"
                 "</li>".format(
                     off=off,
@@ -1815,13 +2204,54 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
         for r in RELATIONSHIPS
         if r != "self"
     )
+    current_consent = person.get("consent_basis") if person else None
+    is_primary = bool(person and person.get("relationship") == "self")
+    consent_choices = [c for c in CONSENT if (c == "self") == is_primary]
+    if current_consent and current_consent not in consent_choices:
+        consent_choices.append(current_consent)
     consent_opts = "".join(
-        f'<option value="{c}"{" selected" if person and person.get("consent_basis")==c else ""}>{c.replace("_", " ")}</option>'
-        for c in CONSENT
+        f'<option value="{c}"{" selected" if current_consent == c else ""}>{c.replace("_", " ")}</option>'
+        for c in consent_choices
     )
+    if person:
+        consent_form = f"""<form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="set_consent">
+    <input type="hidden" name="person_id" value="{pid}">
+    <label>Consent
+      <select name="consent_basis">{consent_opts}</select>
+    </label>
+    <button type="submit">Save</button>
+  </form>"""
+        ident_form = f"""<form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="add_ident">
+    <input type="hidden" name="person_id" value="{pid}">
+    <label>Kind <select name="kind">{kind_opts}</select></label>
+    <label class="grow">Value <input name="value" required maxlength="200" placeholder="alias, street, phone, email, keep host"></label>
+    <button type="submit">Add</button>
+  </form>"""
+        family_form = f"""<h2>Add family member</h2>
+  <form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="add_person">
+    <label class="grow">Legal name <input name="legal_name" required maxlength="120"></label>
+    <label>Relationship <select name="relationship">{rel_opts}</select></label>
+    <label>Consent
+      <select name="consent_basis">
+        <option value="parent_of_minor">parent of minor</option>
+        <option value="authorized_agent">they authorized me</option>
+        <option value="unconfirmed">not yet — do not scan</option>
+      </select>
+    </label>
+    <button type="submit">Add person</button>
+  </form>"""
+    else:
+        consent_form = ident_form = ""
+        family_form = (
+            '<p class="callout"><strong>Add a primary person first</strong>'
+            "<span>Start intake (SKILL.md section 1) so a primary person exists, then reload this page.</span></p>"
+        )
     flash_html = f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     consent_note = ""
-    if person and person.get("consent_basis") == "unconfirmed":
+    if person and not consent_ok(person.get("consent_basis")):
         consent_note = (
             '<p class="callout"><strong>Not scanned.</strong>'
             "<span>Set consent: they authorized you, or you are the parent of a minor. "
@@ -1839,7 +2269,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
 </head>
 <body>
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       <a href="/">report</a>
@@ -1853,37 +2283,11 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
   <h1>{escape(name)}</h1>
   <p class="sub">Aliases, addresses, and phones here drive the search pack. <code>keep_host</code> / <code>keep_url</code> are allowlist — never file opt-outs or SERP hides against them. Each family member is a separate legal person: own DROP, own verify email, own listings.</p>
   {flash_html}{consent_note}
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="set_consent">
-    <input type="hidden" name="person_id" value="{pid}">
-    <label>Consent
-      <select name="consent_basis">{consent_opts}</select>
-    </label>
-    <button type="submit">Save</button>
-  </form>
+  {consent_form}
   <h2>Scan identifiers</h2>
   <div class="ident-grid">{"".join(blocks)}</div>
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="add_ident">
-    <input type="hidden" name="person_id" value="{pid}">
-    <label>Kind <select name="kind">{kind_opts}</select></label>
-    <label class="grow">Value <input name="value" required maxlength="200" placeholder="alias, street, phone, email, keep host"></label>
-    <button type="submit">Add</button>
-  </form>
-  <h2>Add family member</h2>
-  <form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="add_person">
-    <label class="grow">Legal name <input name="legal_name" required maxlength="120"></label>
-    <label>Relationship <select name="relationship">{rel_opts}</select></label>
-    <label>Consent
-      <select name="consent_basis">
-        <option value="parent_of_minor">parent of minor</option>
-        <option value="authorized_agent">they authorized me</option>
-        <option value="unconfirmed">not yet — do not scan</option>
-      </select>
-    </label>
-    <button type="submit">Add person</button>
-  </form>
+  {ident_form}
+  {family_form}
   <footer>One person per DROP. Distinct verify email per person. Loopback only.</footer>
 </div>
 </body>
@@ -1926,7 +2330,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
             ("120", "2 min"),
         )
     )
-    paused = settings.get("paused") in ("1", "true", "yes")
+    paused = is_paused(settings)
     flash_html = (
         f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     )
@@ -1942,7 +2346,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
 </head>
 <body>
 <div class="shell">
-  <nav class="top">
+  <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
       <a href="/">report</a>
@@ -2003,7 +2407,7 @@ def render_settings(report: dict[str, Any], flash: str = "") -> str:
     </div>
     <div class="form-row">
       <label class="check">
-        <input type="checkbox" name="apply_people" value="1" checked>
+        <input type="checkbox" name="apply_people" value="1">
         Apply cadence, anonymity, and timezone to everyone on the roster
       </label>
       <button type="submit">Save settings</button>
@@ -2020,7 +2424,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=True) as con:
         settings = get_settings(con)
-        if settings.get("paused") in ("1", "true", "yes"):
+        if is_paused(settings):
             print("# paused=1 — unpause with: ryd.py settings --paused 0", file=sys.stderr)
             return 0
         for key, _how in load_dead_urls():
@@ -2038,7 +2442,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         for person in targets:
             if not person.get("active", 1):
                 continue
-            if person.get("consent_basis") == "unconfirmed":
+            if not consent_ok(person.get("consent_basis")):
                 print(f"# skip {person['legal_name']} (unconfirmed consent)", file=sys.stderr)
                 continue
             if not person.get("intake_complete", 0):
@@ -2058,15 +2462,17 @@ def cmd_settings(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     with connect(db, readonly=False) as con:
         current = get_settings(con)
-        changing = any(
+        changing = args.apply_people or any(
             getattr(args, k) is not None
             for k in ("cadence", "anonymity", "timezone", "refresh", "paused")
         )
-        if args.show or not changing:
+        if args.show and changing:
+            print("--show only prints settings; drop it to change them.", file=sys.stderr)
+            return 2
+        if not changing:
             for key in SETTINGS_DEFAULTS:
                 print(f"{key}={current[key]}")
-            if args.show or not changing:
-                return 0
+            return 0
         fields = {
             "cadence_hours": args.cadence if args.cadence is not None else current["cadence_hours"],
             "anonymity_mode": args.anonymity if args.anonymity is not None else current["anonymity_mode"],
@@ -2089,19 +2495,74 @@ def cmd_settings(args: argparse.Namespace) -> int:
 
 
 
-def report_from_db(db: Path, person_id: int | None = None) -> dict[str, Any]:
+def report_from_db(
+    db: Path, person_id: int | None = None, *, fallback: bool = False
+) -> dict[str, Any]:
     if not db.exists():
         raise FileNotFoundError(db)
     with connect(db, readonly=True) as con:
-        return load_report(con, person_id)
+        return load_report(con, person_id, fallback=fallback)
+
+
+def mkdir_private(path: Path) -> None:
+    """mkdir -p; directories this call creates are 0700, existing ones are untouched.
+
+    Walks the path one component at a time, the way the OS resolves it, and chmods only a
+    directory its own os.mkdir made. Folding '..' first would be wrong both ways: for
+    "P/newdir/.." the old parent walk chmodded P itself, and a lexical abspath disagrees
+    with the OS when a component is a symlink.
+    """
+    cur = Path()
+    for part in Path(path).parts:
+        cur = cur / part
+        if cur.exists():
+            continue
+        try:
+            os.mkdir(cur, stat.S_IRWXU)
+        except FileExistsError:
+            continue
+        os.chmod(cur, stat.S_IRWXU)  # mkdir's mode is masked by the umask
+    path.mkdir(parents=True, exist_ok=True)  # raises if something on the way is not a directory
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """Write a 0600 file, refusing to follow a symlink at ``path``."""
+    mkdir_private(path.parent)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP or path.is_symlink():
+            raise OSError(errno.ELOOP, f"refusing to write through a symlink: {path}") from None
+        raise
+    with os.fdopen(fd, "wb") as stream:
+        if hasattr(os, "fchmod"):
+            os.fchmod(stream.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+        else:
+            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+        stream.write(data)
 
 
 def write_private_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-        stream.write(content)
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    write_private_bytes(path, content.encode("utf-8"))
+
+
+def check_out_path(out: Path, workspace: Path) -> None:
+    """Refuse an --out that is a symlink, a directory, or would clobber the ledger (or its sidecars)."""
+    if out.is_symlink():
+        # Checked up front: write_private_bytes would refuse it anyway, but only after
+        # law-request had already recorded the request.
+        raise ValueError(f"--out is a symlink; refusing to write through it: {out}")
+    if out.is_dir():
+        raise ValueError(f"--out is a directory: {out}")
+    db = workspace / "takedown.db"
+    target = out.resolve()
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        guarded = db.parent.resolve() / (db.name + suffix)
+        same = target == guarded
+        if not same and out.exists() and guarded.exists():
+            same = os.path.samefile(out, guarded)
+        if same:
+            raise ValueError(f"--out would overwrite the ledger ({guarded.name}); pick another path: {out}")
 
 
 def read_post(handler: BaseHTTPRequestHandler) -> dict[str, str]:
@@ -2130,41 +2591,72 @@ def trusted_post_origin(handler: BaseHTTPRequestHandler) -> bool:
     if not origin:
         referer = (handler.headers.get("Referer") or "").strip()
         if referer:
-            parsed_referer = urlparse(referer)
-            if parsed_referer.scheme and parsed_referer.netloc:
-                origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
+            try:
+                parsed_referer = urlparse(referer)
+            except ValueError:
+                return False  # malformed bracketed host (http://[::1): fail closed
+            if not (parsed_referer.scheme and parsed_referer.netloc):
+                return False  # present but unusable (evil.com/x, //evil.com/x, file:///x): fail closed
+            origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
     if not origin:
         return True
-    parsed = urlparse(origin)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urlparse(origin)
+        host_name = parsed.hostname
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or not host_name:
         return False
     request_host = (handler.headers.get("Host") or "").strip().lower()
     return bool(request_host and parsed.netloc.lower() == request_host)
+
+
+LOCAL_HOST_RE = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$", re.I)
 
 
 def trusted_request_host(handler: BaseHTTPRequestHandler) -> bool:
     if getattr(handler, "allow_remote_preview", False):
         return True
     raw = (handler.headers.get("Host") or "").strip()
-    parsed = urlparse("//" + raw)
-    return (parsed.hostname or "").lower() in ("127.0.0.1", "localhost", "::1")
+    return bool(LOCAL_HOST_RE.match(raw))
 
 
 def person_query(qs: dict[str, list[str]]) -> int | None:
     raw = (qs.get("p") or [None])[0]
     try:
-        return int(raw) if raw else None
+        n = int(raw) if raw else None
     except (TypeError, ValueError):
         return None
+    return n if n is not None and 0 < n < 2**63 else None
+
+
+FLASH_OK = ("Saved.",)
+
+
+def flash_text(qs: dict[str, list[str]]) -> str:
+    """Flash from the query string, limited so a crafted link cannot show a fake banner.
+
+    `ok` is shown only when it is a message this server redirects with.
+    `err` is free text (the ValueError message), so it is capped and prefixed
+    with "Error: " and can never read as a success banner.
+    """
+    err = (qs.get("err") or [""])[0]
+    if err:
+        one_line = " ".join(err.split())[:160]
+        return f"Error: {one_line}"
+    ok = (qs.get("ok") or [""])[0]
+    return ok if ok in FLASH_OK else ""
 
 
 class Handler(BaseHTTPRequestHandler):
     db_path: Path
     allow_remote_preview = False
     server_version = "ryd-dashboard/0.1"
+    timeout = 15  # socket timeout: a client that stalls mid-request cannot hold a thread forever
 
-    def log_message(self, fmt: str, *args: Any) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - matches the base-class signature
+        line = "%s - %s" % (self.address_string(), format % args)
+        sys.stderr.write(re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", line) + "\n")
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
@@ -2184,8 +2676,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _database_error(self, exc: sqlite3.Error) -> None:
+        # Log the class only: the message can carry a path or SQL text.
+        sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
+        self._send(500, b"database error\n", "text/plain; charset=utf-8")
+
     def _redirect(self, location: str) -> None:
-        body = b""
         self.send_response(303)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
@@ -2193,7 +2689,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
-        self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802
         if not trusted_request_host(self):
@@ -2204,10 +2699,19 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         hero = (qs.get("hero") or ["0"])[0] in ("1", "true", "yes")
         pid = person_query(qs)
+        if path == "/health":
+            self._send(200, b"ok\n", "text/plain; charset=utf-8")
+            return
+        if path not in ("/", "/index.html", "/report.html", "/landscape", "/roster", "/settings", "/export.csv"):
+            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+            return
         try:
-            report = report_from_db(self.db_path, pid)
+            report = report_from_db(self.db_path, pid, fallback=path != "/landscape")
         except FileNotFoundError:
             self._send(404, b"database not found\n", "text/plain; charset=utf-8")
+            return
+        except sqlite3.Error as exc:
+            self._database_error(exc)
             return
         if path in ("/", "/index.html"):
             html = render_html(report, live=True, hero=hero)
@@ -2219,23 +2723,25 @@ class Handler(BaseHTTPRequestHandler):
             html = render_landscape(report)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/roster":
-            flash = (qs.get("err") or qs.get("ok") or [""])[0]
+            flash = flash_text(qs)
             html = render_roster(report, flash=flash)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/settings":
-            flash = (qs.get("err") or qs.get("ok") or [""])[0]
+            flash = flash_text(qs)
             html = render_settings(report, flash=flash)
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/export.csv":
-            with connect(self.db_path, readonly=True) as con:
-                body = render_evidence_csv(con, pid)
+            try:
+                with connect(self.db_path, readonly=True) as con:
+                    body = render_evidence_csv(con, pid)
+            except sqlite3.Error as exc:
+                self._database_error(exc)
+                return
             self._send(
                 200,
                 body.encode("utf-8"),
                 "text/csv; charset=utf-8",
             )
-        elif path == "/health":
-            self._send(200, b"ok\n", "text/plain; charset=utf-8")
         else:
             self._send(404, b"not found\n", "text/plain; charset=utf-8")
 
@@ -2284,6 +2790,10 @@ def preview_mode() -> bool:
     return os.environ.get("RYD_PREVIEW", "").strip().lower() in ("1", "true", "yes")
 
 
+class ThreadingHTTPServerV6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> None:
     loopback = host in ("127.0.0.1", "localhost", "::1")
     remote_preview = allow_preview and preview_mode()
@@ -2313,9 +2823,21 @@ def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> Non
         migrate(con)
     Handler.db_path = db
     Handler.allow_remote_preview = remote_preview
-    httpd = ThreadingHTTPServer((host, port), Handler)
-    print(f"Dashboard http://{host}:{port}/  (db {db})", file=sys.stderr)
-    httpd.serve_forever()
+    server_cls = ThreadingHTTPServerV6 if ":" in host else ThreadingHTTPServer
+    try:
+        httpd = server_cls((host, port), Handler)
+    except (OSError, OverflowError) as exc:
+        print(f"Cannot listen on {host}:{port}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    port = httpd.server_address[1]  # --port 0 lets the OS pick; show the port it picked
+    shown = f"[{host}]" if ":" in host else host
+    print(f"Dashboard http://{shown}:{port}/  (db {db})", file=sys.stderr)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+    finally:
+        httpd.server_close()
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -2330,7 +2852,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     if args.demo:
-        workspace = Path(args.workspace) if args.workspace else Path("/tmp/ryd-demo")
+        workspace = Path(args.workspace) if args.workspace else Path(tempfile.mkdtemp(prefix="ryd-demo-"))
+        print(f"# demo workspace: {workspace}", file=sys.stderr)
         db = init_workspace(workspace)
         with connect(db, readonly=False) as con:
             if con.execute("SELECT COUNT(*) FROM person").fetchone()[0] == 0:
@@ -2352,7 +2875,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     report = report_from_db(db)
     out = args.out or (args.workspace / "exports" / "report.html")
-    write_private_text(out, render_html(report, live=False))
+    try:
+        check_out_path(out, args.workspace)
+        write_private_text(out, render_html(report, live=False))
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(out)
     return 0
 
@@ -2362,7 +2890,12 @@ def cmd_export_csv(args: argparse.Namespace) -> int:
     out = args.out or (args.workspace / "exports" / "evidence-log.csv")
     with connect(db, readonly=True) as con:
         content = render_evidence_csv(con)
-    write_private_text(out, content)
+    try:
+        check_out_path(out, args.workspace)
+        write_private_text(out, content)
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(out)
     return 0
 
@@ -2382,6 +2915,7 @@ def cmd_add_person(args: argparse.Namespace) -> int:
                     "consent_basis": args.consent,
                 },
             )
+            clear_sample(con)
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
@@ -2390,11 +2924,38 @@ def cmd_add_person(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_add_primary(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            pid = add_primary_person(con, args.name, args.country, args.region)
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(pid)
+    return 0
+
+
+def cmd_intake_complete(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            complete_intake(con, args.person_id)
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("ok")
+    return 0
+
+
 def cmd_add_ident(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     try:
         with connect(db, readonly=False) as con:
             add_identifier(con, args.person_id, args.kind, args.value)
+            clear_sample(con)
             con.commit()
     except (ValueError, sqlite3.Error) as exc:
         print(exc, file=sys.stderr)
@@ -2417,7 +2978,12 @@ def _load_for_cli(args: argparse.Namespace) -> dict[str, Any] | None:
     if not db.exists():
         print(f"missing {db} - run: ryd.py init --workspace {args.workspace}", file=sys.stderr)
         return None
-    return report_from_db(db, args.person_id)
+    report = report_from_db(db, args.person_id)
+    if args.person_id is not None and report["person"] is None:
+        # An empty "0 listings" report for the wrong id reads as "nothing outstanding".
+        print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+        return None
+    return report
 
 
 def cmd_recap(args: argparse.Namespace) -> int:
@@ -2439,22 +3005,41 @@ def cmd_report(args: argparse.Namespace) -> int:
         return 1
     model = rr.card_model(report, names=args.names)
     if args.image:
-        png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
+        try:
+            png, backend = rr.render_png(model, theme=args.theme, backend=args.backend)
+        except rr.BackendUnavailable as exc:
+            print(exc, file=sys.stderr)
+            return 1
         out = args.out or (args.workspace / "exports" / "report-card.png")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(png)
+        try:
+            check_out_path(out, args.workspace)
+            write_private_bytes(out, png)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        except OSError as exc:
+            print(f"cannot write {out}: {exc}", file=sys.stderr)
+            return 1
         print(out)
         print(f"# renderer={backend}; attach this PNG in chat. If the host cannot show images, "
               f"send: ryd.py report --md", file=sys.stderr)
         return 0
     if args.json:
-        sys.stdout.write(rr.render_json(model))
+        text = rr.render_json(model)
     elif args.text:
-        sys.stdout.write(rr.render_text(model))
+        text = rr.render_text(model)
     else:
-        sys.stdout.write(rr.render_md(model, emoji=not args.no_emoji))
+        text = rr.render_md(model, emoji=not args.no_emoji)
+    if args.out:
+        try:
+            check_out_path(args.out, args.workspace)
+            write_private_text(args.out, text)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(args.out)
+        return 0
+    sys.stdout.write(text)
     return 0
 
 
@@ -2481,7 +3066,7 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
     if filing:
         if not person.get("active", 1):
             raise ValueError("person is inactive")
-        if person.get("consent_basis") == "unconfirmed":
+        if not consent_ok(person.get("consent_basis")):
             raise ValueError("consent is unconfirmed; confirm it on the roster first")
         if not person.get("intake_complete", 0):
             raise ValueError("intake is incomplete; finish intake first")
@@ -2491,14 +3076,14 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
 def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
                        attested_on: str | None = None) -> int:
     laws = _laws_module()
-    region = (region or "").upper()
+    region = laws.normalize_region(region)
     if region not in laws.US_REGIONS:
         raise ValueError(f"{region or '(none)'} is not a US state or DC")
     person = law_person(con, person_id, filing=False)
-    basis = person.get("consent_basis") or "self"
-    if not person.get("active", 1) or basis == "unconfirmed":
+    basis = person.get("consent_basis")
+    if not person.get("active", 1) or not consent_ok(basis):
         raise ValueError("attestation needs an active person with confirmed consent")
-    on = laws.parse_date(attested_on or local_today().isoformat()).isoformat()
+    on = laws.parse_date(attested_on if attested_on is not None else local_today().isoformat()).isoformat()
     who = {"self": "The person", "parent_of_minor": "The parent or guardian",
            "authorized_agent": "The household helper or authorized agent, on the person's word,"}[basis]
     statement = f"{who} stated the person is a resident of {laws.US_REGIONS[region]}."
@@ -2545,9 +3130,9 @@ def person_inbox(con: sqlite3.Connection, person_id: int) -> str | None:
 
 def default_filing_mode(person: dict[str, Any]) -> str | None:
     """Mode used when no record-filer note exists. Family files as the person (household inbox)."""
-    roster = person.get("consent_basis") or "self"
+    roster = person.get("consent_basis")
     rel = person.get("relationship") or "self"
-    if roster == "unconfirmed":
+    if not consent_ok(roster):
         return None
     if roster == "self" or rel == "self":
         return "self"
@@ -2571,11 +3156,18 @@ def record_filer(
     """
     laws = _laws_module()
     person = law_person(con, person_id, filing=False)
+    if not consent_ok(person.get("consent_basis")):  # junk or NULL consent fails closed, like every other gate
+        raise ValueError("consent is unconfirmed; confirm it on the roster first")
     rel = person.get("relationship") or "self"
-    is_self = (person.get("consent_basis") or "self") == "self" or rel == "self"
+    is_self = person.get("consent_basis") == "self" or rel == "self"
     errs = laws.check_filing(mode=mode, self_filer=is_self)
     if errs:
         raise ValueError("; ".join(errs))
+    if person.get("consent_basis") == "unconfirmed":
+        raise ValueError("consent is unconfirmed; confirm it on the roster first")
+    if mode == "guardian" and person.get("consent_basis") != "parent_of_minor":
+        raise ValueError("guardian mode needs parent_of_minor consent on the roster "
+                         "(the letter says the sender is the parent or legal guardian of a minor)")
     if person.get("consent_basis") == "parent_of_minor":
         relationship, basis = "parent_of_minor", "parent_or_guardian_of_minor"
     elif is_self:
@@ -2608,7 +3200,8 @@ def current_filer(con: sqlite3.Connection, person_id: int) -> dict[str, Any] | N
 def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str, Any]:
     """How a request for this person is filed: mode, letter sender, inbox, and any blocker."""
     laws = _laws_module()
-    out: dict[str, Any] = {"mode": default_filing_mode(person), "sender": None, "authority_id": None,
+    mode = default_filing_mode(person) if consent_ok(person.get("consent_basis")) else None  # explicit gate
+    out: dict[str, Any] = {"mode": mode, "sender": None, "authority_id": None,
                            "inbox": None, "filer": None, "error": None, "tips": []}
     auth = current_filer(con, person["id"]) if out["mode"] else None
     if auth:
@@ -2624,11 +3217,25 @@ def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str,
     return out
 
 
+NAME_MAX = 120
+
+
+def clean_name(name: str | None) -> str:
+    """Collapse whitespace and drop control characters; cap the length."""
+    kept = "".join(" " if ch.isspace() else ch for ch in (name or "") if ch.isspace() or ch.isprintable())
+    return " ".join(kept.split())[:NAME_MAX].rstrip()
+
+
 def broker_id_for(con: sqlite3.Connection, name: str) -> int:
-    name = (name or "").strip()
+    name = clean_name(name)
     if not name:
         raise ValueError("controller name is required")
-    row = con.execute("SELECT id FROM broker WHERE name = ?", (name,)).fetchone()
+    begin_write(con)
+    # An older ledger can hold two spellings that differ only in case; the oldest row wins,
+    # whichever index SQLite happens to scan.
+    row = con.execute(
+        "SELECT id FROM broker WHERE name = ? COLLATE NOCASE ORDER BY id LIMIT 1", (name,)
+    ).fetchone()
     if row:
         return int(row[0])
     con.execute("INSERT INTO broker (name, channel) VALUES (?, 'privacy_request')", (name,))
@@ -2653,10 +3260,10 @@ def plan_law_request(
     on = on or today
     person = law_person(con, person_id, filing=False)
     att = current_attestation(con, person_id)
-    region = (region or (att or {}).get("region") or person.get("residency_region") or "").upper()
+    region = laws.normalize_region(region or (att or {}).get("region") or person.get("residency_region"))
     if (person.get("residency_country") or "US").upper() != "US" and not att:
         raise ValueError("person is not recorded as US-resident; use the non-US path")
-    attested = bool(att and att["region"] == region)
+    attested = bool(att and laws.normalize_region(att["region"]) == region)
     sel = laws.select_pack(packs, region, on=on, today=today, attested=attested,
                            controller_covered=controller_covered, force_universal=force_universal)
     filing = resolve_filing(con, person)
@@ -2665,10 +3272,14 @@ def plan_law_request(
     if filing["error"]:
         warnings.append(filing["error"])
     warnings.extend(filing["tips"])
-    if att and att["region"] != region:
+    if att and laws.normalize_region(att["region"]) != region:
         warnings.append(f"Attested region {att['region']} differs from {region}.")
-    if (person.get("residency_region") or "").upper() not in ("", region):
+    if laws.normalize_region(person.get("residency_region")) not in ("", region):
         warnings.append(f"Roster residency_region {person.get('residency_region')} differs from {region}.")
+    unavailable = laws.unavailable_rights(sel.pack, rights)
+    if unavailable:
+        warnings.append(f"This law does not give a right to: {', '.join(unavailable)}. "
+                        "Drop them with --rights, or use --universal.")
     blocked, unknown = laws.agent_check(sel.pack, rights, sender)
     if blocked:
         warnings.append(f"Agent may not submit under this law: {', '.join(blocked)}. Person sends those, or use --universal.")
@@ -2727,6 +3338,8 @@ def create_law_request(
     packs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     laws = _laws_module()
+    # The name goes into the letter and the ledger: no ESC/OSC, bidi or line breaks.
+    controller = check_text((controller or "").strip(), "Controller name")
     person = law_person(con, person_id, filing=True)
     plan = plan_law_request(con, person_id, rights=rights, on=on, today=today,
                             controller_covered=controller_covered,
@@ -2735,7 +3348,7 @@ def create_law_request(
     if plan["filing_error"]:
         raise ValueError(plan["filing_error"])
     try:
-        tid, text = laws.render_request(sel, controller=controller.strip(), name=person["legal_name"],
+        tid, text = laws.render_request(sel, controller=clean_name(controller), name=person["legal_name"],
                                         rights=rights, sender=plan["sender"], reply_to=plan["inbox"])
     except laws.LawError as exc:
         raise ValueError(str(exc)) from exc
@@ -2754,7 +3367,7 @@ def create_law_request(
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
     out = {"id": rid, "text": text, "plan": plan, "clocks": []}
-    if received_on:
+    if received_on is not None:
         out["clocks"] = law_request_event(con, rid, "received", received_on, packs=packs)["clocks"]
     return out
 
@@ -2791,6 +3404,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
     req = get_law_request(con, request_id)
     rights = json.loads(req["rights"])
     result: dict[str, Any] = {"request_id": request_id, "event": event, "clocks": [], "note": ""}
+    if req["closed_on"] and event in ("received", "closed", "extended"):
+        raise ValueError(f"request {request_id} was closed on {req['closed_on']}; no further events can be recorded")
+    if event in ("extended", "closed") and req["received_on"] and day < req["received_on"]:
+        raise ValueError(f"the {event} date {day} is earlier than the receipt date {req['received_on']}")
     if event == "received":
         if req["received_on"]:
             raise ValueError(f"request {request_id} already has a receipt date {req['received_on']}")
@@ -2811,6 +3428,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
     if event == "extended":
         if not req["received_on"]:
             raise ValueError("record the receipt date first")
+        if req["closed_on"]:
+            raise ValueError(f"request {request_id} was closed on {req['closed_on']}; an extension cannot reopen it")
+        if req["extended_on"]:
+            raise ValueError(f"request {request_id} already has an extension noticed {req['extended_on']}")
         pack, why = _tracking_pack(con, req, packs)
         if pack is None:
             result["note"] = why
@@ -2818,6 +3439,10 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
         if req["kind"] == "appeal":
             if not pack["clocks"]["appeal"].get("extension"):
                 raise ValueError(f"{pack['law']['name']} has no appeal extension")
+            # Like the original request: notice must come within the initial appeal period.
+            if day > laws.appeal_clock(pack, req["received_on"])["due"]:
+                raise ValueError("extension notice came after the appeal response period; "
+                                 "the original deadline stands")
             clocks = [laws.appeal_clock(pack, req["received_on"], extended=True)]
             replace = ("appeal",)
         else:
@@ -2826,7 +3451,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
                                  "the original deadline stands")
             clocks = [c for c in laws.compute_clocks(pack, req["received_on"], rights, extended=True)
                       if c["name"] == "extended_response"]
-            replace = ("response",)
+            replace = ("response", "extended_response")
         con.execute(
             "UPDATE clock SET status = 'done', notes = COALESCE(notes, '') || ? WHERE id IN ("
             " SELECT clock_id FROM privacy_request_clock WHERE request_id = ? AND role IN ("
@@ -2880,7 +3505,8 @@ def create_law_appeal(con: sqlite3.Connection, request_id: int,
          req["filing_mode"], req["filing_authority_id"], req["inbox"], tid, text, laws.sha256_text(text), req["assumptions"], utc_iso()),
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
-    return {"id": rid, "text": text}
+    # No address on file: the stored text keeps the bracketed placeholder, and the caller says so.
+    return {"id": rid, "text": text, "needs_reply_address": not (req["inbox"] or "").strip()}
 
 
 def _print_clocks(clocks: list[dict[str, Any]]) -> None:
@@ -2933,6 +3559,12 @@ def cmd_law_validate(args: argparse.Namespace) -> int:
     for name, errs in sorted(bad.items()):
         for err in errs:
             print(f"{name}: {err}", file=sys.stderr)
+    for path in sorted((args.packs or laws.PACKS_DIR).glob("*.json")):
+        try:
+            for note in laws.pack_warnings(laws.load_pack_file(path)):
+                print(f"{path.name}: warning: {note}", file=sys.stderr)
+        except (OSError, ValueError, RecursionError):  # a pathologically nested pack
+            pass
     print(f"{len(results) - len(bad)}/{len(results)} packs valid")
     return 1 if bad else 0
 
@@ -2965,7 +3597,7 @@ def cmd_law_plan(args: argparse.Namespace) -> int:
         rights = laws.parse_rights(args.rights)
         with connect(db, readonly=True) as con:
             plan = plan_law_request(con, args.person_id, rights=rights,
-                                    on=laws.parse_date(args.on) if args.on else None,
+                                    on=laws.parse_date(args.on) if args.on is not None else None,
                                     controller_covered=args.controller_covered,
                                     force_universal=args.universal)
     except (ValueError, laws.LawError) as exc:
@@ -2994,15 +3626,28 @@ def cmd_law_request(args: argparse.Namespace) -> int:
     db = _law_db(args)
     if db is None:
         return 1
+    if args.out:
+        try:
+            check_out_path(args.out, args.workspace)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
     try:
         rights = laws.parse_rights(args.rights)
+        if args.received:
+            _reply_module().check_not_future(
+                laws.parse_date(args.received), "received date", local_today())
         with connect(db, readonly=False) as con:
             out = create_law_request(con, args.person_id, args.controller, rights=rights,
-                                     on=laws.parse_date(args.on) if args.on else None,
+                                     on=laws.parse_date(args.on) if args.on is not None else None,
                                      controller_covered=args.controller_covered,
                                      force_universal=args.universal, received_on=args.received)
+            if args.out:
+                # Write the letter before committing so a failed write rolls the
+                # request back instead of leaving a row whose text was never shown.
+                write_private_text(args.out, out["text"])
             con.commit()
-    except (ValueError, laws.LawError) as exc:
+    except (ValueError, laws.LawError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
     plan = out["plan"]
@@ -3014,11 +3659,7 @@ def cmd_law_request(args: argparse.Namespace) -> int:
         print("# clocks opened:", file=sys.stderr)
         for c in out["clocks"]:
             print(f"#   {c['name']} due {c['due']}", file=sys.stderr)
-    if args.out:
-        write_private_text(args.out, out["text"])
-        print(args.out)
-    else:
-        print(out["text"])
+    print(args.out if args.out else out["text"])
     return 0
 
 
@@ -3028,16 +3669,23 @@ def cmd_law_event(args: argparse.Namespace) -> int:
     if db is None:
         return 1
     try:
+        if args.event == "received" and args.date:
+            _reply_module().check_not_future(
+                laws.parse_date(args.date), "receipt date", local_today())
         with connect(db, readonly=False) as con:
             if args.event == "appeal":
                 out = create_law_appeal(con, args.request_id)
                 con.commit()
                 print(f"# appeal privacy_request {out['id']}; record its receipt with --event received",
                       file=sys.stderr)
+                if out.get("needs_reply_address"):
+                    print("# needs you: no reply address is on file for this request, so the 'Reply to' line "
+                          "is a bracketed placeholder. Fill the bracketed Reply to line before sending.",
+                          file=sys.stderr)
                 print(out["text"])
                 return 0
             res = law_request_event(con, args.request_id, args.event,
-                                    args.date or local_today().isoformat())
+                                    args.date if args.date is not None else local_today().isoformat())
             con.commit()
     except (ValueError, laws.LawError) as exc:
         print(exc, file=sys.stderr)
@@ -3089,7 +3737,8 @@ def cmd_reply(args: argparse.Namespace) -> int:
         elif not args.filed:
             print("pass --text, --file, or --filed", file=sys.stderr)
             return 2
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
+        mod.check_not_future(today, "--on date", mod.default_today())
         with connect(db, readonly=False) as con:
             migrate(con)
             person_id, broker_id = _resolve_reply_target(con, args)
@@ -3128,7 +3777,7 @@ def cmd_recheck(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.recheck(con, case_id=args.case_id, outcome=args.outcome, today=today, note=args.note or "")
@@ -3153,7 +3802,8 @@ def cmd_mark_sent(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
+        mod.check_not_future(today, "sent date", mod.default_today())
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.mark_sent(con, case_id=args.case_id, today=today, step=args.step)
@@ -3176,14 +3826,22 @@ def cmd_next(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on else mod.utcnow().date()
+        today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
+        persist = args.on is None or today == mod.default_today()
         with connect(db, readonly=False) as con:
             migrate(con)
-            queue = mod.prepare_next(con, today=today, person_id=args.person_id)
+            if args.person_id is not None and not con.execute(
+                "SELECT 1 FROM person WHERE id = ?", (args.person_id,)
+            ).fetchone():
+                print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+                return 1
+            queue = mod.prepare_next(con, today=today, person_id=args.person_id, persist=persist)
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
+    if not persist:
+        print(f"preview as of {today.isoformat()}: nothing saved", file=sys.stderr)
     if args.json:
         print(json.dumps(queue, indent=2, sort_keys=True))
     else:
@@ -3226,21 +3884,33 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--consent", default="unconfirmed", choices=[c for c in CONSENT if c != "self"])
     ap.set_defaults(func=cmd_add_person)
 
+    apr = sub.add_parser("add-primary", help="create the primary person (SKILL.md section 1, intake)")
+    apr.add_argument("--workspace", type=Path, required=True)
+    apr.add_argument("--name", required=True)
+    apr.add_argument("--country", default="US", help="two-letter country code (default US)")
+    apr.add_argument("--region", help="state or province code, e.g. CA (required when --country is US)")
+    apr.set_defaults(func=cmd_add_primary)
+
+    ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after question 9)")
+    ic.add_argument("--workspace", type=Path, required=True)
+    ic.add_argument("--person-id", type=int, required=True)
+    ic.set_defaults(func=cmd_intake_complete)
+
     ai = sub.add_parser("add-ident", help="add alias/address/phone/email to a person")
     ai.add_argument("--workspace", type=Path, required=True)
-    ai.add_argument("--person-id", type=int, required=True)
+    ai.add_argument("--person-id", type=_row_id, required=True)
     ai.add_argument("--kind", required=True, choices=IDENT_KINDS)
     ai.add_argument("--value", required=True)
     ai.set_defaults(func=cmd_add_ident)
 
     pk = sub.add_parser("pack", help="print search queries for consented people")
     pk.add_argument("--workspace", type=Path, required=True)
-    pk.add_argument("--person-id", type=int)
+    pk.add_argument("--person-id", type=_row_id)
     pk.set_defaults(func=cmd_pack)
 
     sc = sub.add_parser("serp-check", help="opt-in SerpApi multi-engine leftover check (watch-only)")
     sc.add_argument("--workspace", type=Path, required=True)
-    sc.add_argument("--person-id", type=int)
+    sc.add_argument("--person-id", type=_row_id)
     sc.add_argument("--serpapi", action="store_true", help="opt in (needs SERPAPI_API_KEY)")
     sc.add_argument("--engines", help="comma list, e.g. google,bing,yahoo,duckduckgo")
     sc.add_argument("--allow-max", action="store_true")
@@ -3259,14 +3929,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     rc = sub.add_parser("recap", help="read-only session-start recap of the ledger (for agents)")
     rc.add_argument("--workspace", type=Path, required=True)
-    rc.add_argument("--person-id", type=int)
+    rc.add_argument("--person-id", type=_row_id)
     rc.add_argument("--json", action="store_true")
     rc.add_argument("--names", choices=("label", "initials", "none"), default="label")
     rc.set_defaults(func=cmd_recap)
 
     rp = sub.add_parser("report", help="chat-ready results: markdown (default), text, json, or PNG card")
     rp.add_argument("--workspace", type=Path, required=True)
-    rp.add_argument("--person-id", type=int)
+    rp.add_argument("--person-id", type=_row_id)
     fmt = rp.add_mutually_exclusive_group()
     fmt.add_argument("--md", action="store_true")
     fmt.add_argument("--text", action="store_true")
@@ -3281,11 +3951,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ry = sub.add_parser("reply", help="classify a broker reply and update the case")
     ry.add_argument("--workspace", type=Path, required=True)
-    ry.add_argument("--case-id", type=int)
-    ry.add_argument("--person-id", type=int)
+    ry.add_argument("--case-id", type=_row_id)
+    ry.add_argument("--person-id", type=_row_id)
     ry.add_argument("--broker")
-    ry.add_argument("--listing-id", type=int)
-    ry.add_argument("--request-id", type=int)
+    ry.add_argument("--listing-id", type=_row_id)
+    ry.add_argument("--request-id", type=_row_id)
     ry.add_argument("--text", help="pasted reply text")
     ry.add_argument("--file", type=Path, help="a .eml or .txt reply")
     ry.add_argument("--received", help="YYYY-MM-DD the broker received the request")
@@ -3296,7 +3966,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rk = sub.add_parser("recheck", help="record a fresh search or URL check")
     rk.add_argument("--workspace", type=Path, required=True)
-    rk.add_argument("--case-id", type=int, required=True)
+    rk.add_argument("--case-id", type=_row_id, required=True)
     rk.add_argument("--outcome", required=True, choices=("missing", "present"))
     rk.add_argument("--on", help="YYYY-MM-DD of the check (default today)")
     rk.add_argument("--note", default="")
@@ -3305,7 +3975,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ms = sub.add_parser("mark-sent", help="record that the person sent the current draft")
     ms.add_argument("--workspace", type=Path, required=True)
-    ms.add_argument("--case-id", type=int, required=True)
+    ms.add_argument("--case-id", type=_row_id, required=True)
     ms.add_argument("--step", choices=("follow_up", "final_notice", "regulator", "appeal"))
     ms.add_argument("--on", help="YYYY-MM-DD the person sent it (default today)")
     ms.add_argument("--json", action="store_true")
@@ -3313,7 +3983,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     nx = sub.add_parser("next", help="what's next: needs you, waiting, overdue, confirmed gone")
     nx.add_argument("--workspace", type=Path, required=True)
-    nx.add_argument("--person-id", type=int)
+    nx.add_argument("--person-id", type=_row_id)
     nx.add_argument("--on", help="YYYY-MM-DD to plan as of (default today)")
     nx.add_argument("--json", action="store_true")
     nx.set_defaults(func=cmd_next)
@@ -3324,7 +3994,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ar = sub.add_parser("attest-residency", help="record the person's stated US state of residence")
     ar.add_argument("--workspace", type=Path, required=True)
-    ar.add_argument("--person-id", type=int, required=True)
+    ar.add_argument("--person-id", type=_row_id, required=True)
     ar.add_argument("--region", required=True, help="two-letter state code or DC")
     ar.add_argument("--on", help="date stated, YYYY-MM-DD (default today)")
     ar.add_argument("--confirm", action="store_true", help="the person stated this residency")
@@ -3335,7 +4005,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="optional: switch how a person's requests are filed (family default: household inbox)",
     )
     rf.add_argument("--workspace", type=Path, required=True)
-    rf.add_argument("--person-id", type=int, required=True)
+    rf.add_argument("--person-id", type=_row_id, required=True)
     rf.add_argument("--mode", required=True,
                     choices=("self", "household_inbox", "household-inbox", "guardian",
                              "authorized_agent", "authorized-agent"))
@@ -3346,7 +4016,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     lp = sub.add_parser("law-plan", help="read-only: which law pack, wording and clocks apply")
     lp.add_argument("--workspace", type=Path, required=True)
-    lp.add_argument("--person-id", type=int, required=True)
+    lp.add_argument("--person-id", type=_row_id, required=True)
     lp.add_argument("--rights", help="comma list: delete,opt_out,access,correct,portability")
     lp.add_argument("--on", help="planned send date, YYYY-MM-DD (default today)")
     lp.add_argument("--controller-covered", action="store_true",
@@ -3357,7 +4027,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     lr = sub.add_parser("law-request", help="render a request for one controller and record the exact text")
     lr.add_argument("--workspace", type=Path, required=True)
-    lr.add_argument("--person-id", type=int, required=True)
+    lr.add_argument("--person-id", type=_row_id, required=True)
     lr.add_argument("--controller", required=True, help="business or data broker name")
     lr.add_argument("--rights", help="comma list: delete,opt_out,access,correct,portability")
     lr.add_argument("--on", help="planned send date, YYYY-MM-DD (default today)")
@@ -3369,16 +4039,49 @@ def build_parser() -> argparse.ArgumentParser:
 
     le = sub.add_parser("law-event", help="record receipt, extension notice, appeal, or closure")
     le.add_argument("--workspace", type=Path, required=True)
-    le.add_argument("--request-id", type=int, required=True)
+    le.add_argument("--request-id", type=_row_id, required=True)
     le.add_argument("--event", required=True, choices=("received", "extended", "appeal", "closed"))
     le.add_argument("--date", help="YYYY-MM-DD (default today)")
     le.set_defaults(func=cmd_law_event)
     return p
 
 
+def _row_id(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid id: {value!r}") from None
+    if not 1 <= n <= 2**63 - 1:
+        raise argparse.ArgumentTypeError(f"id out of range (1..{2**63 - 1}): {value}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:  # a non-UTF-8 terminal must not turn a broker name into a crash
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    os.umask(0o077)  # everything the CLI creates is owner-only, whatever the shell's umask
     args = build_parser().parse_args(argv)
-    return int(args.func(args))
+    try:
+        code = int(args.func(args))
+        sys.stdout.flush()  # surface a closed reader (`| true`) here, not in the exit-time flush
+        return code
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        # Python docs recipe: park stdout on devnull so the exit-time flush stays quiet.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (AttributeError, ValueError, OSError):
+            pass
+        return 1
+    except (sqlite3.Error, OSError) as exc:  # includes FileNotFoundError, PermissionError
+        if os.environ.get("RYD_DEBUG"):
+            raise  # a programming error (e.g. "no such column") should show its traceback
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

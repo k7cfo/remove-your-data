@@ -22,7 +22,7 @@ Canonical repo: https://github.com/k7cfo/remove-your-data (author: Nick Newsom (
 
 ## Session start and reporting
 
-1. **First command of every session, and again after any context loss:** `python3 scripts/ryd.py recap --workspace "$WORKSPACE"`. Read it fully. The recap and verb output are the only source of truth: if it is not in the ledger, say "not recorded"; never say a listing is gone or filed unless the log shows it.
+1. **First command of every session once a workspace exists, and again after any context loss:** `python3 scripts/ryd.py recap --workspace "$WORKSPACE"`. Read it fully. The recap and verb output are the only source of truth: if it is not in the ledger, say "not recorded"; never say a listing is gone or filed unless the log shows it.
 2. Tell the user in at most three lines where things stand (use the recap's numbers), then do the single most valuable next action (overdue first).
 3. **Present results in chat as the generated card**, not a pointer to the dashboard: `python3 scripts/ryd.py report --workspace "$WORKSPACE" --image` writes a PNG status card (path printed); attach it in chat together with `report` (markdown) output. If the host cannot show images, send `report --text` in a code block. `--json` is for other agents.
 4. Order: needs-you, then overdue, then in progress, then done. One ask per message, with the exact action. Keep *filed*, *verified*, *claimed removed*, and *gone* distinct. A broker saying the listing is removed is not gone until `ryd.py recheck` records it missing (section 7b). The grouped list is `ryd.py next`, also summarized in the recap.
@@ -98,6 +98,7 @@ Aliases, addresses, phones, and family members live in the workspace, **not** in
 python3 scripts/ryd.py init --workspace "$WORKSPACE"
 python3 scripts/ryd.py serve --workspace "$WORKSPACE"
 # http://127.0.0.1:8765/roster
+python3 scripts/ryd.py add-primary --workspace "$WORKSPACE" --name "Janie Public" --country US --region GA   # prints person id 1
 python3 scripts/ryd.py add-ident --workspace "$WORKSPACE" --person-id 1 --kind alias --value "Janie Public"
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Alex Public" --relationship child --consent parent_of_minor
 python3 scripts/ryd.py pack --workspace "$WORKSPACE"
@@ -113,7 +114,7 @@ Primary person, required, this order:
 
 1. Legal name
 2. **Where they live** (country; US/Canada/Australia: state/province). California → DROP first, after intake — do not start DROP mid-questionnaire.
-3. Current city / postal. Street if they want address matching.
+3. Current city / postal, and their timezone (IANA name such as `America/New_York`; default UTC). `ryd.py settings --timezone X` only changes the workspace default; a person's own timezone changes only with `--apply-people` (`settings --timezone X --apply-people`), which rewrites timezone, cadence and anonymity for **every** person on the roster, so use it only on a one-person roster. No command sets one person's timezone alone; otherwise it stays at the default until the roster is edited. Street if they want address matching.
 4. Phones that show on listings (or “none”)
 5. A mailbox **they** can open (verify/OTP). Each family member needs their **own** address; for family, use their own inbox (household inbox, below).
 6. Cadence (default 7 days if they skip)
@@ -123,7 +124,7 @@ Primary person, required, this order:
 
 Then, still 1:1: aliases, prior addresses, extra phones, family. Optional: DOB / MAID / VIN only if DROP or a form needs them. They may say “skip” or “I’ll use /roster”.
 
-After Q2 you know residency; still finish Q3–Q9 before searching or filing. Write `person` + `identifier` as soon as you have name + residency (so a crashed turn does not lose it). `intake_complete=1` only after Q9. Confirm they are not asking you to impersonate.
+After Q2 you know residency; still finish Q3–Q9 before searching or filing. Write `person` + `identifier` as soon as you have name + residency (so a crashed turn does not lose it). `intake_complete=1` only after Q9 (`ryd.py intake-complete --workspace "$WORKSPACE" --person-id 1`). Confirm they are not asking you to impersonate.
 
 Family: add as **another `person` row**, not extra identifiers on the primary. Set `relationship` and `consent_basis`:
 
@@ -153,7 +154,7 @@ On every later run:
 3. File listings onto **that** `person_id`. Own DROP. Own verify email. Own clocks.
 4. Shared street: still a separate filing if the card names that person. Site family-member option only when it exists.
 
-Cap: 12 people, 40 identifiers each. Pause an identifier with `scan=0` instead of deleting history.
+Cap: 12 people, 40 identifiers each. Pause an identifier with `UPDATE identifier SET scan=0 WHERE id=N` (sqlite3, see section 3) instead of deleting history; `add-ident` has no `--scan` flag.
 
 ## 2. Jurisdiction router
 
@@ -185,7 +186,7 @@ Other US states and DC (not legal advice; the ledger records what was assumed):
 0. Family member: household inbox is the default (§1); nothing to record. Agent restrictions apply only on the agent path.
 1. Record residency once: `python3 scripts/ryd.py attest-residency --workspace "$WORKSPACE" --person-id N --region CO --confirm`. Ask the person; never infer it from a listing.
 2. Plan: `ryd.py law-plan --workspace "$WORKSPACE" --person-id N [--rights delete,opt_out]`. It names the pack (`laws/packs/us-xx.json`, 20 states as of 2026-10-29) or `us-universal` and why (no pack, not yet in effect, stale, superseded, no attestation, narrow law).
-3. Render and record: `ryd.py law-request --workspace "$WORKSPACE" --person-id N --controller "Broker" [--out exports/req.txt]`. The exact text, its sha256, the pack version and the assumptions are stored. Send it yourself; it does not send.
+3. Render and record: `ryd.py law-request --workspace "$WORKSPACE" --person-id N --controller "Broker" [--out "$WORKSPACE/exports/req.txt"]`. The exact text, its sha256, the pack version and the assumptions are stored. Send it yourself; it does not send.
 4. When the controller confirms receipt: `ryd.py law-event --workspace "$WORKSPACE" --request-id R --event received --date YYYY-MM-DD`. Only then do statutory clocks open. Also `--event extended` (their extension notice), `--event appeal` (render an appeal where the law has one), `--event closed`.
 
 Rules the verbs enforce: wording says "To the extent your organization is subject to …" and never claims coverage; Florida's law reaches few companies, so it uses universal wording unless you pass `--controller-covered`; Iowa and Utah deletion covers only data the person provided, so the letter also asks voluntarily for the rest; authorized agents are blocked for rights the pack says they cannot use (most states: opt-out only); no appeal deadline is ever set for the consumer ("reasonable period" stays text). California residents: DROP first, then `law-request` for businesses DROP does not reach.
@@ -209,6 +210,8 @@ python3 scripts/ryd.py init --workspace "$WORKSPACE"
 
 (`scripts/schema.sql` is applied for you. chmod 700 workspace, 600 db.)
 
+Write path: `ryd.py` verbs write the person, identifier, case, reply, law-request and law-event rows (`reply`, `recheck`, `mark-sent`, `law-*` also write their clocks and `action_log` rows). `recheck` also writes two rows this playbook asks for: `--outcome missing` opens the `relist_90d` clock, and `--outcome present` opens a `leftover` row when the case is tied to a listing. The rest have no verb: `listing`, `email_event`, and any `action_log`, `clock` or `leftover` row outside those verbs (a filing you log by hand, a leftover found without a case). Write those with `sqlite3 "$WORKSPACE/takedown.db"` against the tables in `scripts/schema.sql`, or on the paper log. Use a verb where one exists; use SQL only for these.
+
 No Python: copy `templates/paper-log.md` to `$WORKSPACE/roster.md` and keep `action-log.csv` / clocks / leftovers there. chmod 700 if you can. CSV is the system of record on that host. If they later get Python, `ryd.py init` and copy the rows in — do not keep two sources of truth.
 
 SQLite beats CSV when you have it: unique listing URLs, due-date queries, request IDs, joins across person / broker / clock / email. CSV is an **export** from SQLite, or the whole log when SQLite is impossible.
@@ -226,12 +229,12 @@ After each filing, insert or refresh a `clock` row (verify email, site drop wind
 Export when asked, or before escalation:
 
 ```bash
-sqlite3 -header -csv "$WORKSPACE/takedown.db" \
-  "SELECT * FROM v_evidence_chronology ORDER BY occurred_at_utc" \
-  > "$WORKSPACE/exports/evidence-log.csv"
+python3 scripts/ryd.py export-csv --workspace "$WORKSPACE"
 ```
 
-Keep leftovers in table `leftover` (or `leftovers.md` on paper): URL, what PII is still shown, how you found it, where it is stuck, next step.
+This writes `exports/evidence-log.csv` (private file mode, spreadsheet-formula cells neutralised). Do not export with a raw `sqlite3` redirect.
+
+Keep leftovers in table `leftover` (or `leftovers.md` on paper): why it is stuck and the next step. The URL, what PII is still shown, and how you found it (`found_via`) come from the linked `listing` row; the paper log has no listing table, so its leftovers table carries those columns itself.
 
 After each pass, refresh the running report **if Python works**:
 
@@ -241,7 +244,7 @@ python3 scripts/ryd.py serve --workspace "$WORKSPACE"
 python3 scripts/ryd.py export --workspace "$WORKSPACE"
 ```
 
-Report in chat first (see "Session start and reporting"): run `python3 scripts/ryd.py report --workspace "$WORKSPACE" --image` and attach the card. Mention the optional read-only dashboard URL only when `serve` is running. Do not bind it off localhost. Paper log: the markdown/CSV **is** the report. On DROP submit, set `drop_filed` in SQL config or on the paper roster (store the DROP ID in `action_log.request_id`, not in git).
+Report in chat first (see "Session start and reporting"): run `python3 scripts/ryd.py report --workspace "$WORKSPACE" --image` and attach the card. Mention the optional read-only dashboard URL only when `serve` is running. Do not bind it off localhost. Paper log: the markdown/CSV **is** the report. On DROP submit, set `person.drop_filed=1` on each California person who filed (`UPDATE person SET drop_filed=1 WHERE id=N`) or on the paper roster; `config.drop_filed` is the legacy primary-only path (store the DROP ID in `action_log.request_id`, not in git).
 
 ## 4. Email and 2FA
 
@@ -354,7 +357,7 @@ Per listing (file pass, then later verify pass):
 
 Site notes that keep biting:
 
-- **Spokeo** — profile or `/optout`. Keep `optout_request_id`. Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
+- **Spokeo** — profile or `/optout`. Keep the request ID (`listing.request_id` / `action_log.request_id`). Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
 - **Open Data USA** — one email per person; Gmail `+` aliases collapse; custom domains often rejected. Quoted-printable mail can corrupt `token=` (`=11` → control char); reconstruct from the raw `.eml` if the link 404s. Confirm page can lie; recheck the public URL. `optout@` can be null-MX dead; prefer `/contact` subject Other. Vehicle/VIN cards can survive; after the stated window, letter (they may publish no street address, only a WHOIS privacy proxy). Do not refile during the window. If the origin parks (registrar marketplace, people and privacy URLs 404), cancel the letter; leftover SERP snippets wait until other live people-search listings are down. Confirm parked with a browser plus RDAP/WHOIS, not curl timeout alone.
 - **Radaris** — official privacy form; confirm email required. Name-index URL and regional mirrors can both stay live. Recheck both. A city teaser with no street or phone is not enough to refile. A court-order / records-transferred landing with no matching street or phone is not a reappear and not a refile.
 - **Whitepages** — people-profile suppression form; often an automated **phone call** with a code. Have them ready. Old addresses = extra profiles. **Property Intel** (`property.whitepages.com`) is a separate product — people-profile suppression does **not** take property pages down. Whitepages **address** pages (`whitepages.com/address/…`) are another separate leftover from Property Intel — SERP-hiding or suppressing one does not take the other down; recheck each exact origin URL. Automated `/suppression-requests` rejects property URLs; email `privacyrequest@whitepages.com` with the exact property URL. Zendesk auto-replies can list many state privacy laws while omitting California; reply once on the same thread asserting CCPA / CPRA / California Delete Act. A same-thread follow-up can mint a new Zendesk request number; treat it as the same request, watch both. **Do not** reply only to acknowledge an auto-ack (empty ack spam). **Do** send one **substantive** same-thread follow-up when all of: the claimed reply window (~2 business days) has passed; the exact property URL is still live with owner/resident identifiers; and there has been no human resolution — cite the still-live URL + delete request under CCPA/CPRA. Escalation ladder: (1) file `privacyrequest@` with the exact property URL → (2) recheck origin after ~2 business days → (3) if still live + only auto-acks, one substantive same-thread follow-up → (4) if still live after ~14–30 calendar days of vendor silence, use letter / `templates/regulator-complaint.md` / attorney packet (do not auto-send). Queue ID upload only when they demand ID; do not send government ID alone from the agent. Do not open a brand-new ticket for the same URL unless they close the thread and instruct a new request. A Zendesk human may claim they **could not locate any listings** / the listing **may already be removed** and ask for a screenshot, while Property Intel (or another sibling product) is still origin **200** with matching owner/address identifiers — agents often search people profiles only. **Do not** mark the leftover closed. Reply on the same thread with the exact still-live property URL, what identifiers remain, and a **dated screenshot** of that page. A **partial scrub** (residents or a landline gone, FAQ says no current residents) while owner-on-record / trust name / street address remain is **not** a full drop; keep the leftover open and the escalation clock running. Stale SERP can still show scrubbed residents.
@@ -371,6 +374,26 @@ Site notes that keep biting:
 - **Parked people-search domains** — a parked origin can flip between a 200 JS loader, a 302 to a spam site, and a 5xx from day to day. Treat all of them as parked with no PII; not a reappear and not a refile.
 
 If a site has no form: send `templates/erasure-request.md` to the privacy contact, start a legal clock, log the message-id. After the legal clock with the leftover still live: `templates/regulator-complaint.md`. Do not auto-send.
+
+Diff the California data-broker registry against `references/brokers.md` with `python3 scripts/registry_pull.py`; it prints registry hostnames not already in the queue and edits nothing. Another state's bulk file can be tried through `--csv URL_OR_PATH`, but if that file is empty, unreadable or fails to download, the script falls back to the CA `registry2025.csv` (only a stderr `# failed` or `# empty` note says so): check the `# source` line in the output to see which file was actually read. Add rows to `references/brokers.md` by hand after checking each one. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
+
+## 7a. Index failsafe
+
+Broker opt-out first. Do **not** file Google/Bing/Yahoo/DDG removals until the **source listing** is down (404/410/gone). A Google Results-about-you or SERP ⋮ Remove **approval** for one URL is not an origin drop for that URL or sibling broker pages; recheck the live page. A Cloudflare/JS 403 wall after approval is still not a clean 404/410.  Stale snippets after a parked/404 origin are expected. If the public URL is still live **or** a 404 source still **ranks on Google**, hide the SERP snippet only after leftovers at the source are gone. This does not delete the source. Full steps: `references/search.md` (Index failsafe).
+
+On each search pass, diff broker/people-search **hostnames** against `$WORKSPACE/exports/serp-hosts.txt` (create on first pass). Alert when the person's name+city/phone/street shows up on a **new** people-search host. Update the snapshot. Do not file against `keep_host` / `keep_url`.
+
+1. **SERP click** (what shows next to a listing): their Google account, search the leftover, **More ⋮ → About this result → Remove result → personal info / Contact info**. Match the name and address/phone **as shown**.
+2. **Results about you**: same account, enter roster name/aliases/phones/addresses, review hits, Request to remove. Optional notifications for new leaks.
+3. **Detailed form** if not signed in, filing for family, paywall, under 18, or the ⋮ path is missing: [content removal form](https://support.google.com/websearch/contact/content_removal_form).
+
+Do **not** use the agent's Google account for someone else's Results about you — Google may deny it. Hand them the session.
+
+Log `action=google_serp_remove`, `channel=google`, request ID. Clock: `site_window` / basis `Google Results about you`.
+
+Gov, school, and newspaper URLs often have no Remove option. Leave as leftover.
+
+After Google: Bing [content removal](https://www.bing.com/webmaster/tools/content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
 
 ## 7b. Reply loop
 
@@ -409,31 +432,13 @@ What each class means for the next step:
 | `refused` | Appeal draft if that pack has an appeal, otherwise say so. Do not send it. |
 | `unknown` | Ask the user. |
 
+When `reply --filed` has no statute behind it (no pack, no attestation, or the law is not in effect), it prints `Operational reminder 14 calendar days after receipt, not a statutory deadline`. That 14-day nudge is separate from the 7-day site window used when filing (section 7): after that date `next` moves the case to Needs you (ask the user; no draft is prepared). Treat it as a reminder, not a legal clock.
+
 Silence past a statutory response clock (the pack's days, business or calendar, and only once the law is in effect and residency is attested) escalates: follow-up (`templates/follow-up.md`), then final notice (`templates/final-notice.md`), then a regulator complaint (`templates/regulator-complaint.md`). Each draft is marked awaiting approval. `mark-sent` records that the person sent it. A later wait uses the same pack length and is labeled unverified as an extra statutory period. No statute, no attestation, or a law that is not in effect yet: no automatic letter. Ask the user. The basis line says unverified.
 
 A recheck recorded as missing is the only way a case becomes `gone`. A recheck recorded as present after `gone` or `claimed_removed` reopens the case and marks the listing a leftover.
 
 `next` prints four groups: Needs you, Waiting on broker (with due dates), Overdue (escalation draft ready), Confirmed gone. The same groups are in `recap`, `report`, and the local dashboard. Weekly routine: run `next` with the cadence in section 9. Notify the person only when a row is in Needs you or Overdue. Waiting on a broker and confirmed gone stay in the log unless they asked for a full status.
-
-Refresh `references/brokers.md` from the live California data-broker registry CSV with `python3 scripts/registry_pull.py` (Vermont/Oregon/Texas when a bulk file exists). Dedup by hostname against this queue. DROP still covers registered CA brokers for CA residents. Public people-search pages are still filed one-by-one. **Do not POST a generic form to every registry row.**
-
-## 7a. Index failsafe (last)
-
-Broker opt-out first. Do **not** file Google/Bing/Yahoo/DDG removals until the **source listing** is down (404/410/gone). A Google Results-about-you or SERP ⋮ Remove **approval** for one URL is not an origin drop for that URL or sibling broker pages; recheck the live page. A Cloudflare/JS 403 wall after approval is still not a clean 404/410.  Stale snippets after a parked/404 origin are expected. If the public URL is still live **or** a 404 source still **ranks on Google**, hide the SERP snippet only after leftovers at the source are gone. This does not delete the source. Full steps: `references/search.md` (Index failsafe).
-
-On each search pass, diff broker/people-search **hostnames** against `$WORKSPACE/exports/serp-hosts.txt` (create on first pass). Alert when the person's name+city/phone/street shows up on a **new** people-search host. Update the snapshot. Do not file against `keep_host` / `keep_url`.
-
-1. **SERP click** (what shows next to a listing): their Google account, search the leftover, **More ⋮ → About this result → Remove result → personal info / Contact info**. Match the name and address/phone **as shown**.
-2. **Results about you**: same account, enter roster name/aliases/phones/addresses, review hits, Request to remove. Optional notifications for new leaks.
-3. **Detailed form** if not signed in, filing for family, paywall, under 18, or the ⋮ path is missing: [content removal form](https://support.google.com/websearch/contact/content_removal_form).
-
-Do **not** use the agent's Google account for someone else's Results about you — Google may deny it. Hand them the session.
-
-Log `action=google_serp_remove`, `channel=google`, request ID. Clock: `site_window` / basis `Google Results about you`.
-
-Gov, school, and newspaper URLs often have no Remove option. Leave as leftover.
-
-After Google: Bing [content removal](https://www.bing.com/webmaster/tools/content-removal) (feeds Yahoo/Ecosia/DDG). Then Yandex if it still ranks there.
 
 ## 8. California DROP
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
 from __future__ import annotations
 
 import argparse
@@ -7,6 +9,7 @@ import http.client
 import importlib.util
 import io
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -83,6 +86,19 @@ class UnitTests(unittest.TestCase):
         for value in ("javascript:alert(1)", "data:text/html,x", "file:///tmp/x", "httpjavascript://x", "https://"):
             self.assertFalse(ryd.safe_http_url(value))
 
+    def test_load_dead_urls_strips_markdown(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-dead-") as tmp:
+            path = Path(tmp) / "dead-urls.md"
+            path.write_text(
+                "| URL | How |\n| --- | --- |\n"
+                "| `https://x.test/a` | 404 |\n"
+                "| MyLife Jotform paths that return **410** | note |\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(ryd, "DEAD_URLS", path):
+                keys = [key for key, _how in ryd.load_dead_urls()]
+        self.assertEqual(keys, ["https://x.test/a", "MyLife Jotform paths that return 410"])
+
     def test_scan_pack_excludes_paused_keep_and_dead_host(self) -> None:
         rows = [
             {"kind": "name", "value": "Jane Public", "scan": 1},
@@ -93,6 +109,7 @@ class UnitTests(unittest.TestCase):
         self.assertIn('"Jane Public" site:spokeo.com', pack)
         self.assertFalse(any("linkedin.com" in q for q in pack))
         self.assertFalse(any("opendatausa.com" in q for q in pack))
+        self.assertFalse(any("peekyou.com" in q for q in pack))
         self.assertFalse(any("9165550142" in q for q in pack))
 
     def test_unsafe_listing_url_is_not_clickable(self) -> None:
@@ -114,12 +131,15 @@ class WorkspaceTests(WorkspaceCase):
 
     def test_workspace_inside_clone_is_refused(self) -> None:
         target = REPO / "privacy-takedown-test"
+        self.addCleanup(shutil.rmtree, target, ignore_errors=True)
         with self.assertRaisesRegex(ValueError, "outside this git clone"):
             ryd.init_workspace(target)
         self.assertFalse(target.exists())
 
     def test_real_workspace_cannot_preview_off_loopback(self) -> None:
-        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False):
+        # If the guard regresses, serve() must not bind and block CI in serve_forever.
+        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False), \
+                mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=AssertionError("must not bind")):
             with self.assertRaises(SystemExit) as raised:
                 ryd.serve(self.db, "0.0.0.0", 0, allow_preview=True)
         self.assertEqual(raised.exception.code, 2)
@@ -291,6 +311,25 @@ class HttpTests(WorkspaceCase):
         )
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"], "/settings?ok=Saved.")
+
+    def test_huge_row_ids_redirect_with_an_error(self) -> None:
+        host = f"127.0.0.1:{self.port}"
+        huge = "99999999999999999999"
+        for fields in (
+            {"action": "add_ident", "person_id": huge, "kind": "alias", "value": "x"},
+            {"action": "toggle_scan", "ident_id": huge},
+            {"action": "delete_ident", "ident_id": huge},
+            {"action": "set_consent", "person_id": huge, "consent_basis": "authorized_agent"},
+        ):
+            with self.subTest(action=fields["action"]):
+                status, headers, _ = self.request(
+                    "POST",
+                    "/roster",
+                    urlencode(fields),
+                    {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.assertEqual(status, 303)
+                self.assertIn("/roster?err=", headers["location"])
 
     def test_dns_rebinding_host_is_refused(self) -> None:
         status, _, payload = self.request("GET", "/", headers={"Host": "evil.example"})

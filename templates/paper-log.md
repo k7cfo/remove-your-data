@@ -10,8 +10,9 @@ $WORKSPACE/
   action-log.csv
   leftovers.md
   clocks.md
-  serp-hosts.txt
   evidence/YYYY-MM-DD/
+  exports/
+    serp-hosts.txt
 ```
 
 chmod 700 the folder if you can.
@@ -27,6 +28,8 @@ chmod 700 the folder if you can.
 | residency_region | | |
 | city | | |
 | cadence_hours | 168 | |
+| timezone (IANA, default UTC) | UTC | |
+| active (1 = in scope, 0 = paused) | 1 | |
 | anonymity_mode | dedicated | |
 | verify_email | | |
 | filing_mode (self / household_inbox / guardian / authorized_agent) | self | |
@@ -47,15 +50,15 @@ One row per real action. Actor: `agent`, `user`, `family`.
 
 ## Clocks
 
-| person | kind | legal_basis | due_at_utc | status | listing_url | notes |
-| --- | --- | --- | --- | --- | --- | --- |
+| person | kind | legal_basis | started_at_utc | due_at_utc | status | listing_url | notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 Kinds: `verify_email`, `site_window`, `legal_response`, `drop_45d`, `drop_90d`, `rescan`, `relist_90d`.
 
 ## Leftovers
 
-| broker | url | pii_shown | why | next_step | open |
-| --- | --- | --- | --- | --- | --- |
+| broker | url | pii_shown | found_via | why | next_step | open |
+| --- | --- | --- | --- | --- | --- | --- |
 
 ## Coach line (no files)
 

@@ -94,10 +94,9 @@ SERPAPI_API_KEY=... python3 scripts/ryd.py serp-check --workspace "$HOME/privacy
 Run for legal name and each alias (`ryd.py pack` emits this from the roster):
 
 ```text
+"Full Name"
 "Full Name" "City"
-"Full Name" "Region"
 "Full Name" "Street"
-"Full Name" "Postal"
 phone-with-dashes
 phonedigitsonly
 "Full Name" site:spokeo.com
@@ -106,7 +105,6 @@ phonedigitsonly
 "Full Name" site:truepeoplesearch.com
 "Full Name" site:fastpeoplesearch.com
 "Full Name" site:beenverified.com
-"Full Name" site:opendatausa.com
 "Full Name" site:peoplefinders.com
 "Full Name" site:nuwber.com
 "Full Name" site:thatsthem.com
@@ -114,7 +112,6 @@ phonedigitsonly
 "Full Name" site:mylife.com
 "Full Name" site:intelius.com
 "Full Name" site:clustrmaps.com
-"Full Name" site:peekyou.com
 "Full Name" site:peoplesmart.com
 "Full Name" site:smartbackgroundchecks.com
 "Full Name" site:searchpeoplefree.com
