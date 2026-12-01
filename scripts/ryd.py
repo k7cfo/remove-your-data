@@ -1355,7 +1355,8 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         person["id"] if person else None,
         "report",
     )
-    scans = "" if hero else ident_line(report.get("identifiers") or [])
+    # Identifiers stay off the hero shot and off every static export (live=False); only the local live page shows them.
+    scans = "" if (hero or not live) else ident_line(report.get("identifiers") or [])
     paused = settings.get("paused") in ("1", "true", "yes")
     pause_banner = (
         '<div class="callout"><strong>Routine paused.</strong>'

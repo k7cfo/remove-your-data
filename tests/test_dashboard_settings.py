@@ -2,6 +2,9 @@
 # Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -110,6 +113,27 @@ class DashboardSettingsTests(support.WorkspaceCase):
         hero = ryd.render_html(report, live=True, hero=True)
         for secret in ("synthetic-maiden-name", "123 Synthetic Street", "555-010-0199"):
             self.assertNotIn(secret, hero)
+
+    def test_static_export_shows_no_identifiers(self) -> None:
+        secrets = {
+            "address": "100 Synthetic Export Street",
+            "email": "synthetic.export@example.invalid",
+            "phone": "555-010-0177",
+            "maid": "synthetic-export-maiden",
+            "alias": "Synthetic Export Alias",
+            "city": "Syntheticville",
+        }
+        with self.connect() as con:
+            for kind, value in secrets.items():
+                ryd.add_identifier(con, self.pid, kind, value)
+            con.commit()
+        self.assertIn("synthetic-export-maiden", ryd.render_html(self.report(), live=True))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ryd.cmd_export(argparse.Namespace(workspace=self.workspace, out=None)), 0)
+        html = (self.workspace / "exports" / "report.html").read_text(encoding="utf-8")
+        self.assertNotIn('class="sub idents"', html)
+        for secret in secrets.values():
+            self.assertNotIn(secret, html)
 
     # A3
     def test_unmanageable_identifier_kinds_not_shown_in_header(self) -> None:
