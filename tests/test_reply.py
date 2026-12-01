@@ -376,7 +376,8 @@ class LoopTests(unittest.TestCase):
         self.assertIn("90 days", basis)
         self.assertNotIn("typically 45 days", basis)
         self.assertNotIn("the person's state of residence", basis)
-        self.assertIn("Fill the bracketed lines", text)
+        # The warning may live in the draft text or, where the approval note is split out, in draft_note.
+        self.assertIn("Fill the bracketed lines", text + "\n" + (item.get("draft_note") or ""))
 
     def test_regulator_letter_states_a_live_listing_only_from_a_recorded_recheck(self) -> None:
         row = {"broker": "Example Broker", "name": "Sam Example", "received_on": "2026-01-02",
