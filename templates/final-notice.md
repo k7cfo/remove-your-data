@@ -1,5 +1,3 @@
-This is not legal advice.
-
 To the privacy team at $broker:
 
 I wrote on $received_on to ask you to delete the personal information you publish about me. I followed up after the response window I am tracking, and I still do not have a substantive answer ($basis).

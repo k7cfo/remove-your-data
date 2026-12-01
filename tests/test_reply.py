@@ -256,7 +256,8 @@ class LoopTests(unittest.TestCase):
         self.assertIn("calendar", waiting["groups"]["waiting"][0]["due_basis"])
         self.assertEqual(overdue["groups"]["overdue"][0]["draft_kind"], "follow_up")
         draft = overdue["groups"]["overdue"][0]["draft_text"]
-        self.assertIn("This is not legal advice.", draft)
+        self.assertIn("This is not legal advice.", overdue["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("This is not legal advice.", draft)
         self.assertNotIn("\u2014", draft)
         self.assertNotIn("--", draft)
         self.assertFalse(overdue["sent"])
@@ -277,7 +278,8 @@ class LoopTests(unittest.TestCase):
             con.commit()
         self.assertEqual(still["groups"]["waiting"][0]["bucket"], "waiting")
         self.assertEqual(final["groups"]["overdue"][0]["draft_kind"], "final_notice")
-        self.assertIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_text"])
+        self.assertIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_note"])
+        self.assertNotIn("This is not legal advice.", final["groups"]["overdue"][0]["draft_text"])
         self.assertEqual(
             ryd_laws.add_days(date(2026, 4, 7), 45, "calendar").isoformat(), "2026-05-22",
         )

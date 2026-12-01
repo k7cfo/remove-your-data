@@ -2880,7 +2880,8 @@ def create_law_appeal(con: sqlite3.Connection, request_id: int,
          req["filing_mode"], req["filing_authority_id"], req["inbox"], tid, text, laws.sha256_text(text), req["assumptions"], utc_iso()),
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
-    return {"id": rid, "text": text}
+    # No address on file: the stored text keeps the bracketed placeholder, and the caller says so.
+    return {"id": rid, "text": text, "needs_reply_address": not (req["inbox"] or "").strip()}
 
 
 def _print_clocks(clocks: list[dict[str, Any]]) -> None:
@@ -3034,6 +3035,10 @@ def cmd_law_event(args: argparse.Namespace) -> int:
                 con.commit()
                 print(f"# appeal privacy_request {out['id']}; record its receipt with --event received",
                       file=sys.stderr)
+                if out.get("needs_reply_address"):
+                    print("# needs you: no reply address is on file for this request, so the 'Reply to' line "
+                          "is a bracketed placeholder. Fill the bracketed Reply to line before sending.",
+                          file=sys.stderr)
                 print(out["text"])
                 return 0
             res = law_request_event(con, args.request_id, args.event,

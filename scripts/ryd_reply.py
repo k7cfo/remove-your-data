@@ -216,7 +216,8 @@ DRAFT_BY_RUNG = {0: "follow_up", 1: "final_notice", 2: "regulator"}
 RECHECK_DAYS = 7
 # Nudge when no statute applies. Not a legal deadline and not an automatic letter.
 UNVERIFIED_REMINDER_DAYS = 14
-NEEDS_REPLY_ADDRESS = "needs you: add a reply address for this person before an appeal can be drafted"
+# The queue already labels the bucket "Needs you"; the action carries no second prefix.
+NEEDS_REPLY_ADDRESS = "add a reply address for this person before an appeal can be drafted"
 RELIST_DAYS = 90
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 STATUS_FOR = {
@@ -1345,9 +1346,9 @@ def _listing_status(con: Any, listing_id: int | None) -> str | None:
 
 
 def _render_file(name: str, mapping: dict[str, str]) -> str:
-    body = (TEMPLATES / name).read_text(encoding="utf-8")
-    text = Template(body).safe_substitute(mapping)
-    return strip_dashes(text).strip() + "\n"
+    # Strip dashes from the template source only: a name such as "Smith--Jones" or a URL is data.
+    body = strip_dashes((TEMPLATES / name).read_text(encoding="utf-8"))
+    return Template(body).safe_substitute(mapping).strip() + "\n"
 
 
 def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None = None) -> str:
@@ -1374,8 +1375,8 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
 
 
 def draft_note(kind: str, basis: str) -> str | None:
-    """Approval note shown above a regulator or appeal draft. It is never part of the letter."""
-    if kind not in ("regulator", "appeal"):
+    """Approval note shown above every draft. It is never part of the letter."""
+    if kind not in ("follow_up", "final_notice", "regulator", "appeal"):
         return None
     fill = "Fill the bracketed lines before sending. " if kind == "regulator" else ""
     return (f"{NOT_LEGAL}\n\nDo not send this unless the person approves it. {fill}"
@@ -1388,6 +1389,8 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     idx = source.find("Subject:")
     letter = source[idx:] if idx >= 0 else source
     letter = letter.replace("```text", "").replace("```", "")
+    # Strip dashes from the template source before any value goes in; values keep their dashes.
+    letter = strip_dashes(letter)
     letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "only what the listing already shows", letter)
     replacements = {
         "[broker]": mapping["broker"],
@@ -1406,7 +1409,7 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     }
     for old, new in replacements.items():
         letter = letter.replace(old, new)
-    return strip_dashes(letter).strip() + "\n"
+    return letter.strip() + "\n"
 
 
 def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
@@ -1428,7 +1431,8 @@ def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
         name=row.get("name") or "the person", received_on=row["received_on"],
         sender=row.get("sender") or "self", reply_to=row.get("inbox"),
     )
-    return strip_dashes(text)
+    # The law templates carry no dashes; stripping the rendered text would mangle the name.
+    return text
 
 
 def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[str, Any]:
