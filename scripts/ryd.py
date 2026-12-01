@@ -773,7 +773,7 @@ SERPAPI_USAGE_FILE = "serpapi-usage.json"
 
 
 def _load_used(path: Path, month: str) -> int | None:
-    """Searches already used this month, 0 for a valid other month, None when unreadable."""
+    """Searches already used this month, 0 for an earlier month, None when unreadable."""
     try:
         data = json.loads(path.read_text())
     except (ValueError, OSError, RecursionError):
@@ -781,10 +781,16 @@ def _load_used(path: Path, month: str) -> int | None:
     if not isinstance(data, dict):
         return None
     stored = data.get("month")
-    if not isinstance(stored, str) or not (
-            stored.isascii() and len(stored) == 7 and stored[4] == "-" and (stored[:4] + stored[5:]).isdigit()):
+    if not isinstance(stored, str):
+        return None
+    try:
+        stored_month = datetime.strptime(stored, "%Y-%m")
+        this_month = datetime.strptime(month, "%Y-%m")
+    except ValueError:
         return None  # no readable month: do not treat it as "another month" and reset to 0
-    if stored != month:
+    if stored_month > this_month:
+        return None  # a month that has not happened yet is not a record of spend either
+    if stored_month < this_month:
         return 0
     used = data.get("used")
     if isinstance(used, bool) or not isinstance(used, int) or used < 0:

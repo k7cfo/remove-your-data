@@ -71,6 +71,29 @@ class SerpBudgetFailClosedTests(unittest.TestCase):
         budget, err = self.load()
         self.assertEqual((budget.used, err), (0, ""))
 
+    def test_impossible_month_counts_as_spent(self) -> None:
+        for stored in ("2026-13", "2026-00", "0000-10", "2026-1x"):
+            with self.subTest(stored):
+                self.path.write_text('{"month": "%s", "used": 0}' % stored)
+                budget, err = self.load()
+                self.assertEqual((budget.used, budget.left), (CAP, 0))
+                self.assertEqual(err.strip(), WARNING)
+
+    def test_future_month_counts_as_spent(self) -> None:
+        for stored in ("2099-12", "2026-11", "2027-01"):
+            with self.subTest(stored):
+                self.path.write_text('{"month": "%s", "used": 0}' % stored)
+                budget, err = self.load()
+                self.assertEqual((budget.used, budget.left), (CAP, 0))
+                self.assertEqual(err.strip(), WARNING)
+
+    def test_earlier_months_reset_to_zero(self) -> None:
+        for stored in ("2026-09", "2025-12", "1999-01"):
+            with self.subTest(stored):
+                self.path.write_text('{"month": "%s", "used": 4}' % stored)
+                budget, err = self.load()
+                self.assertEqual((budget.used, budget.left, err), (0, CAP, ""))
+
     def test_valid_file_still_counts(self) -> None:
         self.path.write_text('{"month": "2026-10", "used": 2}')
         budget, err = self.load()
