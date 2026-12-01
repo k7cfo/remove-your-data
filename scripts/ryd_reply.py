@@ -824,7 +824,20 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "extended": bool(req and req.get("extended_on")),
         "attested_region": _attested_region(con, person["id"]),
         "sender": (req.get("sender") if req else None) or "self",
+        "last_recheck": _last_recheck(con, case),
     }
+
+
+def _last_recheck(con: Any, case: dict[str, Any]) -> dict[str, str] | None:
+    """The latest recorded recheck for this case's person, broker and listing, or None."""
+    row = con.execute(
+        "SELECT result, occurred_at_utc FROM action_log WHERE action = 'recheck' AND person_id = ? "
+        "AND broker_id = ? AND listing_id IS ? ORDER BY id DESC LIMIT 1",
+        (case["person_id"], case["broker_id"], case.get("listing_id")),
+    ).fetchone()
+    if row is None or not row[0]:
+        return None
+    return {"on": str(row[1])[:10], "outcome": str(row[0]).split(":", 1)[0]}
 
 
 def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
@@ -863,6 +876,7 @@ def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
         "extended": bool(req.get("extended_on")),
         "attested_region": _attested_region(con, person["id"]),
         "sender": req.get("sender") or "self",
+        "last_recheck": None,
     }
 
 
@@ -1356,6 +1370,10 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         "basis": basis or "deadline unverified",
         "listing": listing,
         "region": row.get("region") or "",
+        # Regulator letter: only facts the ledger holds; everything else becomes a bracketed fill-in.
+        "listing_url": row.get("listing_url") or "",
+        "recheck_on": _present_recheck_on(row),
+        "pack_id": row.get("pack_id") or "",
     }
     if kind == "follow_up":
         body = _render_file("follow-up.md", mapping)
@@ -1372,13 +1390,48 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
     return body if body.endswith("\n") else body + "\n"
 
 
+def _present_recheck_on(row: dict[str, Any]) -> str:
+    """Date of the last recorded recheck when it found the listing still present, else ''."""
+    last = row.get("last_recheck") or {}
+    return last.get("on") or "" if last.get("outcome") == "present" else ""
+
+
+def _state_basis_line(region: str, pack_id: str) -> str | None:
+    """Legal-basis bullet naming the person's state law and its response clock, from the
+    request's pack or the region's pack. None when no current state pack is known."""
+    laws = _laws()
+    region = (region or "").strip().upper()
+    if region not in laws.US_REGIONS:
+        return None
+    packs = laws.load_packs()
+    pack = None
+    for pid in (pack_id, f"us-{region.lower()}"):
+        cand = packs.get(pid) if pid and pid != laws.UNIVERSAL_ID else None
+        if cand and cand.get("status") == "current" and cand["jurisdiction"]["region"] == region:
+            pack = cand
+            break
+    if pack is None or not pack["clocks"].get("response"):
+        return None
+    resp, ext = pack["clocks"]["response"], pack["clocks"].get("extension")
+    unit = "business days" if resp["day_type"] == "business" else "days"
+    line = (f"- {laws.US_REGIONS[region]} resident: the {pack['law']['name']} ({pack['law']['citation']}). "
+            f"Response clock {resp['days']} {unit}")
+    if ext:
+        ext_unit = "business days" if ext["day_type"] == "business" else "days"
+        line += f" (+{ext['days']} {ext_unit} with notice)"
+    return line + "."
+
+
 _LEGAL_BASIS_RE = re.compile(
     r"Legal basis \(keep the lines that apply, delete the rest\):\n((?:(?:- |  ).*\n?)+)"
 )
 
 
-def _select_legal_basis(letter: str, region: str) -> str:
-    """Keep the legal-basis bullet for the person's region, else list them all."""
+def _select_legal_basis(letter: str, region: str, state_line: str | None = None) -> str:
+    """Keep the legal-basis bullet for the person's region, else list them all.
+
+    ``state_line`` (the person's state law from its pack) replaces the generic "Other US" bullet.
+    """
     match = _LEGAL_BASIS_RE.search(letter)
     if not match:
         return letter
@@ -1393,7 +1446,7 @@ def _select_legal_basis(letter: str, region: str) -> str:
     if region == "CA":
         chosen = [b for b in bullets if b.startswith("- California")]
     elif region in _laws().US_REGIONS:
-        chosen = [b for b in bullets if b.startswith("- Other US")]
+        chosen = [state_line] if state_line else [b for b in bullets if b.startswith("- Other US")]
     if chosen:
         replacement = "Legal basis:\n" + "\n".join(chosen) + "\n"
     else:
@@ -1414,22 +1467,34 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     if open_fence >= 0 and close_fence > open_fence:
         letter = letter[:close_fence]
     letter = letter.replace("```text", "").replace("```", "")
-    letter = _select_legal_basis(letter, mapping.get("region", ""))
-    letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "only what the listing already shows", letter)
+    region = mapping.get("region", "")
+    letter = _select_legal_basis(letter, region, _state_basis_line(region, mapping.get("pack_id", "")))
+    url = mapping.get("listing_url") or ""
+    recheck_on = mapping.get("recheck_on") or ""
+    # "Still live" is stated only from a recorded recheck of a known URL; otherwise the person fills it.
+    if url and recheck_on:
+        live = f"The public listing was still live on {recheck_on}, when it was last checked."
+        recheck_line = f"{recheck_on}, the listing was still shown."
+    else:
+        live = "[What the public listing shows now, and the date you last checked it.]"
+        recheck_line = "[date of your last check and what it shows]"
+    letter = re.sub(r"The public\s+listing is still live after the response window\.", live, letter)
+    letter = letter.replace("[broker], [listing URL]",
+                            f"{mapping['broker']}, {url}" if url else mapping["broker"])
+    letter = re.sub(r"\[phone last 4 / street[^\]]*\]", "[phone last 4 or street, only if the listing shows it]", letter)
     replacements = {
         "[broker]": mapping["broker"],
-        "[listing URL]": mapping["listing"],
+        "[listing URL]": url or "[listing URL]",
         "[exactly as shown]": mapping["name"],
-        "[url]": mapping["listing"],
-        "[city, region]": "as shown on the listing",
-        "[phone last 4 / street, only if shown]": "only what the listing already shows",
+        "[url]": url or "[listing URL]",
+        "[city, region]": "[city and region as the listing shows them]",
         "[date, request id, mailbox used]": "[date and form used]",
         "[date, or \"broker never sent a link\"]": "[date verified, or broker never sent a link]",
         "[date, destination, message-id]": "[date and where it was sent]",
-        "[date, what is still shown]": "recheck still shows the listing",
+        "[date, what is still shown]": recheck_line,
         "[state]": "the person's state of residence",
         "[name as listed]": mapping["name"],
-        "[state AG consumer-privacy unit / DPA / attorney]": "the regulator or attorney the person chooses",
+        "[state AG consumer-privacy unit / DPA / attorney]": "[the regulator or attorney you are writing to]",
     }
     for old, new in replacements.items():
         letter = letter.replace(old, new)
