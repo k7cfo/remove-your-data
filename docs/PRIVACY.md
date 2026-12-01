@@ -13,7 +13,7 @@ Only what an official form, letter, or regulator already needs:
 - Google/Bing index failsafes, last, on **their** search account — not the agent's (`SKILL.md` §7a).
 - A regulator or attorney packet they asked you to export (`exports/evidence-log.csv`).
 - Opt-in `ryd.py serp-check` (off unless `--serpapi` or `RYD_SERP_PROVIDER=serpapi`, and `SERPAPI_API_KEY` is set): sends the roster's search queries (names, name + city, name + street, phone numbers) to `serpapi.com`, and first calls SerpApi's `account.json` endpoint with the API key to read the remaining quota. It records its monthly count in `serpapi-usage.json` in the workspace. With `anonymity_mode=max` it refuses to send unless you pass `--allow-max`.
-- `scripts/registry_pull.py`, run by hand: one GET of the public CPPA data-broker registry CSV (or the `--csv` URL you pass). It sends no roster data.
+- `scripts/registry_pull.py`, run by hand: a GET of the public CPPA data-broker registry CSV (or the `--csv` URL you pass), and a second GET of the CPPA `registry2025.csv` (or the `--fallback` URL you pass) when the first is empty or fails. It sends no roster data.
 
 Do not volunteer DOB, SSN, extra phones, or ID scans unless that form requires them.
 
