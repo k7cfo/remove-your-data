@@ -57,6 +57,70 @@ class IdentifierTests(support.WorkspaceCase):
             ryd.add_family_member(con, {"legal_name": "k" * 128, "relationship": "child"})
 
 
+class JoinerTests(support.WorkspaceCase):
+    """ZWNJ/ZWJ are part of Persian, Kurdish and Indic spelling; every other format character stays refused."""
+
+    def test_persian_name_with_zwnj_is_accepted(self) -> None:
+        name = "Mehdi Ali\u200czadeh"
+        with self.connect() as con:
+            support.add_primary(con)
+            pid = ryd.add_family_member(con, {"legal_name": name, "relationship": "spouse"})
+            ryd.add_identifier(con, pid, "alias", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645")
+            ryd.add_identifier(con, pid, "alias", "\u0915\u094d\u200d\u0937")  # Devanagari with ZWJ
+            con.commit()
+            row = con.execute("SELECT legal_name FROM person WHERE id = ?", (pid,)).fetchone()
+        self.assertEqual(row[0], name)
+
+    def test_cli_add_person_accepts_zwnj_and_refuses_esc(self) -> None:
+        with self.connect() as con:
+            support.add_primary(con)
+            con.commit()
+        for name, code in (("Mehdi Ali\u200czadeh", 0), ("Mehdi\x1b[31m Ali", 1), ("Mehdi\u202eAli", 1)):
+            with self.subTest(name=ascii(name)):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    rc = ryd.main(["add-person", "--workspace", str(self.workspace), "--name", name,
+                                   "--relationship", "spouse", "--consent", "authorized_agent"])
+                self.assertEqual(rc, code, err.getvalue())
+
+    def test_other_format_characters_are_still_refused(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            for ch in ("\u200b", "\u200e", "\u200f", "\u202a", "\u202e", "\u2066", "\u2069", "\u061c",
+                       "\ufeff", "\u2028", "\u2029", "\u00ad"):
+                with self.subTest(ch=ascii(ch)):
+                    with self.assertRaises(ValueError):
+                        ryd.add_identifier(con, pid, "alias", f"Jane{ch}Doe")
+
+
+class ControllerNameTests(support.WorkspaceCase):
+    def test_law_request_refuses_a_controller_name_with_controls(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            con.commit()
+        for controller in ("Acme\x1b]8;;http://evil.example\x07Corp", "Acme\u202eproC", "Acme\nCorp"):
+            with self.subTest(controller=ascii(controller)):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = ryd.main(["law-request", "--workspace", str(self.workspace), "--person-id", str(pid),
+                                   "--controller", controller])
+                self.assertEqual(rc, 1)
+                self.assertIn("control character", err.getvalue())
+                self.assertNotIn("\x1b", out.getvalue())
+        with self.connect(readonly=True) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM privacy_request").fetchone()[0], 0)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM broker WHERE name LIKE 'Acme%'").fetchone()[0], 0)
+
+    def test_law_request_with_a_plain_controller_still_works(self) -> None:
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            con.commit()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = ryd.main(["law-request", "--workspace", str(self.workspace), "--person-id", str(pid),
+                           "--controller", "Acme Data Co"])
+        self.assertEqual(rc, 0)
+
+
 class SerpOutputTests(unittest.TestCase):
     def test_serp_rows_are_display_safe_and_marked_untrusted(self) -> None:
         body = {"organic_results": [{

@@ -1659,13 +1659,16 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
 # Controls, format characters (zero-width, soft hyphen, BOM, bidi marks) and line/paragraph separators.
 _REJECTED_CATEGORIES = frozenset(("Cc", "Cf", "Zl", "Zp"))
 _BIDI_CONTROLS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# ZWNJ and ZWJ are Cf but are part of ordinary Persian, Kurdish and Indic spelling.
+_ALLOWED_FORMAT = frozenset("\u200c\u200d")
 
 
 def check_text(value: str, what: str, limit: int = 256) -> str:
     """Reject over-long values and control or bidi characters before they reach the db or agent-facing output."""
     if len(value) > limit:
         raise ValueError(f"{what} is longer than {limit} characters.")
-    if any(unicodedata.category(ch) in _REJECTED_CATEGORIES or ch in _BIDI_CONTROLS for ch in value):
+    if any((unicodedata.category(ch) in _REJECTED_CATEGORIES and ch not in _ALLOWED_FORMAT)
+           or ch in _BIDI_CONTROLS for ch in value):
         raise ValueError(f"{what} contains a control character.")
     return value
 
@@ -2649,7 +2652,7 @@ def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str,
 
 
 def broker_id_for(con: sqlite3.Connection, name: str) -> int:
-    name = (name or "").strip()
+    name = check_text((name or "").strip(), "Controller name")
     if not name:
         raise ValueError("controller name is required")
     row = con.execute("SELECT id FROM broker WHERE name = ?", (name,)).fetchone()
@@ -2751,6 +2754,8 @@ def create_law_request(
     packs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     laws = _laws_module()
+    # The name goes into the letter and the ledger: no ESC/OSC, bidi or line breaks.
+    controller = check_text((controller or "").strip(), "Controller name")
     person = law_person(con, person_id, filing=True)
     plan = plan_law_request(con, person_id, rights=rights, on=on, today=today,
                             controller_covered=controller_covered,
