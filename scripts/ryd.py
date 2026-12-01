@@ -1726,17 +1726,26 @@ def add_primary_person(
     name = " ".join((name or "").split())
     if not name:
         raise ValueError("Name required.")
+    country = (country or "US").strip().upper()
+    region = (region or "").strip().upper() or None
+    if not (len(country) == 2 and country.isascii() and country.isalpha()):
+        raise ValueError("Country must be a two-letter code such as US.")
+    if country == "US" and not region:
+        # No other command sets residency_region later, and nothing may be searched before it is known.
+        raise ValueError("A US primary needs their state: pass --region with the state code or DC (for example GA).")
+    if country == "US" and region not in _laws_module().US_REGIONS:
+        raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    # Take the write lock before the checks, so two writers cannot both see "no primary yet".
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
     existing = con.execute(
         "SELECT id FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
     ).fetchone()
     if existing:
         raise ValueError(f"A primary person already exists (id {existing['id']}).")
-    country = (country or "US").strip().upper()
-    region = (region or "").strip().upper() or None
-    if not (len(country) == 2 and country.isascii() and country.isalpha()):
-        raise ValueError("Country must be a two-letter code such as US.")
-    if country == "US" and region and region not in _laws_module().US_REGIONS:
-        raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    n = con.execute("SELECT COUNT(*) FROM person").fetchone()[0]
+    if n >= MAX_PEOPLE:
+        raise ValueError("Household cap is 12 people.")
     defaults = get_settings(con)
     con.execute(
         """
@@ -1757,7 +1766,7 @@ def add_primary_person(
 def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
     """Mark the primary's intake finished (SKILL.md: only after the nine questions)."""
     row = con.execute(
-        "SELECT relationship FROM person WHERE id = ?", (person_id,)
+        "SELECT relationship, residency_country, residency_region FROM person WHERE id = ?", (person_id,)
     ).fetchone()
     if not row:
         raise ValueError(f"No such person {person_id}.")
@@ -1765,6 +1774,12 @@ def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
         raise ValueError(
             "Only the primary person is completed by hand; a family member completes "
             "when they have a confirmed consent and their own email."
+        )
+    if (row["residency_country"] or "").upper() == "US" and not (row["residency_region"] or "").strip():
+        raise ValueError(
+            "add the state first: ryd.py add-primary needs --region (for example --region GA), "
+            "or, for a primary already saved without one, set person.residency_region in takedown.db "
+            "(no ryd.py command changes it yet). Nothing is searched until residency is known."
         )
     con.execute("UPDATE person SET intake_complete = 1 WHERE id = ?", (person_id,))
 
@@ -3306,7 +3321,7 @@ def build_parser() -> argparse.ArgumentParser:
     apr.add_argument("--workspace", type=Path, required=True)
     apr.add_argument("--name", required=True)
     apr.add_argument("--country", default="US", help="two-letter country code (default US)")
-    apr.add_argument("--region", help="state or province code, e.g. CA")
+    apr.add_argument("--region", help="state or province code, e.g. CA (required when --country is US)")
     apr.set_defaults(func=cmd_add_primary)
 
     ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after question 9)")
