@@ -71,6 +71,18 @@ RIGHT_LINES = {
     "portability": "- Give me a copy of my personal data in a portable format.",
     "opt_out": "- Opt me out of the sale of my personal data, targeted advertising, and profiling.",
 }
+# When an agent or parent sends the letter, "me" would be the sender, so every line names the
+# consumer instead: CONSUMER_WORDS in a state letter, PERSON_WORDS in the voluntary letter.
+ON_BEHALF_SENDERS = ("agent", "parent")
+CONSUMER_WORDS = {"who": "the consumer named below", "them": "the consumer", "whose": "the consumer's"}
+PERSON_WORDS = {"who": "the person named below", "them": "the person", "whose": "the person's"}
+RIGHT_LINES_ON_BEHALF = {
+    "access": "- Confirm whether you process the personal data of {who}, and give {them} access to it.",
+    "correct": "- Correct inaccurate personal data about {who}.",
+    "delete": "- Delete the personal data you hold about {who}.",
+    "portability": "- Give {who} a copy of {whose} personal data in a portable format.",
+    "opt_out": "- Opt {who} out of the sale of {whose} personal data, targeted advertising, and profiling.",
+}
 RIGHT_LABELS = {
     "access": "access", "correct": "correction", "delete": "deletion",
     "portability": "copy", "opt_out": "opt-out",
@@ -556,27 +568,44 @@ def _resident_line(sender: str, state: str) -> str:
     return f"I am a resident of {state}."
 
 
-def _scope_block(pack: dict[str, Any], rights: list[str]) -> str:
+def _on_behalf(sender: str) -> bool:
+    """True when the sender is not the person the data is about (agent or parent)."""
+    return sender in ON_BEHALF_SENDERS
+
+
+def _right_lines(rights: list[str], sender: str, words: dict[str, str]) -> str:
+    if _on_behalf(sender):
+        return "\n".join(RIGHT_LINES_ON_BEHALF[r].format(**words) for r in rights)
+    return "\n".join(RIGHT_LINES[r] for r in rights)
+
+
+def _scope_block(pack: dict[str, Any], rights: list[str], sender: str = "self") -> str:
     if "delete" not in rights:
         return ""
     scope = pack["deletion_scope"]["value"]
+    if _on_behalf(sender):
+        provided, collected, about = "the consumer provided to you", "you collected from the consumer", "the consumer"
+        their = "the consumer's"
+    else:
+        provided, collected, about, their = "I provided to you", "you collected from me", "me", "my"
     if scope in ("provided_by_consumer", "collected_from_consumer"):
-        what = "I provided to you" if scope == "provided_by_consumer" else "you collected from me"
+        what = provided if scope == "provided_by_consumer" else collected
         return (f"\nThe deletion right in that law may cover only personal data {what}. I also ask "
-                "you, voluntarily, to delete personal data about me that you obtained from other "
-                "sources, and to opt me out of any sale or sharing of it.\n")
+                f"you, voluntarily, to delete personal data about {about} that you obtained from other "
+                f"sources, and to opt {about} out of any sale or sharing of it.\n")
     if pack["jurisdiction"]["region"] == "OR":
-        return ("\nIf you obtained my data from another source and keep a minimal record instead "
-                "of deleting it, please also opt me out of any processing of it beyond that record.\n")
+        return (f"\nIf you obtained {their} data from another source and keep a minimal record instead "
+                f"of deleting it, please also opt {about} out of any processing of it beyond that record.\n")
     return ""
 
 
-def _timing_block(pack: dict[str, Any], rights: list[str]) -> str:
+def _timing_block(pack: dict[str, Any], rights: list[str], sender: str = "self") -> str:
     c = pack["clocks"]
     resp, ext = c["response"], c["extension"]
     unit = "business days" if resp["day_type"] == "business" else "days"
     ext_unit = "business days" if ext["day_type"] == "business" else "days"
-    notice = (f", if it tells me within the first {resp['days']} {unit}"
+    told = "the consumer" if _on_behalf(sender) else "me"
+    notice = (f", if it tells {told} within the first {resp['days']} {unit}"
               if ext.get("notice_within_initial_period", True) else "")
     lines = [
         f"\nAs I read that law, a controller responds within {resp['days']} {unit} of receiving "
@@ -603,6 +632,8 @@ def _tidy(text: str) -> str:
 
 
 REPLY_PLACEHOLDER = "[contact address the person chose for this request]"
+# Voluntary wording for an agent or parent: the same placeholders, about "the person named below".
+UNIVERSAL_ON_BEHALF_TEMPLATE = "us-universal-request-on-behalf-v1"
 
 
 def render_request(sel: Selection, *, controller: str, name: str, rights: list[str],
@@ -613,8 +644,11 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
         raise LawError(f"sender must be one of {SENDERS}")
     pack = sel.pack
     tid = pack["templates"]["request"]
-    rights_block = "\n".join(RIGHT_LINES[r] for r in rights)
     if sel.universal:
+        if _on_behalf(sender):
+            # The voluntary template speaks as the person ("about me"); an agent or parent is not.
+            tid = UNIVERSAL_ON_BEHALF_TEMPLATE
+        rights_block = _right_lines(rights, sender, PERSON_WORDS)
         text = _template(tid, templates_dir).substitute(
             controller=controller, rights_block="Specifically:\n" + rights_block,
             sender_block=_sender_block(sender, True), name=name,
@@ -638,8 +672,9 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
         resident_line=_resident_line(sender, US_REGIONS[sel.region]),
         citation=pack["law"]["citation"],
         rights_label=", ".join(RIGHT_LABELS[r] for r in rights),
-        rights_block=rights_block, scope_block=_scope_block(pack, rights),
-        timing_block=_timing_block(pack, rights), appeal_block=_appeal_block(pack),
+        rights_block=_right_lines(rights, sender, CONSUMER_WORDS),
+        scope_block=_scope_block(pack, rights, sender),
+        timing_block=_timing_block(pack, rights, sender), appeal_block=_appeal_block(pack),
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,
     )
@@ -654,7 +689,8 @@ def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: s
         raise LawError(f"{pack['pack_id']} has no statutory appeal")
     tid = pack["templates"]["appeal"]
     r = ap["response"]
-    timing = (f"As I read that law, a controller tells me in writing what it did in response to an "
+    told = "the consumer" if _on_behalf(sender) else "me"
+    timing = (f"As I read that law, a controller tells {told} in writing what it did in response to an "
               f"appeal within {r['days']} days of receiving it")
     if ap.get("extension"):
         ext_unit = "business days" if ap["extension"]["day_type"] == "business" else "days"

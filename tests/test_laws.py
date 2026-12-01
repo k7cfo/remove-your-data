@@ -382,18 +382,163 @@ class PackHonoredTests(unittest.TestCase):
         laws.render_request(uni, controller="X", name="Y", rights=["correct"], sender="self")
 
     def test_shipped_unavailable_rights_are_refused(self) -> None:
+        # No shipped pack marks a right unavailable today, so a loop over shipped flags alone never
+        # runs. Every state pack also gets a mutated copy with "delete" marked unavailable.
+        cases = []
         for pid, p in PACKS.items():
             if pid == "us-universal":
                 continue
+            code = p["jurisdiction"]["region"]
             for right, r in p["rights"].items():
-                if r["available"]:
+                if not r["available"]:
+                    cases.append((pid, right, PACKS))
+            mutated = dict(PACKS)
+            mutated[pid] = copy.deepcopy(p)
+            mutated[pid]["rights"]["delete"]["available"] = False
+            cases.append((pid, "delete", mutated))
+        self.assertGreaterEqual(len(cases), len(PACKS) - 1)
+        for pid, right, packs in cases:
+            code = packs[pid]["jurisdiction"]["region"]
+            with self.subTest(pack=pid, right=right):
+                sel = laws.select_pack(packs, code, on=TODAY, today=TODAY, attested=True,
+                                       controller_covered=True)
+                self.assertFalse(sel.universal, sel.reason)
+                with self.assertRaises(laws.LawError) as cm:
+                    laws.render_request(sel, controller="X", name="Y", rights=[right], sender="self")
+                self.assertIn(right, str(cm.exception))
+                uni = laws.select_pack(packs, code, on=TODAY, today=TODAY, attested=True,
+                                       controller_covered=True, force_universal=True)
+                self.assertIn("voluntary request", laws.render_request(
+                    uni, controller="X", name="Y", rights=[right], sender="self")[1])
+
+    # In a letter an agent or parent sends, these would point the request at the SENDER.
+    SENDER_SELF_REFS = ("about me", "from me", "Opt me", "give me", "Give me", "my personal",
+                        "my data", "I provided", "tells me", "locate my")
+
+    def assert_about_the_consumer(self, text: str) -> None:
+        body = text.split("\nName:")[0]
+        for phrase in self.SENDER_SELF_REFS:
+            self.assertNotIn(phrase, body)
+
+    def test_agent_and_parent_state_letters_speak_about_the_consumer(self) -> None:
+        for code in EXPECTED:
+            p = pack(code)
+            for sender in ("agent", "parent"):
+                blocked, _unknown = laws.agent_check(p, list(laws.RIGHTS), sender)
+                rights = [r for r in laws.RIGHTS if r not in blocked and p["rights"][r]["available"]]
+                if not rights:
                     continue
-                with self.subTest(pack=pid, right=right):
-                    kw = {"controller_covered": True}
-                    sel = laws.select_pack(PACKS, p["jurisdiction"]["region"], on=TODAY, today=TODAY,
-                                           attested=True, **kw)
-                    with self.assertRaises(laws.LawError):
-                        laws.render_request(sel, controller="X", name="Y", rights=[right], sender="self")
+                with self.subTest(code=code, sender=sender, rights=rights):
+                    text = laws.render_request(select(code, controller_covered=True), controller="X",
+                                               name="Y", rights=rights, sender=sender)[1]
+                    self.assert_about_the_consumer(text)
+                    self.assertIn("if it tells the consumer within the first", text)
+                    if "delete" in rights:
+                        self.assertIn("- Delete the personal data you hold about the consumer named below.", text)
+                    if "opt_out" in rights:
+                        self.assertIn("- Opt the consumer named below out of the sale of the consumer's "
+                                      "personal data", text)
+        parent_ca = laws.render_request(select("CA"), controller="X", name="Y", rights=["delete"],
+                                        sender="parent")[1]
+        self.assertIn("only personal data you collected from the consumer.", parent_ca)
+        self.assertIn("delete personal data about the consumer that you obtained from other sources", parent_ca)
+        parent_ia = laws.render_request(select("IA", controller_covered=True), controller="X", name="Y",
+                                        rights=["delete"], sender="parent")[1]
+        self.assertIn("only personal data the consumer provided to you.", parent_ia)
+        parent_or = laws.render_request(select("OR"), controller="X", name="Y", rights=["delete"],
+                                        sender="parent")[1]
+        self.assertIn("If you obtained the consumer's data from another source", parent_or)
+        self.assert_about_the_consumer(parent_or)
+
+    def test_self_and_household_state_letters_stay_first_person(self) -> None:
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CA"), controller="X", name="Y",
+                                           rights=["delete", "opt_out", "access"], sender=sender)[1]
+                self.assertIn("- Delete the personal data you hold about me.", text)
+                self.assertIn("- Opt me out of the sale of my personal data", text)
+                self.assertIn("you collected from me", text)
+                self.assertIn("if it tells me within the first 45 days", text)
+                self.assertNotIn("the consumer named below", text)
+
+    def test_appeal_timing_speaks_about_the_consumer_for_agent_and_parent(self) -> None:
+        for code, row in EXPECTED.items():
+            if row[2] is None:
+                continue
+            for sender in ("agent", "parent", "self", "household"):
+                with self.subTest(code=code, sender=sender):
+                    text = laws.render_appeal(pack(code), code, controller="X", name="Y",
+                                              received_on="2026-11-02", sender=sender)[1]
+                    self.assertNotIn("$", text)
+                    if sender in ("agent", "parent"):
+                        self.assert_about_the_consumer(text)
+                        self.assertIn("a controller tells the consumer in writing", text)
+                    else:
+                        self.assertIn("a controller tells me in writing", text)
+
+    def test_universal_letter_on_behalf_names_the_person_not_the_sender(self) -> None:
+        for sender in ("agent", "parent"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO", force_universal=True), controller="X", name="Y",
+                                           rights=["delete", "opt_out"], sender=sender)[1]
+                self.assert_about_the_consumer(text)
+                self.assertNotIn("delete my personal information", text)
+                self.assertIn("you hold about the person named below", text)
+                self.assertIn("- Delete the personal data you hold about the person named below.", text)
+                self.assertIn("voluntary request", text)
+                self.assertNotIn("$", text)
+        for sender in ("self", "household"):
+            with self.subTest(sender=sender):
+                text = laws.render_request(select("CO", force_universal=True), controller="X", name="Y",
+                                           rights=["delete"], sender=sender)[1]
+                self.assertIn("you hold about me", text)
+                self.assertIn("- Delete the personal data you hold about me.", text)
+
+    def test_cli_agent_and_guardian_letters_ask_about_the_consumer(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-voice-") as tmp:
+            ws = str(Path(tmp) / "ws")
+
+            def run(*argv):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = ryd.main(list(argv))
+                return code, out.getvalue(), err.getvalue()
+
+            self.assertEqual(run("init", "--workspace", ws)[0], 0)
+            people = (("Alex Client", "other", "authorized_agent", "CA", "authorized-agent"),
+                      ("Kid Example", "child", "parent_of_minor", "CO", "guardian"))
+            for pid, (name, rel, consent, region, mode) in enumerate(people, start=1):
+                self.assertEqual(run("add-person", "--workspace", ws, "--name", name, "--relationship", rel,
+                                     "--consent", consent)[0], 0)
+                self.assertEqual(run("add-ident", "--workspace", ws, "--person-id", str(pid), "--kind", "email",
+                                     "--value", f"person{pid}@example.com")[0], 0)
+                self.assertEqual(run("attest-residency", "--workspace", ws, "--person-id", str(pid),
+                                     "--region", region, "--confirm", "--on", "2026-10-29")[0], 0)
+                self.assertEqual(run("record-filer", "--workspace", ws, "--person-id", str(pid),
+                                     "--mode", mode)[0], 0)
+            code, agent, err = run("law-request", "--workspace", ws, "--person-id", "1", "--controller",
+                                   "Acme Data", "--on", "2026-10-29",
+                                   "--rights", "delete,opt_out,access,correct,portability")
+            self.assertEqual(code, 0, err)
+            self.assertIn("The consumer is a resident of California.", agent)
+            self.assertIn("- Delete the personal data you hold about the consumer named below.", agent)
+            self.assertIn("you collected from the consumer.", agent)
+            self.assertIn("authorized agent", agent)
+            self.assert_about_the_consumer(agent)
+            code, guardian, err = run("law-request", "--workspace", ws, "--person-id", "2", "--controller",
+                                      "Acme Data", "--on", "2026-10-29", "--rights", "delete,opt_out,access")
+            self.assertEqual(code, 0, err)
+            self.assertIn("parent or legal guardian", guardian)
+            self.assertIn("The consumer is a resident of Colorado.", guardian)
+            self.assertIn("- Confirm whether you process the personal data of the consumer named below", guardian)
+            self.assert_about_the_consumer(guardian)
+            self.assertEqual(run("law-event", "--workspace", ws, "--request-id", "2", "--event", "received",
+                                 "--date", "2026-11-02")[0], 0)
+            code, appeal, err = run("law-event", "--workspace", ws, "--request-id", "2", "--event", "appeal",
+                                    "--date", "2026-12-20")
+            self.assertEqual(code, 0, err)
+            self.assertIn("a controller tells the consumer in writing", appeal)
+            self.assert_about_the_consumer(appeal)
 
     def test_extension_day_type_is_honored(self) -> None:
         packs = self.packs_with("CO", lambda p: p["clocks"]["extension"].update(day_type="business"))
