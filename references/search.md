@@ -94,6 +94,7 @@ SERPAPI_API_KEY=... python3 scripts/ryd.py serp-check --workspace "$HOME/privacy
 Run for legal name and each alias (`ryd.py pack` emits this from the roster):
 
 ```text
+"Full Name"
 "Full Name" "City"
 "Full Name" "Street"
 phone-with-dashes
@@ -179,7 +180,7 @@ Google will not usually hide pages they consider public-interest (gov, education
 
 ### Other indexes (after Google)
 
-- **Bing** content removal: [https://www.bing.com/webmasters/about?from=content-removal](https://www.bing.com/webmasters/about?from=content-removal) — covers a chunk of Yahoo/Ecosia/DDG. For read-only verification from a datacenter, Bing HTML can mangle quoted queries and ignore `site:`; use the search RSS response (`&format=rss`).
+- **Bing** content removal: [https://www.bing.com/webmaster/tools/content-removal](https://www.bing.com/webmaster/tools/content-removal) — covers a chunk of Yahoo/Ecosia/DDG. For read-only verification from a datacenter, Bing HTML can mangle quoted queries and ignore `site:`; use the search RSS response (`&format=rss`).
 - **Yahoo** organic is Bing-powered. Its curl endpoint can return empty, so an empty Yahoo response is not proof that a result dropped; verify Bing directly.
 - DuckDuckGo has no separate people-search removal; it mostly inherits Bing.
 - Yandex: their webmaster / content-complaint flow if the leftover still ranks there.

@@ -39,7 +39,7 @@ Checked from this repo's network on **2026-09-01**. Datacenter 403 is **not** de
 | PublicDataUSA | defunct | — | Distinct from Open Data USA. No DNS A record for `publicdatausa.com` / `www` on 2026-09-01. |
 | PeekYou | untested | https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ | Host `peekyou.com` resolves; `www.peekyou.com` has no A. 403 from datacenter. Fallback `ccpa@peekyou.com`. |
 | PeopleSmart | untested | https://www.peoplesmart.com/optout | 403 from datacenter. Fallback `privacy@peoplesmart.com`. |
-| SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/remove | 200. Title: Record Removal Requests. Email verify. |
+| SmartBackgroundChecks | verified | https://www.smartbackgroundchecks.com/remove | 200. Title: Opt Out Process - SmartBackgroundChecks. Email verify. |
 | SearchPeopleFree | untested | https://www.searchpeoplefree.com/opt-out | 403 from datacenter. |
 | PeopleSearchNow | untested | https://www.peoplesearchnow.com/opt-out | 403 from datacenter. |
 | InfoTracer | verified | https://infotracer.com/optout/ | 200. Email verify; often 24–48h. |
@@ -71,3 +71,11 @@ Not a substitute for public people-search pages. DROP still covers registered CA
 | --- | --- | --- |
 | California DROP + broker registry | verified | https://privacy.ca.gov/drop/ and https://cppa.ca.gov/data_broker_registry/ |
 | Oregon / Vermont / Texas broker registration | untested | Lookup + individual requests. Pull a bulk file only when one exists. |
+
+## Search engines (after broker opt-outs)
+
+Not a broker opt-out: these hide results, they do not delete the page. See `SKILL.md` §7a and `references/search.md`.
+
+| Engine | Status | URL | Notes |
+| --- | --- | --- | --- |
+| Bing content removal | untested | https://www.bing.com/webmaster/tools/content-removal | Logged out, this redirects to the Bing Webmaster Tools landing page (`/webmasters/about?from=content-removal`, rechecked 2026-11-30); sign in with a Microsoft account to reach the removal form. Keep the deep link. |
