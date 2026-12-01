@@ -303,7 +303,9 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     timezone_name = (fields.get("timezone") or "UTC").strip() or "UTC"
     if len(timezone_name) > 64:
         raise ValueError("Timezone too long.")
-    if not valid_timezone(timezone_name):
+    # Validate only a new value: a stored legacy name (US/Eastern is valid on many hosts but not
+    # in Debian 13's tz database) must not block pausing or any other unrelated save.
+    if timezone_name != get_settings(con)["timezone"] and not valid_timezone(timezone_name):
         raise ValueError(f"Unknown timezone {timezone_name!r}. Use an IANA name such as America/New_York.")
     refresh = int(fields.get("refresh_seconds") or "30")
     if refresh not in (0, 15, 30, 60, 120):
@@ -797,6 +799,32 @@ SERPAPI_DEFAULT_MONTHLY_CAP = 100  # well under the free plan's 250/mo
 SERPAPI_USAGE_FILE = "serpapi-usage.json"
 
 
+def _load_used(path: Path, month: str) -> int | None:
+    """Searches already used this month, 0 for an earlier month, None when unreadable."""
+    try:
+        data = json.loads(path.read_text())
+    except (ValueError, OSError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stored = data.get("month")
+    if not isinstance(stored, str):
+        return None
+    try:
+        stored_month = datetime.strptime(stored, "%Y-%m")
+        this_month = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return None  # no readable month: do not treat it as "another month" and reset to 0
+    if stored_month > this_month:
+        return None  # a month that has not happened yet is not a record of spend either
+    if stored_month < this_month:
+        return 0
+    used = data.get("used")
+    if isinstance(used, bool) or not isinstance(used, int) or used < 0:
+        return None
+    return used
+
+
 class SerpBudget:
     """Hard monthly search budget persisted in the workspace (never in the repo)."""
 
@@ -807,14 +835,13 @@ class SerpBudget:
         self.used = 0
         self.remote_left = remote_left
         if path and path.exists():
-            try:
-                data = json.loads(path.read_text())
-                if data.get("month") == self.month:
-                    # A hand-edited or corrupt file must not raise, and a negative
-                    # count must not grant more than the cap.
-                    self.used = max(0, int(data.get("used", 0)))
-            except (ValueError, TypeError, AttributeError, OSError):
-                pass
+            used = _load_used(path, self.month)
+            if used is None:
+                # Fail closed: a corrupt file must not re-enable paid spend.
+                print("serpapi-usage.json unreadable; assuming the monthly cap is spent (delete it to reset)",
+                      file=sys.stderr)
+                used = cap
+            self.used = used
 
     @property
     def left(self) -> int:

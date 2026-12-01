@@ -49,6 +49,22 @@ class SerpBudgetTests(unittest.TestCase):
         b = self.budget('{"month":"2026-11","used":-50}')
         self.assertLessEqual(b.left, 100)
 
+    def test_existing_unreadable_file_counts_the_cap_as_spent(self) -> None:
+        warning = "serpapi-usage.json unreadable; assuming the monthly cap is spent (delete it to reset)"
+        for text in ("[]", '"x"', '{"month": "2026-11", "used": null}', "not json"):
+            with self.subTest(text=text):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    b = self.budget(text)
+                self.assertEqual((b.used, b.left), (100, 0))
+                self.assertEqual(err.getvalue().strip(), warning)
+
+    def test_missing_file_and_good_file_are_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-test-") as tmp:
+            self.assertEqual(ryd.SerpBudget(Path(tmp) / "serpapi-usage.json", 100, month="2026-11").left, 100)
+        self.assertEqual(self.budget('{"month": "2026-11", "used": 7}').left, 93)
+        self.assertEqual(self.budget('{"month": "2026-10", "used": 7}').left, 100)
+
 
 class EligibilityTests(support.WorkspaceCase):
     def test_report_pack_is_empty_for_an_unconfirmed_person(self) -> None:
@@ -90,6 +106,43 @@ class EligibilityTests(support.WorkspaceCase):
 
 class TimezoneTests(support.WorkspaceCase):
     def test_unknown_timezone_is_rejected(self) -> None:
+        with self.connect() as con:
+            with self.assertRaisesRegex(ValueError, "Unknown timezone"):
+                ryd.apply_settings(con, {"timezone": "Mars/Phobos"})
+            ryd.apply_settings(con, {"timezone": "America/New_York"})
+            self.assertEqual(ryd.get_settings(con)["timezone"], "America/New_York")
+
+
+class StoredTimezoneTests(support.WorkspaceCase):
+    """A stored zone this host no longer knows (US/Eastern on Debian 13) must not block other saves."""
+
+    LEGACY = "Legacy/Nowhere"  # absent everywhere, so the test does not depend on the host's tz database
+
+    def store_legacy(self) -> None:
+        with self.connect() as con:
+            con.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('timezone', ?)", (self.LEGACY,))
+            con.commit()
+
+    def test_cli_pause_keeps_an_unchanged_legacy_timezone(self) -> None:
+        self.store_legacy()
+        args = argparse.Namespace(workspace=self.workspace, show=False, cadence=None, anonymity=None,
+                                  timezone=None, refresh=None, paused="1", apply_people=False)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(ryd.cmd_settings(args), 0, err.getvalue())
+        with self.connect(readonly=True) as con:
+            settings = ryd.get_settings(con)
+        self.assertEqual((settings["paused"], settings["timezone"]), ("1", self.LEGACY))
+
+    def test_dashboard_form_with_the_stored_value_saves(self) -> None:
+        self.store_legacy()
+        with self.connect() as con:
+            ryd.apply_settings(con, {"cadence_hours": "24", "anonymity_mode": "dedicated",
+                                     "timezone": self.LEGACY, "refresh_seconds": "30", "paused": "on"})
+            self.assertEqual(ryd.get_settings(con)["paused"], "1")
+
+    def test_a_changed_unknown_timezone_is_still_rejected(self) -> None:
+        self.store_legacy()
         with self.connect() as con:
             with self.assertRaisesRegex(ValueError, "Unknown timezone"):
                 ryd.apply_settings(con, {"timezone": "Mars/Phobos"})
