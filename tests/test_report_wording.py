@@ -27,11 +27,14 @@ class HumanDeltaTests(unittest.TestCase):
         self.assertEqual(rr.human_delta(at(hours=47), NOW), "in 47h")
         self.assertEqual(rr.human_delta(at(hours=-47), NOW), "47h overdue")
 
-    def test_future_rounds_up(self) -> None:
-        self.assertEqual(rr.human_delta(at(minutes=2, seconds=1), NOW), "in 3m")
-        self.assertEqual(rr.human_delta(at(hours=1, minutes=1), NOW), "in 2h")
-        self.assertEqual(rr.human_delta(at(hours=73), NOW), "in 4d")
-        self.assertEqual(rr.human_delta(at(hours=70, minutes=1), NOW), "in 71h")
+    def test_future_rounds_down_never_overstates_time_left(self) -> None:
+        # A verify link or legal clock shown as "in 4d" when 3d 1s is left invites a late action.
+        self.assertEqual(rr.human_delta(at(minutes=2, seconds=1), NOW), "in 2m")
+        self.assertEqual(rr.human_delta(at(hours=1, minutes=1), NOW), "in 1h")
+        self.assertEqual(rr.human_delta(at(hours=72, seconds=1), NOW), "in 3d")
+        self.assertEqual(rr.human_delta(at(hours=73), NOW), "in 3d")
+        self.assertEqual(rr.human_delta(at(hours=70, minutes=1), NOW), "in 70h")
+        self.assertEqual(rr.human_delta(at(hours=71, minutes=59), NOW), "in 71h")
         self.assertEqual(rr.human_delta(at(days=3), NOW), "in 3d")
 
     def test_past_always_says_overdue(self) -> None:
@@ -71,6 +74,16 @@ class LabelTests(unittest.TestCase):
         self.assertNotIn("overdue, ", recap.replace("overdue cases, ", ""))
         if self.report.get("overdue"):
             self.assertIn("OVERDUE CLOCKS (", recap)
+
+    def test_one_overdue_case_is_singular(self) -> None:
+        for n, want in ((0, "0 overdue cases"), (1, "1 overdue case,"), (2, "2 overdue cases")):
+            model = {"next_counts": {"needs_you": 0, "waiting": 0, "overdue": n, "gone": 0}}
+            with self.subTest(n=n):
+                self.assertIn(want, rr._next_sentence(model))
+        self.assertNotIn("1 overdue cases", rr._next_sentence({"next_counts": {"overdue": 1}}))
+        report = dict(self.report, queue={"counts": {"overdue": 1}, "groups": {}})
+        self.assertIn("1 overdue case ·", ryd._next_html(report))
+        self.assertNotIn("1 overdue cases", ryd._next_html(report))
 
     def test_dashboard_panel_is_not_legal_only(self) -> None:
         html = ryd.render_html(self.report, live=False)

@@ -1497,7 +1497,7 @@ def _next_html(report: dict[str, Any]) -> str:
     summary = (
         f"{int(counts.get('needs_you', 0))} need you · "
         f"{int(counts.get('waiting', 0))} waiting on a broker · "
-        f"{int(counts.get('overdue', 0))} overdue cases · "
+        f"{int(counts.get('overdue', 0))} overdue case{'' if int(counts.get('overdue', 0)) == 1 else 's'} · "
         f"{int(counts.get('gone', 0))} confirmed gone"
     )
     labels = (

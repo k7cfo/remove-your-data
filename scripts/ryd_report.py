@@ -61,11 +61,11 @@ def human_delta(iso: str | None, now: datetime) -> str:
     late, secs = secs < 0, abs(secs)
     if secs < 90:
         return "just overdue" if late else "now"
-    # Round up for a future time (never promise less time than there is), down
-    # for a past one (never claim more lateness than there is). Hours below 72h
-    # so 47h is not shown as 1d.
+    # Round down both ways: never show more time left than there is (3d 1s is
+    # "in 3d", not "in 4d", so a verify link or legal clock is not missed), and
+    # never claim more lateness than there is. Hours below 72h so 47h is not 1d.
     step, unit = (60, "m") if secs < 3600 else (3600, "h") if secs < 72 * 3600 else (86400, "d")
-    n = secs // step if late else -(-secs // step)
+    n = secs // step
     return f"{n}{unit} overdue" if late else f"in {n}{unit}"
 
 
@@ -164,7 +164,7 @@ def _next_sentence(m: dict[str, Any]) -> str:
     n = _next_counts(m)
     return (
         f"What's next: {n['needs_you']} need you, {n['waiting']} waiting on a broker, "
-        f"{n['overdue']} overdue cases, {n['gone']} confirmed gone."
+        f"{n['overdue']} overdue case{'' if n['overdue'] == 1 else 's'}, {n['gone']} confirmed gone."
     )
 
 
