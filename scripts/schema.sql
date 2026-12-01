@@ -328,7 +328,8 @@ SELECT
   c.person_id,
   c.listing_id,
   c.started_at_utc,
-  (c.due_at_utc <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) AS is_overdue
+  -- julianday() reads Z and +/-HH:MM offsets as instants; a malformed date gives NULL, shown as 0.
+  COALESCE(julianday(c.due_at_utc) <= julianday('now'), 0) AS is_overdue
 FROM clock c
 JOIN person p ON p.id = c.person_id
 LEFT JOIN listing l ON l.id = c.listing_id

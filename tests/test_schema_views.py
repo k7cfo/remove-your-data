@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import unittest
+from datetime import datetime, timedelta, timezone
 
 import test_ryd as support
 
@@ -34,6 +35,26 @@ class SchemaViewTests(support.WorkspaceCase):
         self.assertEqual(rows[past]["status"], "open")
         self.assertEqual(rows[past]["started_at_utc"], "2019-12-01T00:00:00Z")
         self.assertIn("listing_id", rows[past].keys())
+
+    def test_overdue_flag_honours_utc_offsets_and_survives_bad_dates(self) -> None:
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        minus5, plus5 = timezone(timedelta(hours=-5)), timezone(timedelta(hours=5))
+        # As strings these sort the wrong way round against a "...Z" now; as instants they do not.
+        future = (now + timedelta(hours=2)).astimezone(minus5).isoformat()  # e.g. ...T07:00:00-05:00
+        past = (now - timedelta(hours=2)).astimezone(plus5).isoformat()     # e.g. ...T15:00:00+05:00
+        with self.connect() as con:
+            pid = support.add_primary(con)
+            ids = {
+                "future": self.add_clock(con, pid, future),
+                "past": self.add_clock(con, pid, past),
+                "garbage": self.add_clock(con, pid, "not a date"),
+            }
+            con.commit()
+            rows = {r["id"]: r for r in con.execute("SELECT * FROM v_open_clocks")}
+        self.assertEqual(ryd.parse_utc(future) > now, True)
+        self.assertEqual(rows[ids["future"]]["is_overdue"], 0, future)
+        self.assertEqual(rows[ids["past"]]["is_overdue"], 1, past)
+        self.assertEqual(rows[ids["garbage"]]["is_overdue"], 0)
 
     def test_indexes_serve_the_per_person_lookups(self) -> None:
         cases = (
