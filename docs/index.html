@@ -9,6 +9,8 @@
 <meta name="description" content="Erase your personal data (and up to 12 family members and friends) from data brokers and people-search sites for $0 forever. Open-source AI skill by Nick Newsom (@Ask_Nick / @k7cfo), Apache-2.0. Works with Grok Bot, Claude Code, ChatGPT, Cursor, and Codex.">
 <link rel="canonical" href="https://removeyourdata.app/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/bot-icon.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" sizes="512x512" href="assets/bot-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://removeyourdata.app/">
 <meta property="og:title" content="Remove Your Data ($0 Forever) | Beat Data Brokers With AI">
@@ -138,7 +140,7 @@
     text-transform: uppercase;
     white-space: nowrap;
   }
-  .brand-lockup img { width: 26px; height: 26px; display: block; }
+  .brand-lockup img { width: 28px; height: 28px; display: block; border-radius: 7px; box-shadow: 0 0 12px rgba(0, 245, 160, 0.28); }
   .free-pill {
     font: 800 10.5px/1 var(--mono);
     letter-spacing: 0.08em;
@@ -1002,7 +1004,7 @@
     pointer-events: auto;
   }
   .hud-right:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(0, 245, 160, 0.5); }
-  .hud-right .dot { width: 8px; height: 8px; border-radius: 50%; background: #03140d; }
+  .hud-right .bot-ava { width: 22px; height: 22px; border-radius: 50%; display: block; border: 1.5px solid #03140d; }
 
   /* Full-Screen Image Lightbox */
   .lightbox {
@@ -1067,7 +1069,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand-lockup" href="#top">
-        <img src="assets/svg-brand-mark.svg" alt="">
+        <img src="assets/bot-icon.png" alt="">
         <span>Remove Your Data</span>
         <span class="free-pill">$0 FOREVER</span>
       </a>
@@ -1637,7 +1639,7 @@
 </div>
 
 <a class="hud-right" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">
-  <span class="dot"></span>
+  <img class="bot-ava" src="assets/bot-icon.png" alt="">
   <span>1-Click Grok Bot (Free)</span>
 </a>
 
