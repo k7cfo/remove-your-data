@@ -4,6 +4,8 @@ Use when a leftover is still live **after** the legal clock you logged (CCPA/CPR
 
 **Do not auto-send.** The person sends this, or their attorney does. Attach `exports/evidence-log.csv` and the leftover screenshots from the workspace. This is not legal advice.
 
+California residents: the CPPA takes complaints through its web form at https://cppa.ca.gov/webapplications/complaint. Paste the body below as the narrative. An unsworn complaint without ID or uploads is accepted. The form emails a verify link; the complaint is not submitted until that link is clicked, and the confirm page may show no reference number, so log the verify email's time and message-id. Keep rechecking the listing; the agency does not confirm removals.
+
 Subject: Failure to delete personal information: [broker], [listing URL]
 
 ```text
