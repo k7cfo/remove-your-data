@@ -1,212 +1,381 @@
-# remove-your-data
-
-**Delete yourself from data brokers for $0. Just point your AI at it.**
-
-[![License: Apache-2.0](https://img.shields.io/github/license/k7cfo/remove-your-data)](LICENSE)
-[![QA](https://github.com/k7cfo/remove-your-data/actions/workflows/qa.yml/badge.svg)](https://github.com/k7cfo/remove-your-data/actions/workflows/qa.yml)
-[![GitHub stars](https://img.shields.io/github/stars/k7cfo/remove-your-data?style=flat)](https://github.com/k7cfo/remove-your-data/stargazers)
-![Works with Grok Bot, Claude, Codex, Cursor](https://img.shields.io/badge/works_with-Grok_Bot_%7C_Claude_%7C_Codex_%7C_Cursor-informational)
-
-Original repo: https://github.com/k7cfo/remove-your-data by Nick Newsom (@k7cfo). If you are reading a copy or a fork, the original is the place for fixes and updates.
+<p align="center">
+  <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F">
+    <img src="docs/assets/brand-hero.jpg" alt="REMOVE YOUR DATA — 100% Free, Always Free, $0 Forever. Autonomous AI Data-Broker Removal for You & Your Whole Family." width="100%">
+  </a>
+</p>
 
 <p align="center">
-  <a href="https://k7cfo.github.io/remove-your-data/watch.html"><img src="docs/assets/whats-new-1.0-preview.gif" width="640" alt="What's new in remove-your-data 1.0: a quick recap, then how it reads broker replies, chases brokers that go quiet with your approval, confirms removals with a fresh search, and keeps one what's next list. Click to watch with sound."></a>
+  <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F"><img src="https://img.shields.io/badge/PRICE-$0_FOREVER_(ALWAYS_FREE)-10B981?style=for-the-badge" alt="Price: $0 Forever (Always Free)"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-Apache--2.0-0EA5E9?style=for-the-badge" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/k7cfo/remove-your-data/actions/workflows/qa.yml"><img src="https://img.shields.io/github/actions/workflow/status/k7cfo/remove-your-data/qa.yml?style=for-the-badge&label=QA" alt="QA Status"></a>
+  <a href="https://github.com/k7cfo/remove-your-data/stargazers"><img src="https://img.shields.io/github/stars/k7cfo/remove-your-data?style=for-the-badge&color=F59E0B" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/works_with-Grok_Bot_%7C_Claude_Code_%7C_Codex_%7C_Cursor_%7C_ChatGPT-0F172A?style=flat-square&labelColor=10B981" alt="Works with Grok Bot, Claude Code, Codex, Cursor, ChatGPT">
+  <img src="https://img.shields.io/badge/family_&_friends-up_to_12_people_$0_extra-0F172A?style=flat-square&labelColor=38BDF8" alt="Up to 12 family and friends free">
+  <img src="https://img.shields.io/badge/local_vault-SQLite_chmod_600_·_zero_telemetry-0F172A?style=flat-square&labelColor=F59E0B" alt="Local SQLite chmod 600 vault, zero telemetry">
+</p>
+
+<p align="center">
+  <img src="docs/assets/svg-stats-ribbon.svg" alt="Key metrics: $0 Forever, 12 People Family & Friends Sweeps, 600+ CA DROP + 20 State Law Packs, 100% Local & Open Source" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/svg-price-callout.svg" alt="Built like a $299/yr luxury privacy suite — yet it costs $0 forever. Free today, free tomorrow, free for your whole family." width="100%">
+</p>
+
+> **Created by Nick Newsom ([`@k7cfo`](https://github.com/k7cfo)) · Open Source ([Apache-2.0](LICENSE)) · Not legal advice.**
+> Remove your personal information — and your entire family's — from people-search sites and data brokers automatically, with real legal deadlines, live re-verification, and warm step-by-step hand-holding whenever a human click is needed. **No subscription. No middleman. Free today and free forever.**
+
+---
+
+## Start in 10 Seconds — No Tech Skills Needed
+
+<p align="center">
+  <img src="docs/assets/svg-qr-launch.svg" alt="Scan QR codes with your phone camera: Left QR opens the 1-Click Grok Bot, Right QR opens remove-your-data on GitHub. Just point your AI at it. It does the rest. No subscription, no signup, no fee ever." width="100%">
   <br>
-  <sub><a href="https://k7cfo.github.io/remove-your-data/watch.html">Watch what's new in 1.0 (with sound)</a></sub>
+  <sub><b>Direct links:</b> <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F">Launch the 1-Click Grok Bot (left QR)</a> · <a href="https://github.com/k7cfo/remove-your-data">Open Source on GitHub (right QR)</a></sub>
 </p>
 
-An agent skill that removes a person's listings from people-search sites and data brokers without paying a deletion service. It files first-party opt-outs, routes California residents through DROP, keeps a local SQLite log of every request, and follows each request until a fresh check shows the listing is gone. This is not legal advice.
+### Option 1 — Easiest for Anyone (Phone or Desktop, 1 Click or Scan Left QR)
 
-<p align="center">
-  <img src="docs/assets/infographic.png" width="540" alt="Infographic: my actual results after 79 days using this project. 12 data brokers confirmed gone, including Whitepages, MyLife, Spokeo, Intelius and TruthFinder, 20+ opt-outs and legal requests filed, 1,300+ checks logged, and $0 paid to removal services. QR codes link to the Grok Bot template and this repo.">
-</p>
+👉 **[Open the Remove My Data Grok Bot](https://x.ai/bot/zDwvcgFqUS8825GmUGg7F)** — tap the link or point your phone camera at the left QR code above. Nothing to install. Just say *"help me remove my data"* and answer one easy question at a time.
 
-*My actual results (as of Nov 2026). The story behind this: [thread on X](https://x.com/Ask_Nick/status/2121282617408700478).*
+### Option 2 — Any Other AI You Already Use (Claude Code, Codex, Cursor, ChatGPT, OpenClaw)
 
-## Quick start
-
-**Grok Bot (easiest):** [**Get the Remove My Data bot**](https://x.ai/bot/zDwvcgFqUS8825GmUGg7F). One click and it's ready. It walks you through everything.
-
-**Any other AI agent:** paste this link into Claude Code, Codex, Cursor, Hermes, OpenClaw, or any agent that can read a repo, then say *remove my data from people-search sites.*
+Paste this single link into your AI and say: **"remove my data from people-search sites."**
 
 ```text
 https://github.com/k7cfo/remove-your-data
 ```
 
-The agent comes alive right away and holds your hand one question at a time: it collects what it needs for you, offers to connect your email inbox (never asking for your password) so it can click confirmation links and read broker replies automatically, then asks if you want to clean up anyone else in your family or friend group (including spouses, kids, and parents in other states) and interviews each person in turn. California residents start with [DROP](https://privacy.ca.gov/drop/). It automates everything it possibly can; wherever a human click, CAPTCHA, or phone code is required, it sends a clear **`WAITING ON YOU`** alert and aggressively walks you through every step (including helping from a screenshot if you get stuck); the moment you finish your part, it reassures you that it's got you back in control and takes automation right back over.
+<p align="center">
+  <img src="docs/assets/svg-how-it-works.svg" alt="How it works in 3 effortless steps: Paste one link, Friendly 1-question interview, Automate + hand-hold + verify gone" width="100%">
+</p>
 
-## New in 1.0
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
 
-Filing a request is only half the work. 1.0 follows each one until a fresh check shows the listing is gone.
+## Why Pay $129–$250/Year to Exercise Rights You Already Own?
 
-- **Reads broker replies.** Paste a reply or point it at the email. It sorts the answer as removed, no record, needs ID, use our form, verify link, needs more info, bounced, acknowledged, refused, or unknown, and keeps the wording as evidence.
-- **Chases brokers that go quiet.** When a broker misses its legal deadline, it drafts a follow-up, then a final notice, then a regulator complaint, timed to your state's law. Nothing goes out until you approve it.
-- **Confirms removals.** A broker saying the listing is removed counts as claimed, not gone. A listing is marked gone only after a fresh check shows it is missing. If it comes back, the case reopens.
-- **Shows what's next.** One list groups what needs you, what's waiting on a broker, what's overdue, and what's confirmed gone. The same groups appear in the chat recap, the status card, and the dashboard.
-- **Pings only when needed.** A weekly check only notifies you when something needs you or a draft is ready for approval.
+<p align="center">
+  <img src="docs/assets/brand-free-forever.jpg" alt="Subscription services charge $96 to $250/yr with per-person upcharges and closed source. Remove Your Data is $0 Forever, free and always free, open source, up to 12 family and friends free." width="100%">
+</p>
 
-## What the agent does for you
+Paid removal services mostly submit the exact same free opt-out forms you can file yourself, then charge an annual subscription because brokers re-scrape and re-list you. **remove-your-data** exercises your own legal rights directly from your own machine — **and never charges a dime.**
 
-- Files from your own email, so verification links and codes land in an inbox you can open. A spare alias is best; see Share less below.
-- Reads broker replies, sorts each one, answers verification links and codes, and logs the evidence. It only opens a verify link after the host matches the broker's own domain.
-- Tracks legal deadlines (state privacy-law clocks count from the date a company received the request).
-- Escalates stale requests with a follow-up, then a final notice, then a regulator complaint draft. Nothing is sent until you approve it. On a host that can place calls, such as Grok Bot, you can also tell it to phone a company.
-- Marks a listing gone only after a fresh check shows it is missing. If it comes back, the case reopens.
-- Shows a what's next list and a results card in chat after every pass, so you never have to open a dashboard.
-- Covers the whole household: a spouse, partner, parent, or kid is added with their own email and filed as that person.
+<p align="center">
+  <img src="docs/assets/brand-before-after.jpg" alt="From exposed everywhere on Spokeo, Whitepages, TruePeopleSearch, Radaris, MyLife, BeenVerified, Intelius to verified 404 gone, CA DROP 600+ brokers, 90-day re-list watch, $0 paid." width="100%">
+</p>
 
-## Share less
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
 
-Search first, then file only with sites that actually list you. This project does not send a form to every registered data broker.
+## End-to-End Autonomous Removal Engine
 
-- Use a spare email alias for filings, not your daily inbox.
-- Give each form only the fields it requires, ideally details the listing already shows.
-- Never send a government ID, a Social Security number, or payment information unless you decide to. If a broker asks for ID, the skill explains safer alternatives and does not request it.
+<p align="center">
+  <img src="docs/assets/brand-automation.jpg" alt="End-to-End Autonomous Removal Engine: Multi-Engine Search, Auto Opt-Out Forms, Inbox Verify & Replies, Legal Clocks & Letters, Live URL Recheck, Confirmed Gone, plus 90-day re-list watch." width="100%">
+</p>
 
-## How it compares
+The skill quietly detects whatever tools your AI host already has — browser, search, connected email, phone calling (such as Grok Bot), and scheduler — **without ever pitching Python, Playwright, or cron to a regular user.** Then it automates every step possible:
 
-How remove-your-data compares with paid removal services. Prices checked Nov 14, 2026 for one US adult. Paid services are real products with real strengths: they are hands-off, they have human support, and they run large automated broker lists. This project trades that for cost, control, and transparency.
+- **Multi-engine discovery** across people-search sites, reverse-phone pages, address pages, and Property Intel leftovers — automatically skipping your LinkedIn, news articles, and allowlisted pages.
+- **Direct first-party opt-outs** filed in your name using only the minimal identifiers already shown on the listing.
+- **Proactive email connection (zero passwords ever):** Offers during onboarding to connect an inbox (native host mail, read-only Gmail/Outlook/Yahoo, or AgentMail) so the AI catches confirmation links, verifies that the link host matches the broker's real domain, clicks through, and classifies replies automatically.
+- **Quiet recurring checks & 90-day re-list watch:** Tracks every statutory and operational clock, checks live URLs after processing windows, and pings you **only** when something actually needs your attention or approval.
 
-Legend: ✅ yes, ◐ partial, ❌ no, ? not stated by the vendor.
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
 
-| | remove-your-data | [DeleteMe](https://joindeleteme.com/pricing/) | [Incogni](https://incogni.com/pricing) | [Optery](https://www.optery.com/pricing/) | [Kanary](https://www.kanary.com/pricing-individual) | [Aura](https://www.aura.com/pricing)¹ | [Privacy Bee](https://privacybee.com/pricing/) | [EasyOptOuts](https://easyoptouts.com/pricing) |
+## Aggressive Hand-Holding — Then Right Back in Control
+
+<p align="center">
+  <img src="docs/assets/brand-hand-holding.jpg" alt="Automates everything possible. Holds your hand through the rest. Step 1 full automation, Step 2 WAITING ON YOU aggressive step-by-step coaching with upsell trap warnings and screenshot help, Step 3 you say done and the AI reassures you it is back in control." width="100%">
+</p>
+
+Some steps legally or technically require a human (a CAPTCHA, California DROP's identity check, Whitepages' 4-digit phone call, or clicking a link in an unconnected email). Most tools dump a link and leave you stuck. **remove-your-data stays right beside you:**
+
+1. **Zero jargon from Turn 1:** Greets you in warm plain English and asks **strictly one easy question per turn** — silently converting states, inferring timezones, and answering privacy concerns honestly before asking for details.
+2. **Clear `WAITING ON YOU` coaching:** Names **who** the task is for (crucial for families), gives the exact official URL and copy-paste text, warns you against dark-pattern traps (*"ignore any $0.95 report or 'create an account' button — official removal is always free"*), and invites you to paste a screenshot or describe your screen whenever anything looks weird.
+3. **Never stalls the rest of the sweep:** While waiting on your click for Site A, the AI keeps automating Sites B, C, and D (and other family members) in the same pass.
+4. **Reassuring automatic takeover:** The moment you reply *"done"*, the AI confirms warmly that **it's got you from here and is back in control**, logs the evidence, sets your check-in clocks, and immediately resumes automating the next steps.
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Clean Up Your Whole Family & Friends — $0 Extra
+
+<p align="center">
+  <img src="docs/assets/brand-multi-user.jpg" alt="One sweep for your entire family and friends: up to 12 people for $0 extra. You (Georgia), Spouse/Partner, Elderly Parent (California — CA DROP first), Minor Child (Guardian filing, no email needed), Friend/Relative (Texas, own legal clocks)." width="100%">
+</p>
+
+Paid services charge $100+ extra for a spouse or family plan. **remove-your-data cleans up to 12 people for $0:**
+
+- **Automatic family & friends interview loop:** Right after collecting your details, the AI asks if you want to protect your spouse, partner, kids, parents, relatives, or friends — running the same friendly 1-question-at-a-time interview for each person until you say no.
+- **Cross-state residency & clocks (`add-person --country --region --timezone`):** Never assumes everyone lives in your state. Live in Georgia while helping an elderly parent in California? Your parent automatically gets **California DROP first** and Pacific-time check-ins while you get Georgia rules and Eastern-time reminders.
+- **Minor children without email (`record-filer --mode guardian`):** Parents can protect young kids who don't have an email address yet — guardian filing routes confirmations cleanly through the parent's inbox with zero workarounds.
+- **Household-wide visibility with zero PII leaks:** Session-start `recap` surfaces an `OTHER PEOPLE` summary (relationship label, `#id`, pending/overdue counts, CA DROP status — never legal names), and multi-person `next` queues label every case (`[person 2 Parent]`) so you always know who each action belongs to.
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Smart Reply Loop & Real Legal Teeth
+
+<p align="center">
+  <img src="docs/assets/brand-reply-loop.jpg" alt="Smart Reply Loop: 10-class reply engine (removed claim, verify link with domain security check, needs ID safe alternatives, refused statutory appeal, silent past deadline escalation). Claimed removed is never gone until verified missing." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/brand-legal-shield.jpg" alt="Real legal teeth: California DROP covers 600+ registered brokers in one request, 20 US state privacy law packs with statutory clocks, GDPR/UK/PIPEDA/APP coverage, and 3-rung escalation ladder." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/svg-escalation-flow.svg" alt="Five-stage automatic escalation ladder: Official Free Opt-Out, Fresh URL Recheck, SERP Index Failsafe, Statutory Chase, Regulator Complaint Packet." width="100%">
+</p>
+
+- **Reads & classifies broker replies across 10 classes:** `removed`, `no_record`, `needs_id`, `use_form`, `verify_link`, `needs_more_info`, `bounced`, `acknowledged`, `refused`, and `unknown`, preserving exact matched phrases and evidence files.
+- **Domain-verified confirmation links:** Only approves opening a verification link when its host matches the broker's stored official opt-out or listing domain (blocks shorteners and spoofed hosts).
+- **Never sends government ID or payment cards:** If a broker demands ID (`needs_id`), the skill refuses to send it automatically and offers safer alternatives so you decide.
+- **California DROP + 20 state privacy-law packs + CPPA complaints:** Routes California residents through [CA DROP](https://privacy.ca.gov/drop/) first (1 request to 600+ registered brokers, 45d/90d clocks), tracks statutory deadlines from receipt date across 20 US state law packs, and drafts follow-ups, final notices, appeals, and regulator complaint packets (including [CPPA web complaints](https://cppa.ca.gov/webapplications/complaint)) — **nothing is ever sent without your approval.**
+- **Claimed removed ≠ gone:** A listing turns `gone` only after a fresh recheck confirms it is actually missing (`ryd.py recheck --outcome missing`), opening a 90-day re-list watch. If it comes back, the case reopens automatically.
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Built for Real People — Chat-First Cards + Redesigned Local Cockpit
+
+<p align="center">
+  <img src="docs/assets/brand-chat-cards.jpg" alt="Chat-first status cards built for real people with zero dashboard required and zero PII leaked in chat cards." width="100%">
+</p>
+
+You never have to touch a terminal or open a browser dashboard — every pass prints a clean, privacy-safe status card directly in chat (vendor names, statuses, counts, and relative due dates only — **never** addresses, phones, emails, listing URLs, or request IDs).
+
+### Live Built-In Status Card (Zero Dependencies, Stdlib PNG)
+
+<p align="center">
+  <img src="docs/assets/status-card-live-dark.png" alt="Live generated dark Obsidian-Emerald status card from ryd.py report --image --theme dark (synthetic sample data)." width="760">
+</p>
+
+### Optional Local-Only Web Cockpit (`127.0.0.1:8765`, Obsidian Vault Theme)
+
+Want to browse the whole household visually? Run `python3 scripts/ryd.py serve --workspace "$HOME/privacy-takedown"` for a loopback-only local interface (light & dark WCAG AA verified, zero external webfonts, zero cloud sync). Synthetic sample data shown:
+
+<p align="center">
+  <img src="docs/dashboard.png" alt="Redesigned dark Obsidian-Emerald local dashboard showing household switcher, progress bar, overdue clock callout, and tracked broker listings (synthetic demo data)." width="100%">
+</p>
+
+<details>
+<summary><b>Click to inspect the redesigned Household Roster &amp; Settings screens</b></summary>
+<br>
+<p align="center">
+  <img src="docs/roster.png" alt="Household Roster view showing family switcher, consent selector, and per-identifier scan/pause controls (synthetic demo data)." width="95%">
+</p>
+<p align="center">
+  <img src="docs/settings.png" alt="Household Settings view showing weekly cadence, anonymity defaults, timezone, and auto-refresh controls." width="95%">
+</p>
+</details>
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Real Results & Video Walkthrough
+
+<p align="center">
+  <a href="https://k7cfo.github.io/remove-your-data/watch.html"><img src="docs/assets/whats-new-1.0-preview.gif" width="680" alt="What's new in remove-your-data 1.0: recap, broker reply classification, overdue escalation drafts, fresh rechecks, and what's next queue. Click to watch with sound."></a>
+  <br>
+  <sub><b><a href="https://k7cfo.github.io/remove-your-data/watch.html">▶ Watch the walkthrough with sound</a></b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/infographic.png" width="560" alt="Nick Newsom's real results after 79 days: 12 data brokers confirmed gone including Whitepages, MyLife, Spokeo, Intelius and TruthFinder, 20+ opt-outs and legal requests filed, 1,300+ checks logged, $0 paid. Includes scannable QR codes for the Grok Bot and GitHub repository.">
+</p>
+
+<p align="center">
+  <sub><i>Nick Newsom's real results after 79 days using this project ($0 paid). Full story: <a href="https://x.com/Ask_Nick/status/2121282617408700478">thread on X</a>. Both QR codes above are scannable directly from your phone camera.</i></sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Runs Inside Every AI You Already Use
+
+<p align="center">
+  <img src="docs/assets/brand-ai-hosts.jpg" alt="Runs inside the AI you already use: Grok Bot (1-Click Easiest), Claude Code, Codex, Cursor, ChatGPT, OpenClaw and any agent. Paste one link, come alive in 10 seconds." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/brand-local-vault.jpg" alt="Zero cloud dossier. Your data stays on your machine: Local SQLite ledger chmod 600 outside the repo, zero telemetry and zero passwords, redacted chat status cards, loopback-only dashboard 127.0.0.1." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/svg-trust-ribbon.svg" alt="Engineering guarantees: Python stdlib only, 720+ QA tests across Python 3.10 to 3.13 + WCAG AA, zero telemetry, chmod 600 private ledger, 127.0.0.1 loopback dashboard." width="100%">
+</p>
+
+---
+
+## How It Compares Against Paid Removal Services
+
+Prices checked Nov 14, 2026 for one US adult. Paid services are real products with human support and prebuilt broker lists. **remove-your-data** trades that subscription for **$0 cost, full family coverage, open-source transparency, and total local control.**
+
+Legend: ✅ yes · ◐ partial · ❌ no · ? not stated by vendor.
+
+| Feature | **remove-your-data** | [DeleteMe](https://joindeleteme.com/pricing/) | [Incogni](https://incogni.com/pricing) | [Optery](https://www.optery.com/pricing/) | [Kanary](https://www.kanary.com/pricing-individual) | [Aura](https://www.aura.com/pricing)¹ | [Privacy Bee](https://privacybee.com/pricing/) | [EasyOptOuts](https://easyoptouts.com/pricing) |
 |---|---|---|---|---|---|---|---|---|
-| Cheapest annual plan | **$0** | $129 | $95.88 | $39 | $250 | $144 | about $8/mo, billed yearly² | $19.99 |
-| Monthly plan | n/a | no³ | $15.98 | $3.99 | $25 | $15 | not shown | none listed |
-| Open source, you can read every request it sends | ✅ | ❌⁴ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Your data stays on your own machine (local SQLite log) | ✅⁵ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Files from your own email and handles the back-and-forth | ✅ | ❌⁶ | ❌⁶ | ❌⁶ | ?⁶ | ❌⁶ | ❌⁶ | ◐⁶ |
-| State privacy-law requests with tracked legal deadlines | ✅ | ? | ◐⁷ | ◐⁷ | ◐⁷ | ? | ◐⁷ | ? |
-| California DROP | ✅⁸ | ❌ | ? | ❌ | ? | ? | ? | ? |
-| Household or family members | ✅ free | ◐⁹ | ◐⁹ | ◐⁹ | ◐⁹ | ◐⁹ | ◐⁹ | ❌ |
-| Follow-up on stale requests | ✅ | ✅ | ✅ | ◐ | ✅ | ✅ | ✅ | ? |
-| Phone-call escalation | ✅ on hosts that can call¹⁰ | ? | ? | ? | ? | ? | ? | ? |
-| Custom removal for any site you name | ✅ | ◐¹¹ | ◐¹¹ | ◐¹¹ | ◐¹¹ | ? | ◐¹¹ | ❌ |
-| Multi-engine leftover scan | ◐¹² | ? | ? | ✅ | ✅ | ◐ | ? | ◐ |
-| Recurring re-scans | ◐¹³ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Works inside the AI you already use (Grok Bot, Claude, Codex, Cursor) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Brokers covered (advertised) | any site the agent can reach¹⁴ | not stated | 420+ | 375+ to 620+ | highest-traffic sites | 425+ | 597 (people search) | 200+ |
+| **Annual price** | **$0 FOREVER** | $129 | $95.88 | $39 | $250 | $144 | ~$96/yr² | $19.99 |
+| **Monthly plan** | **$0 / no plan** | no³ | $15.98 | $3.99 | $25 | $15 | not shown | none |
+| **Open source — read every request** | ✅ | ❌⁴ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Local SQLite vault on your machine** | ✅⁵ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Files from your own email & reads replies** | ✅ | ❌⁶ | ❌⁶ | ❌⁶ | ?⁶ | ❌⁶ | ❌⁶ | ◐⁶ |
+| **State privacy-law clocks & escalations** | ✅ (20 states) | ? | ◐⁷ | ◐⁷ | ◐⁷ | ? | ◐⁷ | ? |
+| **California DROP guided flow** | ✅⁸ | ❌ | ? | ❌ | ? | ? | ? | ? |
+| **Whole family & friends (up to 12)** | ✅ **$0 free** | ◐⁹ ($229+) | ◐⁹ ($192+) | ◐⁹ | ◐⁹ | ◐⁹ | ◐⁹ | ❌ |
+| **Aggressive hand-holding + auto-resume** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Follow-up on stale requests** | ✅ | ✅ | ✅ | ◐ | ✅ | ✅ | ✅ | ? |
+| **Phone-call escalation** | ✅ on calling hosts¹⁰ | ? | ? | ? | ? | ? | ? | ? |
+| **Custom removal for any site** | ✅ | ◐¹¹ | ◐¹¹ | ◐¹¹ | ◐¹¹ | ? | ◐¹¹ | ❌ |
+| **Multi-engine leftover scan** | ◐¹² | ? | ? | ✅ | ✅ | ◐ | ? | ◐ |
+| **Recurring re-scans & 90d re-list watch** | ◐¹³ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Works inside your own AI** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Brokers covered** | any reachable site¹⁴ | not stated | 420+ | 375–620+ | top sites | 425+ | 597 | 200+ |
 
-Where paid services win: you do nothing after signup, a person answers when something breaks, and the broker lists are large and maintained for you. Where this project differs: it is free, you can read the code and every request, the log stays on your machine, and it can work through the replies using your own inbox.
+<details>
+<summary><b>Comparison footnotes &amp; pricing sources (checked Nov 14, 2026)</b></summary>
 
-**Notes**
+1. Aura bundles data removal with identity/credit/antivirus/VPN ($144 first year; renewal reported higher).
+2. Privacy Bee shows "$8/month, approx when billed annually" for Essentials.
+3. DeleteMe bills 1–2 years up front per its [help page](https://help.joindeleteme.com/hc/en-us/articles/26605377008531-How-much-does-a-DeleteMe-Subscription-cost).
+4. None of these commercial services publish source code (not audited individually).
+5. Your chosen AI chat host/model sees what you type in chat; the SQLite ledger and evidence files stay strictly on your local disk (`chmod 700` dir / `chmod 600` db).
+6. Commercial services typically act as authorized agents from their own or disposable proxy mailboxes; brokers can still email you directly to confirm.
+7. Several services reference state-law requests, but none exposes receipt-dated statutory deadline clocks per case.
+8. Walks you step-by-step through California DROP (California Identity Gateway or Login.gov), saves the 8-digit DROP ID privately, and sets 45-day and 90-day clocks.
+9. Paid family plans cost extra (e.g., DeleteMe 2 people $229/yr, Incogni Family $191.88/yr, Kanary 50% off each extra person).
+10. Depends on the host; the repo places no calls itself, while calling-capable hosts such as Grok Bot can place follow-up calls when asked.
+11. Commercial custom removals usually require higher tiers or annual caps.
+12. Optional watch-only `serp-check` via SerpApi's free 250-search/month tier.
+13. Re-scans run on demand, via your AI host's scheduler, or via a friendly local phone/calendar reminder.
+14. Covers any site the agent finds plus the maintained broker queue in [`references/brokers.md`](references/brokers.md) and [`STATUS.md`](STATUS.md).
 
-1. Aura sells data removal inside an identity-protection bundle (credit monitoring, antivirus, VPN), not on its own. The $144 first-year price is for the Individual plan; renewal is reported to be higher.
-2. Privacy Bee shows "$8/month, approx when billed annually" for Essentials and does not show an annual total.
-3. DeleteMe bills one or two years up front. The $129 plan is on its [help page](https://help.joindeleteme.com/hc/en-us/articles/26605377008531-How-much-does-a-DeleteMe-Subscription-cost); the no-monthly detail comes from third-party reviews.
-4. As far as we could find, none of these services publish their source. We did not audit each one.
-5. The agent host and the AI model you use will see what you tell the agent. The SQLite log and evidence files stay on your disk.
-6. Per their own terms and help pages, DeleteMe, Incogni, Optery, Aura, and Privacy Bee act as your authorized agent and use their own or a proxy mailbox (Optery says it always uses disposable addresses and never your email). Brokers can still email you to confirm. Kanary does not say whose mailbox it uses. EasyOptOuts puts your contact email on its requests, is fully automated, and does not say how it handles replies.
-7. These services send state-law or regulator-backed requests as your agent (Optery lists 16 states; Kanary lists regulator and attorney general escalation). None of them says it shows you statutory deadline clocks.
-8. The agent walks you through DROP, fills in what it can, and logs the result. One manual step: California requires you to complete its identity check yourself. DeleteMe and Optery describe DROP as something to use alongside their service.
-9. Paid family or multi-person plans cost extra. Examples: DeleteMe 2 people $229/yr, Incogni Family $191.88/yr, Kanary 50% off each added family member.
-10. This depends on the host. The repo itself places no calls; a host such as Grok Bot can, if you tell it to.
-11. Custom removals usually need a higher tier or have a yearly limit (Incogni Unlimited, Optery Ultimate, Kanary Advanced, Privacy Bee Pro, DeleteMe's yearly custom allowance).
-12. Optional and watch-only. Needs a free SerpApi key. See the next section.
-13. Re-scans run when you run the agent, or on a schedule if your host has a scheduler.
-14. This project does not keep a fixed broker count. It covers what the agent can find and file, plus the broker playbook in [`references/brokers.md`](references/brokers.md). Advertised counts from paid services are not directly comparable to that.
+Sources: [DeleteMe](https://help.joindeleteme.com/hc/en-us/articles/26605377008531-How-much-does-a-DeleteMe-Subscription-cost), [Incogni](https://incogni.com/pricing), [Optery](https://www.optery.com/pricing/), [Kanary](https://www.kanary.com/blog/2026-product-brief), [Aura](https://www.aura.com/pricing), [Privacy Bee](https://privacybee.com/pricing/), [EasyOptOuts](https://easyoptouts.com/pricing), [Consumer Reports' 2024 study](https://www.consumerreports.org/electronics/personal-information/services-that-delete-data-from-people-search-sites-review-a2705843415/).
 
-Price sources, all checked Nov 14, 2026: [DeleteMe](https://help.joindeleteme.com/hc/en-us/articles/26605377008531-How-much-does-a-DeleteMe-Subscription-cost), [Incogni](https://incogni.com/pricing), [Optery](https://www.optery.com/pricing/), [Kanary](https://www.kanary.com/blog/2026-product-brief), [Aura](https://www.aura.com/pricing), [Privacy Bee](https://privacybee.com/pricing/), [EasyOptOuts](https://easyoptouts.com/pricing). Prices and plans change; check the vendor before you buy. For independent results on paid services, see [Consumer Reports' 2024 study](https://www.consumerreports.org/electronics/personal-information/services-that-delete-data-from-people-search-sites-review-a2705843415/).
+</details>
 
-If this saved you a subscription, a star helps others find it.
+---
 
-## Leftover scan across search engines (free)
+## Share Less — Privacy-First Design
 
-After the opt-outs go through, the agent can check whether listings still show up in search results. That is the optional SerpApi step.
+Search first, then file **only** with sites that actually list you. This project never blasts your personal data to hundreds of unrelated brokers.
 
-**What it is.** [SerpApi](https://serpapi.com) is a search-results API. Its free plan gives 250 searches a month (checked on [serpapi.com/pricing](https://serpapi.com/pricing), Nov 14, 2026).
+- **Spare email alias** recommended (never your primary daily inbox; never share your password in chat).
+- **Minimal disclosure:** Share only the fields each official form already requires.
+- **Zero ID or payment uploads by default:** Never submits government IDs, SSNs, or credit cards.
+- **Full data-flow audit:** Read [`docs/PRIVACY.md`](docs/PRIVACY.md).
 
-**What it does.** `ryd.py serp-check` searches for each person's name, name plus city or street, and phone numbers. It uses Google and Bing by default, and can also use Yahoo, DuckDuckGo, Yandex, Baidu, and Naver (`--engines google,bing,yahoo,duckduckgo`). Each hit prints as one JSON line with the engine, query, URL, title, and snippet. Hits on hosts you told it to keep are dropped.
+---
 
-**Optional and watch-only.** It is off unless a key is set and you pass `--serpapi`. It never files anything; removing a stale search result stays the last step, after the original page is gone. Names are sent to SerpApi, so if a person's anonymity mode is set to max it refuses unless that person says yes.
+## Under the Hood (For Agents & Power Users)
 
-**Get a key.**
+Regular users never need to type a single command — your AI runs these automatically. Power users and contributors have full stdlib-only CLI control:
 
-1. Sign up free at https://serpapi.com/users/sign_up (email and phone verification).
-2. Copy your key from https://serpapi.com/manage-api-key.
-3. Set it as the `SERPAPI_API_KEY` environment variable in your secret store or `.env`. Do not paste it into chat or commit it. Keys from SearchAPI.io are a different service and will not work.
+```bash
+# Workspace & household roster (always OUTSIDE this git clone)
+python3 scripts/ryd.py init            --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py add-primary     --workspace "$HOME/privacy-takedown" --name "Jane Public" --country US --region GA
+python3 scripts/ryd.py attest-residency --workspace "$HOME/privacy-takedown" --person-id 1 --region GA --confirm
+python3 scripts/ryd.py intake-complete --workspace "$HOME/privacy-takedown" --person-id 1
+python3 scripts/ryd.py add-person      --workspace "$HOME/privacy-takedown" --name "George Public" --relationship parent --consent authorized_agent --country US --region CA --timezone Pacific
+python3 scripts/ryd.py add-person      --workspace "$HOME/privacy-takedown" --name "Sam Public" --relationship child --consent parent_of_minor
+python3 scripts/ryd.py record-filer    --workspace "$HOME/privacy-takedown" --person-id 3 --mode guardian --inbox "jane@example.com"
+python3 scripts/ryd.py update-person   --workspace "$HOME/privacy-takedown" --person-id 2 --drop-filed 1
+
+# Search, filings, reply loop & verification
+python3 scripts/ryd.py pack            --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py add-listing     --workspace "$HOME/privacy-takedown" --person-id 1 --broker Spokeo --url "https://www.spokeo.com/..."
+python3 scripts/ryd.py reply           --workspace "$HOME/privacy-takedown" --person-id 1 --broker Spokeo --received 2026-12-01 --filed
+python3 scripts/ryd.py reply           --workspace "$HOME/privacy-takedown" --case-id 1 --file "$HOME/privacy-takedown/evidence/reply.eml"
+python3 scripts/ryd.py next            --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py recheck         --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing
+# Separate escalation step (when `next` drafts an overdue follow-up or appeal and you send it):
+python3 scripts/ryd.py mark-sent       --workspace "$HOME/privacy-takedown" --case-id 1
+
+# Chat-first reporting & optional local dashboard
+python3 scripts/ryd.py recap           --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py report          --workspace "$HOME/privacy-takedown" --image --theme dark
+python3 scripts/ryd.py export-csv      --workspace "$HOME/privacy-takedown"
+python3 scripts/ryd.py serve           --workspace "$HOME/privacy-takedown"   # loopback 127.0.0.1:8765 only
+```
+
+<details>
+<summary><b>Optional free multi-engine leftover scan (SerpApi, 250 free searches/mo)</b></summary>
+
+After source opt-outs finish, check if stale snippets still rank across Google, Bing, Yahoo, DuckDuckGo, Yandex, Baidu, or Naver:
+
+1. Sign up free at https://serpapi.com/users/sign_up (250 searches/mo free tier).
+2. Copy your key from https://serpapi.com/manage-api-key and set `SERPAPI_API_KEY` in your environment (never paste into chat or git).
+3. Run watch-only scan (hard 100/mo default safety cap in `serpapi-usage.json`; automatically drops allowlisted hosts and blocks `anonymity_mode=max` unless approved):
 
 ```bash
 SERPAPI_API_KEY=... python3 scripts/ryd.py serp-check --workspace "$HOME/privacy-takedown" --serpapi --engines google,bing,duckduckgo
 ```
 
-SerpApi's official MCP server ([serpapi-mcp](https://github.com/serpapi/serpapi-mcp), `https://mcp.serpapi.com/mcp` with a Bearer key) also works.
+SerpApi's official MCP server (`https://mcp.serpapi.com/mcp`) also works. Full details: [`references/search.md`](references/search.md).
 
-**How it stays inside the free tier.**
+</details>
 
-- Each query on each engine costs one search. Queries are deduplicated, and there is no `site:` fan-out.
-- A hard monthly cap, 100 searches by default (`RYD_SERPAPI_MONTHLY_CAP`), is counted in `serpapi-usage.json` inside your workspace and resets each UTC month. At the cap the scan stops with a clear message.
-- Before running, it asks SerpApi's free account endpoint how many searches are left, which does not use a search, and uses whichever number is lower.
-- Example: one person with a name, a city, and two phone numbers is about 6 queries. On 2 engines, run weekly, that is about 48 searches a month. Two people is about 96. Adding engines or people means running it less often or raising the cap on purpose.
-
-Details for agents: [`references/search.md`](references/search.md).
-
-## Chat-first reporting
-
-The agent runs `recap` at the start of every session (and after it loses context), and shows you results in chat as a status card, not a link to a dashboard. The same four groups from `next` (needs you, waiting on broker, overdue, confirmed gone) appear in the recap, the report, and the dashboard.
-
-```bash
-python3 scripts/ryd.py init      --workspace "$HOME/privacy-takedown"
-python3 scripts/ryd.py recap     --workspace "$HOME/privacy-takedown"
-python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown" --image   # PNG card
-python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
-python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --person-id 1 --broker "Example Broker" --listing-id 1 --received 2026-01-05 --filed
-python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --case-id 1 --file "$HOME/privacy-takedown/evidence/reply.txt"
-python3 scripts/ryd.py next      --workspace "$HOME/privacy-takedown"
-python3 scripts/ryd.py recheck   --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing
-python3 scripts/ryd.py mark-sent --workspace "$HOME/privacy-takedown" --case-id 1
-```
-
-`reply --filed` records a filing for person 1 (the primary from intake) and opens case 1; `reply --case-id` then classifies a pasted or saved broker email on that case. `recheck` records a fresh check; `missing` is the only path to gone. `mark-sent` records that you sent a draft. Nothing is sent automatically.
-
-Cards and recaps contain vendor names, statuses, counts, and relative due dates only: no addresses, phones, emails, URLs, or request ids. The PNG renderer needs no dependencies (Pillow is used automatically if installed; `RYD_NO_PIL=1` forces the built-in renderer).
-
-## Privacy and data flow
-
-This skill files the person's own opt-outs and has no telemetry. What leaves your machine is what an official form, letter, or regulator already needs, plus the mailbox you let the agent read. The workspace (log, evidence, exports) lives outside the git clone. Full details: [`docs/PRIVACY.md`](docs/PRIVACY.md).
-
-## If you are an agent
+<details>
+<summary><b>If you are an AI agent reading this repository</b></summary>
 
 This repo **is** the skill.
 
-1. Read [`AGENTS.md`](AGENTS.md) (boot), then [`SKILL.md`](SKILL.md) (playbook).
-2. Once a workspace exists, run `ryd.py recap --workspace "$WORKSPACE"` first, every session (a first session has no workspace yet: do §0 (capabilities) then §1 intake). Then §0 (tools this host has) and §1 intake, one question at a time.
-3. Keep the workspace (`takedown.db` or paper log, evidence) **outside** this clone. No Python is fine: coach or paper log (`SKILL.md` §0).
+1. Read [`AGENTS.md`](AGENTS.md) (boot), then [`SKILL.md`](SKILL.md) (full playbook).
+2. Once a workspace exists (default `$HOME/privacy-takedown`, outside this clone), run `python3 scripts/ryd.py recap --workspace "$WORKSPACE"` first on every session and after any context loss.
+3. On a first session: quietly detect tools (`SKILL.md` §0), come alive in plain English, and hold the user's hand through 1:1 intake (one question per turn), including offering to connect email and looping through family & friends.
+4. Automate everything possible; aggressively hand-hold manual steps (`WAITING ON YOU`); reassure them warmly and take back control the instant they finish. Never store PII inside this git clone.
 
-## Optional: read-only dashboard
+</details>
 
-`ryd.py serve --workspace "$HOME/privacy-takedown"` starts a localhost-only (`127.0.0.1:8765`) view of the log. The running report and offline [Privacy landscape](docs/PRIVACY.md#privacy-landscape) are read-only; the roster and settings pages are optional forms for editing the household and scan routine (agents can use the CLI instead). It is not required; the chat report above is the primary interface. Synthetic sample data in the shots:
+<details>
+<summary><b>Development, QA &amp; Contributing</b></summary>
 
-![Report](docs/dashboard.png)
-
-## Contributing and forks
-
-Forks are welcome. The best place to send fixes (dead opt-out URLs, new official forms, DROP and state-law clock corrections, captcha and mailbox gotchas, notes for a specific agent host) is a pull request here, so everyone gets them. New here? Pick a checkbox from the [good first issues in #21](https://github.com/k7cfo/remove-your-data/issues/21).
-
-If you publish your own version, please keep the `NOTICE` and `LICENSE` files and say it is based on [remove-your-data by Nick Newsom (@k7cfo)](https://github.com/k7cfo/remove-your-data).
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-## Why
-
-Data brokers publish you, and listings come back, so removal is a repeat job. This skill is the one you run yourself, with a log of every request.
-
-## License & credit
-
-[Apache-2.0](LICENSE). Free to use, modify, and redistribute, including commercially. Please keep the [`NOTICE`](NOTICE) file with any copy or derivative, and cite the project if you use it in writing; GitHub's **Cite this repository** button reads [`CITATION.cff`](CITATION.cff).
-
-Original author: Nick Newsom (@k7cfo). Contributions are accepted under the same license (Apache-2.0 section 5).
-
-What changed: [`CHANGELOG.md`](CHANGELOG.md).
-
-## Development
-
-QA is Python-stdlib-only and uses temporary synthetic identities. It never contacts a broker or submits a live form.
+QA is 100% Python-stdlib-only and uses temporary synthetic identities. It never contacts live brokers.
 
 ```bash
 python3 -m compileall -q scripts tests
 python3 -m unittest discover -s tests -v
-RYD_NO_PIL=1 python3 -m unittest discover -s tests   # built-in PNG renderer only
+RYD_NO_PIL=1 python3 -m unittest discover -s tests   # built-in stdlib PNG renderer
 ```
 
-GitHub Actions (`.github/workflows/qa.yml`) runs the test suite on Python 3.10–3.13. Real-data dashboards remain loopback-only; `RYD_PREVIEW=1` can expose only the built-in synthetic `--demo` workspace.
+GitHub Actions (`.github/workflows/qa.yml`) verifies Python 3.10–3.13, WCAG AA contrast, and browser smoke checks. See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CHANGELOG.md`](CHANGELOG.md), and [good first issues (#21)](https://github.com/k7cfo/remove-your-data/issues/21).
+
+Forks are welcome — please keep [`NOTICE`](NOTICE) and [`LICENSE`](LICENSE) and credit [remove-your-data by Nick Newsom (@k7cfo)](https://github.com/k7cfo/remove-your-data).
+
+</details>
+
+---
+
+<p align="center">
+  <img src="docs/assets/svg-brand-mark.svg" alt="remove-your-data emerald shield emblem" width="96">
+</p>
+
+## License & Credit
+
+**[Apache-2.0](LICENSE)** — free to use, modify, share, and redistribute forever. Created by **Nick Newsom ([`@k7cfo`](https://github.com/k7cfo))**. Please keep [`NOTICE`](NOTICE) with any copy or derivative; GitHub's **Cite this repository** button reads [`CITATION.cff`](CITATION.cff).
+
+<p align="center">
+  <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F">
+    <img src="docs/assets/brand-footer-cta.jpg" alt="YOUR PRIVACY SHOULD NEVER BE A SUBSCRIPTION. 100% FREE. ALWAYS FREE. $0 FOREVER. Open Source Apache-2.0 created by Nick Newsom (@k7cfo)." width="100%">
+  </a>
+</p>
+
+<p align="center">
+  <b>If this saved you or your family a $129–$250/yr subscription, <a href="https://github.com/k7cfo/remove-your-data">⭐ star the repo</a> and share the QR code above with someone you love.</b>
+</p>

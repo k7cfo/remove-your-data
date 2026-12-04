@@ -1494,7 +1494,11 @@ def _household_summary(
             "active": bool(p.get("active", 1)),
             "consent_ok": consent_ok(p.get("consent_basis")),
             "intake_complete": bool(p.get("intake_complete", 0)),
-            "needs_drop": bool((p.get("residency_region") or "").upper() == "CA" and not p.get("drop_filed")),
+            "needs_drop": bool(
+                (p.get("residency_country") or "US").upper() == "US"
+                and (p.get("residency_region") or "").upper() == "CA"
+                and not p.get("drop_filed")
+            ),
             "listings_total": sum(l_counts.values()),
             "listings_gone": l_counts["gone"],
             "listings_blocked": l_counts["blocked"] + l_counts["leftover"],
@@ -1516,12 +1520,12 @@ def _reply_module():
 
 
 def _safe_queue(con: sqlite3.Connection, person_id: int | None, today: date) -> dict[str, Any]:
-    """Read-only what's-next groups. Missing tables (old snapshots) yield an empty queue."""
+    """Read-only what's-next groups. Missing tables (old snapshots) or bad rows yield an empty queue."""
     try:
         return _reply_module().public_queue(
             _reply_module().build_queue(con, today=today, person_id=person_id)
         )
-    except sqlite3.Error:
+    except (sqlite3.Error, ValueError, TypeError):
         return {
             "as_of": today.isoformat(),
             "counts": {"needs_you": 0, "waiting": 0, "overdue": 0, "gone": 0},
@@ -1570,7 +1574,7 @@ def table(headers: list[str], rows: list[list[str]]) -> str:
         return '<p class="muted">None.</p>'
     head = "".join(f"<th>{escape(h)}</th>" for h in headers)
     body = "".join("<tr>" + "".join(cols) + "</tr>" for cols in rows)
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
 def human_delta(iso: str | None, now: datetime) -> str:
@@ -1741,7 +1745,11 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         if report.get("sample") and not hero
         else ""
     )
-    is_ca = bool(person and (person.get("residency_region") or "").upper() == "CA")
+    is_ca = bool(
+        person
+        and (person.get("residency_country") or "US").upper() == "US"
+        and (person.get("residency_region") or "").upper() == "CA"
+    )
     if report["drop_filed"]:
         drop_tag = '<span class="tag drop">DROP filed</span>'
     elif is_ca:
@@ -2264,7 +2272,8 @@ def add_primary_person(
     con: sqlite3.Connection, name: str, country: str = "US", region: str | None = None
 ) -> int:
     """Create the primary (self) roster person; there can be only one."""
-    name = " ".join((name or "").split())
+    name = check_text((name or "").strip(), "Name", 128)
+    name = " ".join(name.split())
     if not name:
         raise ValueError("Name required.")
     country = (country or "US").strip().upper()
@@ -2305,7 +2314,7 @@ def add_primary_person(
 
 
 def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
-    """Mark the primary's intake finished (SKILL.md: only after the nine questions)."""
+    """Mark the primary's intake finished (SKILL.md: only after intake questions)."""
     row = con.execute(
         "SELECT relationship, residency_country, residency_region FROM person WHERE id = ?", (person_id,)
     ).fetchone()
@@ -2314,13 +2323,13 @@ def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
     if row["relationship"] != "self":
         raise ValueError(
             "Only the primary person is completed by hand; a family member completes "
-            "when they have a confirmed consent and their own email."
+            "automatically once they have confirmed consent and their own email "
+            "(or record-filer --mode guardian for a minor)."
         )
     if (row["residency_country"] or "").upper() == "US" and not (row["residency_region"] or "").strip():
         raise ValueError(
-            "add the state first: ryd.py add-primary needs --region (for example --region GA), "
-            "or, for a primary already saved without one, set person.residency_region in takedown.db "
-            "(no ryd.py command changes it yet). Nothing is searched until residency is known."
+            "add the state first: pass --region on ryd.py add-primary (or run "
+            "ryd.py update-person --person-id 1 --region GA). Nothing is searched until residency is known."
         )
     con.execute("UPDATE person SET intake_complete = 1 WHERE id = ?", (person_id,))
 
@@ -2334,11 +2343,17 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     if action == "delete_ident":
         iid = row_id(fields.get("ident_id"))
         row = con.execute(
-            "SELECT person_id FROM identifier WHERE id = ?", (iid,)
+            "SELECT i.person_id, i.kind, p.relationship FROM identifier i "
+            "JOIN person p ON p.id = i.person_id WHERE i.id = ?",
+            (iid,),
         ).fetchone()
         con.execute("DELETE FROM identifier WHERE id = ?", (iid,))
         if row:
-            refresh_family_intake(con, int(row["person_id"]))
+            pid = int(row["person_id"])
+            refresh_family_intake(con, pid)
+            if row["kind"] == "email" and row["relationship"] == "self":
+                for other in con.execute("SELECT id FROM person WHERE relationship != 'self'"):
+                    refresh_family_intake(con, int(other["id"]))
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "toggle_scan":
         iid = row_id(fields.get("ident_id"))
@@ -2370,6 +2385,12 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
         )
+        if consent != "parent_of_minor":
+            con.execute(
+                "UPDATE filing_authority SET revoked_at_utc = ? "
+                "WHERE person_id = ? AND mode = 'guardian' AND revoked_at_utc IS NULL",
+                (utc_iso(), pid),
+            )
         clear_sample(con)
         refresh_family_intake(con, pid)
         return f"/roster?p={pid}"
@@ -3142,7 +3163,8 @@ def update_person(
     person = dict(row)
     updates: dict[str, Any] = {}
     if name is not None:
-        clean_nm = check_text(" ".join(name.split()), "Name", 128)
+        clean_nm = check_text(name.strip(), "Name", 128)
+        clean_nm = " ".join(clean_nm.split())
         if not clean_nm:
             raise ValueError("Name required.")
         updates["legal_name"] = clean_nm
@@ -3159,6 +3181,10 @@ def update_person(
             if not r or r not in _laws_module().US_REGIONS:
                 raise ValueError(f"Region {r or '(none)'} is not a US state code or DC (for example GA).")
         updates["residency_region"] = r
+    elif country is not None and new_country != person["residency_country"]:
+        if new_country == "US":
+            raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
+        updates["residency_region"] = None
     elif country is not None and new_country == "US":
         existing_r = (person.get("residency_region") or "").strip().upper()
         if existing_r not in _laws_module().US_REGIONS:
@@ -3202,6 +3228,12 @@ def update_person(
                     (person_id, updates["legal_name"], norm_nm),
                 )
     if "consent_basis" in updates:
+        if updates["consent_basis"] != "parent_of_minor":
+            con.execute(
+                "UPDATE filing_authority SET revoked_at_utc = ? "
+                "WHERE person_id = ? AND mode = 'guardian' AND revoked_at_utc IS NULL",
+                (utc_iso(), person_id),
+            )
         refresh_family_intake(con, person_id)
 
 
@@ -3428,10 +3460,17 @@ def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
     if region not in laws.US_REGIONS:
         raise ValueError(f"{region or '(none)'} is not a US state or DC")
     person = law_person(con, person_id, filing=False)
+    if (person.get("residency_country") or "US").upper() != "US":
+        raise ValueError(
+            "US state residency attestation requires residency_country=US "
+            "(run ryd.py update-person --person-id N --country US --region XX first)"
+        )
     basis = person.get("consent_basis")
     if not person.get("active", 1) or not consent_ok(basis):
         raise ValueError("attestation needs an active person with confirmed consent")
-    on = laws.parse_date(attested_on if attested_on is not None else local_today().isoformat()).isoformat()
+    parsed_on = laws.parse_date(attested_on if attested_on is not None else local_today().isoformat())
+    _reply_module().check_not_future(parsed_on, "attestation date", local_today())
+    on = parsed_on.isoformat()
     who = {"self": "The person", "parent_of_minor": "The parent or guardian",
            "authorized_agent": "The household helper or authorized agent, on the person's word,"}[basis]
     statement = f"{who} stated the person is a resident of {laws.US_REGIONS[region]}."
@@ -3522,6 +3561,15 @@ def record_filer(
         relationship, basis = "self", "self"
     else:
         relationship, basis = FILER_RELATIONSHIP.get(rel, "other_adult"), "subject_consent"
+    clean_inbox: str | None = None
+    if inbox is not None and inbox.strip():
+        raw_inbox = check_text(inbox.strip(), "Inbox")
+        norm_inbox = normalize_ident("email", raw_inbox)
+        if not norm_inbox or not EMAIL_RE.fullmatch(norm_inbox):
+            raise ValueError("Inbox must be a valid email address.")
+        clean_inbox = raw_inbox
+    clean_filer = check_text((filer or "").strip(), "Filer", 128) if (filer or "").strip() else ("self" if is_self else "household")
+    clean_note = check_text((note or "").strip(), "Note", 512) if (note or "").strip() else None
     now = utc_iso()
     con.execute(
         "UPDATE filing_authority SET revoked_at_utc = ? WHERE person_id = ? AND revoked_at_utc IS NULL",
@@ -3530,8 +3578,8 @@ def record_filer(
     con.execute(
         "INSERT INTO filing_authority (person_id, mode, filer, relationship, consent_basis,"
         " consent_note, inbox, created_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (person_id, mode, (filer or "").strip() or ("self" if is_self else "household"),
-         relationship, basis, (note or "").strip() or None, (inbox or "").strip() or None, now),
+        (person_id, mode, clean_filer,
+         relationship, basis, clean_note, clean_inbox, now),
     )
     fid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
     refresh_family_intake(con, person_id)
@@ -3809,6 +3857,8 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
                                  "the original deadline stands")
             clocks = [c for c in laws.compute_clocks(pack, req["received_on"], rights, extended=True)
                       if c["name"] == "extended_response"]
+            if not clocks:
+                raise ValueError(f"{pack['law']['name']} has no extension for the selected rights")
             replace = ("response", "extended_response")
         con.execute(
             "UPDATE clock SET status = 'done', notes = COALESCE(notes, '') || ? WHERE id IN ("
@@ -4113,6 +4163,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
                     con, workspace=args.workspace, person_id=person_id, broker_id=broker_id,
                     text=text, today=today, received_on=args.received, listing_id=args.listing_id,
                     request_id=args.request_id, case_id=args.case_id, from_domain=from_domain,
+                    bind_sole_listing=args.listing_id is None and args.case_id is None,
                 )
             con.commit()
     except (ValueError, OSError) as exc:
@@ -4137,6 +4188,7 @@ def cmd_recheck(args: argparse.Namespace) -> int:
     mod = _reply_module()
     try:
         today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
+        mod.check_not_future(today, "--on date", mod.default_today())
         with connect(db, readonly=False) as con:
             migrate(con)
             out = mod.recheck(con, case_id=args.case_id, outcome=args.outcome, today=today, note=args.note or "")
@@ -4265,7 +4317,7 @@ def build_parser() -> argparse.ArgumentParser:
     apr.add_argument("--region", help="state or province code, e.g. CA (required when --country is US)")
     apr.set_defaults(func=cmd_add_primary)
 
-    ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after question 9)")
+    ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after intake questions)")
     ic.add_argument("--workspace", type=Path, required=True)
     ic.add_argument("--person-id", type=int, required=True)
     ic.set_defaults(func=cmd_intake_complete)
