@@ -437,6 +437,7 @@ Everything you need to share **remove-your-data** with parents, friends, tech co
 | **Promo Hero Card (JPG)** | Brand-clean `$0 Forever` flagship card for X, LinkedIn, and YouTube | [`docs/assets/promo-hero.jpg`](docs/assets/promo-hero.jpg) |
 | **3-Step Infographic (JPG)** | Brand-clean beginner 3-step explainer card for sharing with family | [`docs/assets/promo-3-steps.jpg`](docs/assets/promo-3-steps.jpg) |
 | **Feature Cover Art (JPG)** | Audio/video broadcast feature cover image | [`docs/assets/feature-cover.jpg`](docs/assets/feature-cover.jpg) |
+| **Grok Bot / App Icon (PNG)** | Glossy 3D 512x512 shield avatar auto-applied by Grok Bot on install | [`docs/assets/bot-icon.png`](docs/assets/bot-icon.png) |
 | **Looping Video Preview (GIF)** | Lightweight 8-second animated preview (1.6 MB) for README and social previews | [`docs/assets/feature-walkthrough-preview.gif`](docs/assets/feature-walkthrough-preview.gif) |
 
 <sub><i>Note: To keep git clones fast and well under GitHub's 50 MB file warning, the repo carries the crisp 20 MB 720p web MP4 (and 16 MB MP3); the full 74 MB uncompressed broadcast master MP4 is reserved for GitHub Release attachments.</i></sub>
