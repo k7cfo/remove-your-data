@@ -3842,6 +3842,7 @@ def cmd_reply(args: argparse.Namespace) -> int:
                 out = mod.open_filed(
                     con, person_id=person_id, broker_id=broker_id, received_on=args.received,
                     today=today, listing_id=args.listing_id, request_id=args.request_id,
+                    bind_sole_listing=args.listing_id is None,
                 )
             else:
                 out = mod.record_reply(

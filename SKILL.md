@@ -419,6 +419,8 @@ python3 scripts/ryd.py mark-sent --workspace "$WORKSPACE" --case-id 1
 
 `reply` reads pasted text or a `.eml` / `.txt` file. Classes: `removed`, `no_record`, `needs_id`, `use_form`, `verify_link`, `needs_more_info`, `bounced`, `acknowledged`, `refused`, `unknown`. It stores the class, the matched phrases, the time, and the evidence file on the case. `unknown` asks the user and does not guess a further status.
 
+`reply --filed` with `--person-id` and `--broker` ties the case to that person's only recorded listing for the broker and marks the listing filed, so the report row and the case stay in step (`filed` / waiting, then `gone` after `recheck --outcome missing`). A broker with more than one listing is left untied until you pass `--listing-id` for the page that was filed.
+
 What each class means for the next step:
 
 | Class | Next step |
