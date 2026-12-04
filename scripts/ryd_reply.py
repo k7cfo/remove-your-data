@@ -90,9 +90,15 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "mailbox unavailable",
         "mailbox full",
         "recipient address rejected",
+        "recipient rejected",
+        "no such user",
         "message was not delivered",
         "returned to sender",
         "this is a permanent error",
+        "could not be delivered",
+        "user unknown",
+        "does not exist",
+        "550 5.1.1",
         "[dsn] multipart/report",
     )),
     ("needs_id", (
@@ -104,10 +110,17 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "passport",
         "social security",
         "photo id",
+        "photo identification",
+        "proof of residency",
+        "proof of address",
+        "valid id",
+        "identity document",
+        "utility bill",
         "copy of your id",
         "upload a copy of your id",
         "identification document",
         "state-issued id",
+        "verify your identity by uploading",
     )),
     ("no_record", (
         "no record",
@@ -129,6 +142,8 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "will not delete",
         "cannot comply",
         "unable to comply",
+        "unable to fulfill",
+        "cannot fulfill",
         "not required to delete",
         "we must decline",
         "request has been rejected",
@@ -222,6 +237,23 @@ REMOVED_BLOCK = (
     "not been removed",
     "not been deleted",
     "has not been",
+    "hasn't been removed",
+    "hasn't been deleted",
+    "haven't removed",
+    "haven't deleted",
+    "won't be removed",
+    "won't be deleted",
+    "didn't remove",
+    "didn't delete",
+    "isn't removed",
+    "isn't deleted",
+    "aren't removed",
+    "aren't deleted",
+    "cannot confirm",
+    "can't confirm",
+    "unable to confirm",
+    "do not assume",
+    "don't assume",
     "could not be removed",
     "unable to remove",
     "not removed",
@@ -369,6 +401,8 @@ def strip_dashes(text: str) -> str:
 _QUOTE_CUTS = (
     re.compile(r"(?im)^[ \t]*-{2,}[ \t]*(?:original|forwarded) message[ \t]*-{2,}[ \t]*$"),
     re.compile(r"(?im)^on\s[^\n]{0,200}(?:\n[^\n]{0,100})?\bwrote:[ \t]*$"),
+    re.compile(r"(?im)^from:[ \t]+[^\n]+\r?\n(?:sent|date):[ \t]+[^\n]+\r?\n(?:to:[ \t]+[^\n]+\r?\n)?subject:"),
+    re.compile(r"(?im)^[ \t]*_{5,}[ \t]*$"),
 )
 # Words that make a removal claim a promise or a condition rather than a fact.
 _FUTURE_CUE = re.compile(
@@ -377,7 +411,7 @@ _FUTURE_CUE = re.compile(
 )
 # Any of these in the sentence makes "your data is deleted" a promise, a condition or a limit.
 _REMOVAL_CONDITION = re.compile(
-    r"\b(?:within|only after|once|until|cannot be|can't be|will be|after you|if you|unless|may be)\b"
+    r"\b(?:within|only after|once|until|cannot be|can't be|will be|after you|if you|when you|unless|may be)\b"
 )
 # A form sentence that acknowledges a form already sent is not an ask to use one.
 _FORM_ACK = re.compile(
@@ -425,10 +459,10 @@ def _hit_ok(cls: str, low: str, start: int, end: int, phrase: str = "") -> bool:
     if cls == "removed":
         if any(block in low[left:right] for block in REMOVED_BLOCK):
             return False
-        if phrase in _CONDITIONAL_REMOVAL and _REMOVAL_CONDITION.search(low[left:right]):
+        if _REMOVAL_CONDITION.search(low[left:right]):
             return False
         return _FUTURE_CUE.search(before) is None
-    return _NEGATED_ID.search(before) is None
+    return _NEGATED_ID.search(low[left:start]) is None
 
 
 def classify(text: str) -> dict[str, Any]:
@@ -484,9 +518,9 @@ def status_for(result: dict[str, Any]) -> str:
     also = {row["reply_class"] for row in result.get("also_matched") or []}
     if winner in ("bounced", "refused", "unknown"):
         return STATUS_FOR[winner]
-    # A clear removal sentence outranks an ID or no-record phrase that happened to sit beside it.
     if winner == "needs_id" and result.get("removal_in_id_sentence"):
         return STATUS_FOR[winner]
+    # A clear removal sentence outranks a no-record or low-priority phrase beside it.
     if winner == "removed" or "removed" in also:
         return "claimed_removed"
     return STATUS_FOR[winner]
@@ -786,15 +820,38 @@ def _pick_clock(pack: dict[str, Any], received: date, rights: list[str], extende
     return clocks[0] if clocks else None
 
 
+def _iso_date(val: Any) -> date | None:
+    """Safe ISO date parser: malformed stored values degrade to None instead of crashing."""
+    if isinstance(val, date) and not isinstance(val, datetime):
+        return val
+    if not isinstance(val, str) or not val.strip():
+        return None
+    try:
+        return date.fromisoformat(val.strip()[:10])
+    except ValueError:
+        return None
+
+
+def _scrub_broker(raw: Any) -> str:
+    """Privacy-safe broker display name matching ryd_report.clean()."""
+    try:
+        import ryd_report  # noqa: PLC0415
+        return ryd_report.clean(raw or "Unknown broker")
+    except Exception:
+        return display_safe(raw or "Unknown broker", 40) or "Unknown broker"
+
+
 def statutory_deadline(
     *,
     region: str,
+    country: str = "US",
     received_on: date | None,
     today: date,
     attested: bool,
     rights: list[str],
     extended: bool = False,
     universal: bool = False,
+    controller_covered: bool = False,
     pack_id: str | None = None,
     pack_version: str | None = None,
 ) -> dict[str, Any]:
@@ -808,6 +865,10 @@ def statutory_deadline(
         empty["basis"] = "unverified: no receipt date, so no statutory clock"
         empty["reason"] = "no_receipt"
         return empty
+    if (country or "US").strip().upper() != "US":
+        empty["basis"] = f"unverified: non-US residency ({(country or '').strip().upper()}); no US state pack applies"
+        empty["reason"] = "non_us"
+        return empty
     if universal:
         empty["basis"] = "unverified: voluntary request; the universal pack sets no statutory clock"
         empty["reason"] = "universal"
@@ -816,6 +877,7 @@ def statutory_deadline(
     try:
         sel = laws.select_pack(
             packs, region, on=received_on, today=today, attested=attested,
+            controller_covered=controller_covered,
         )
     except laws.LawError as exc:
         empty["basis"] = f"unverified: {exc}"
@@ -862,12 +924,20 @@ def escalation_due(anchor: date, days: int, day_type: str) -> date:
     return _laws().add_days(anchor, days, day_type)
 
 
-def appeal_available(region: str, received_on: date | None, today: date, attested: bool) -> tuple[bool, str]:
+def appeal_available(
+    region: str, received_on: date | None, today: date, attested: bool,
+    *, country: str = "US", controller_covered: bool = False,
+) -> tuple[bool, str]:
     if received_on is None:
         return False, "unverified: no receipt date, so no appeal clock"
+    if (country or "US").strip().upper() != "US":
+        return False, f"unverified: non-US residency ({(country or '').strip().upper()}); no US state appeal pack"
     laws = _laws()
     try:
-        sel = laws.select_pack(laws.load_packs(), region, on=received_on, today=today, attested=attested)
+        sel = laws.select_pack(
+            laws.load_packs(), region, on=received_on, today=today, attested=attested,
+            controller_covered=controller_covered,
+        )
     except laws.LawError as exc:
         return False, f"unverified: {exc}"
     if sel.universal:
@@ -879,7 +949,10 @@ def appeal_available(region: str, received_on: date | None, today: date, atteste
     return False, note
 
 
-def appeal_reminder(region: str, received_on: date | None, sent_on: date, attested: bool) -> tuple[str, str]:
+def appeal_reminder(
+    region: str, received_on: date | None, sent_on: date, attested: bool,
+    *, country: str = "US", controller_covered: bool = False,
+) -> tuple[str, str]:
     """Reminder date for an appeal the person sent, in calendar days from the send date.
 
     The statutory appeal clock runs from the controller's receipt of the appeal, which is not
@@ -887,10 +960,13 @@ def appeal_reminder(region: str, received_on: date | None, sent_on: date, attest
     does not move later.
     """
     why = "no receipt date"
-    if received_on is not None:
+    if received_on is not None and (country or "US").strip().upper() == "US":
         laws = _laws()
         try:
-            sel = laws.select_pack(laws.load_packs(), region, on=received_on, today=sent_on, attested=attested)
+            sel = laws.select_pack(
+                laws.load_packs(), region, on=received_on, today=sent_on, attested=attested,
+                controller_covered=controller_covered,
+            )
         except laws.LawError as exc:
             sel, why = None, str(exc)
         if sel is not None and sel.universal:
@@ -907,6 +983,8 @@ def appeal_reminder(region: str, received_on: date | None, sent_on: date, attest
                     "controller's receipt of the appeal, which is not recorded."
                 )
             why = f"{sel.pack_ref} has no appeal response length"
+    elif (country or "US").strip().upper() != "US":
+        why = f"non-US residency ({(country or '').strip().upper()})"
     due = sent_on + timedelta(days=UNVERIFIED_REMINDER_DAYS)
     return due.isoformat(), (
         f"unverified: {why}. Operational reminder {UNVERIFIED_REMINDER_DAYS} calendar days after the "
@@ -915,9 +993,10 @@ def appeal_reminder(region: str, received_on: date | None, sent_on: date, attest
 
 
 def _due_in(due_on: str | None, today: date) -> str:
-    if not due_on:
+    parsed = _iso_date(due_on)
+    if parsed is None:
         return "-"
-    delta = (date.fromisoformat(due_on) - today).days
+    delta = (parsed - today).days
     if delta < 0:
         return f"{-delta}d overdue"
     if delta == 0:
@@ -926,13 +1005,16 @@ def _due_in(due_on: str | None, today: date) -> str:
 
 
 def _reminder(received_on: str | None) -> str | None:
-    if not received_on:
+    parsed = _iso_date(received_on)
+    if parsed is None:
         return None
-    return (date.fromisoformat(received_on) + timedelta(days=UNVERIFIED_REMINDER_DAYS)).isoformat()
+    return (parsed + timedelta(days=UNVERIFIED_REMINDER_DAYS)).isoformat()
 
 
 def _attested_for(row: dict[str, Any]) -> bool:
     """True when the stored attestation and the person's region name the same state."""
+    if (row.get("country") or "US").strip().upper() != "US":
+        return False
     norm = _laws().normalize_region
     attested = norm(row.get("attested_region"))
     return bool(attested and attested == norm(row.get("region")))
@@ -940,16 +1022,20 @@ def _attested_for(row: dict[str, Any]) -> bool:
 
 def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     """Read-only next step for one case or one privacy request."""
-    received = date.fromisoformat(row["received_on"]) if row.get("received_on") else None
+    received = _iso_date(row.get("received_on"))
     attested = _attested_for(row)
+    country = (row.get("country") or "US").strip().upper()
+    covered = bool(row.get("controller_covered"))
     deadline = statutory_deadline(
         region=row.get("region") or "",
+        country=country,
         received_on=received,
         today=today,
         attested=attested,
         rights=list(row.get("rights") or ["delete", "opt_out"]),
         extended=bool(row.get("extended")),
         universal=bool(row.get("universal")),
+        controller_covered=covered,
         pack_id=row.get("pack_id"),
         pack_version=row.get("pack_version"),
     )
@@ -959,22 +1045,25 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
     due_on = deadline["due_on"]
     basis = deadline["basis"]
     verified = bool(deadline["verified"])
+    wait_anchor_d = _iso_date(row.get("wait_anchor"))
     if rung >= 3:
         due_on, basis, verified = None, REGULATOR_SENT_BASIS, False
-    elif rung > 0 and row.get("wait_anchor") and row.get("wait_days") and row.get("wait_day_type"):
+    elif rung > 0 and wait_anchor_d and row.get("wait_days") and row.get("wait_day_type"):
         due_on = escalation_due(
-            date.fromisoformat(row["wait_anchor"]), int(row["wait_days"]), row["wait_day_type"],
+            wait_anchor_d, int(row["wait_days"]), row["wait_day_type"],
         ).isoformat()
         basis = (
             f"operational escalation, {row['wait_days']} {row['wait_day_type']} days "
-            f"from {row['wait_anchor']}"
+            f"from {wait_anchor_d.isoformat()}"
             + (f" ({row['wait_cite']})" if row.get("wait_cite") else "")
             + ". Whether the statute requires another period is unverified."
         )
         verified = False
-    passed = bool(due_on) and today > date.fromisoformat(due_on)
+    due_d = _iso_date(due_on)
+    passed = due_d is not None and today > due_d
     reminder = _reminder(row.get("received_on"))
-    reminder_passed = bool(reminder) and today > date.fromisoformat(reminder)
+    reminder_d = _iso_date(reminder)
+    reminder_passed = reminder_d is not None and today > reminder_d
     draft_kind = None
     action = "wait"
     bucket = "waiting"
@@ -1009,33 +1098,40 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         bucket, action, ask_user = "needs_you", "recheck the live listing; no-record is not gone", True
     elif reply_class == "refused":
         bucket, ask_user = "needs_you", True
-        appeal_sent = row.get("appeal_sent_on")
+        appeal_sent_d = _iso_date(row.get("appeal_sent_on"))
+        appeal_sent = appeal_sent_d.isoformat() if appeal_sent_d else None
         drafted = (row.get("draft_kind"), row.get("draft_status"))
         ok, why = False, ""
-        if appeal_sent:
+        if appeal_sent_d:
             reminder_on, reminder_basis = appeal_reminder(
-                row.get("region") or "", received, date.fromisoformat(appeal_sent), attested,
+                row.get("region") or "", received, appeal_sent_d, attested,
+                country=country, controller_covered=covered,
             )
         else:
-            ok, why = appeal_available(row.get("region") or "", received, today, attested)
-        if appeal_sent and rung >= 3:
-            bucket, ask_user = "waiting", False
-            action = "regulator step recorded as sent; no further draft"
-            due_on, basis, verified = None, "unverified: regulator step recorded as sent; no further clock", False
-        elif appeal_sent and drafted == ("appeal", "sent"):
+            ok, why = appeal_available(
+                row.get("region") or "", received, today, attested,
+                country=country, controller_covered=covered,
+            )
+        if appeal_sent and drafted == ("appeal", "sent"):
             # No reply since the appeal went out: wait until the reminder, then offer the regulator rung.
             due_on, basis, verified = reminder_on, reminder_basis, False
-            if today > date.fromisoformat(reminder_on):
+            rem_d = _iso_date(reminder_on)
+            if rem_d and today > rem_d:
                 bucket, draft_kind = "overdue", "regulator"
                 action = f"appeal sent {appeal_sent} has no answer past its reminder; regulator draft awaiting approval"
             else:
                 bucket, ask_user = "waiting", False
                 action = "appeal marked sent; waiting on the controller"
+        elif appeal_sent and rung >= 3:
+            bucket, ask_user = "waiting", False
+            action = "regulator step recorded as sent; no further draft"
+            due_on, basis, verified = None, "unverified: regulator step recorded as sent; no further clock", False
         elif appeal_sent and drafted == ("regulator", "awaiting_approval"):
             draft_kind = "regulator"
             action = f"regulator draft awaiting approval after the appeal sent {appeal_sent}"
             due_on, basis, verified = reminder_on, reminder_basis, False
-            if today > date.fromisoformat(reminder_on):
+            rem_d = _iso_date(reminder_on)
+            if rem_d and today > rem_d:
                 bucket = "overdue"
         elif appeal_sent:
             # A refusal recorded after the appeal was sent answers the appeal: no second appeal.
@@ -1057,6 +1153,11 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         if not appeal_sent:
             # No stale response deadline on a refusal; a sent appeal keeps the reminder set above.
             due_on, verified = None, False
+    elif (reply_class in (None, "acknowledged") or status == "waiting") and passed and rung < 3:
+        bucket = "overdue"
+        draft_kind = DRAFT_BY_RUNG[rung]
+        action = f"{draft_kind.replace('_', ' ')} draft awaiting approval"
+        ask_user = True
     elif status == "needs_you" and reply_class in (None, "acknowledged"):
         bucket, action, ask_user = "needs_you", "listing still present on recheck", True
     elif reply_class in (None, "acknowledged") or status == "waiting":
@@ -1064,11 +1165,6 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
             bucket = "waiting"
             action = "regulator step recorded as sent; no further draft"
             ask_user = False
-        elif passed:
-            bucket = "overdue"
-            draft_kind = DRAFT_BY_RUNG[rung]
-            action = f"{draft_kind.replace('_', ' ')} draft awaiting approval"
-            ask_user = True
         elif not verified and reminder_passed and reply_class in (None, "acknowledged") and rung == 0:
             bucket = "needs_you"
             action = "statutory deadline unverified; ask the user before any follow-up. No draft was prepared."
@@ -1093,7 +1189,7 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         "case_id": row.get("case_id"),
         "person_id": row.get("person_id"),
         "person_label": _PERSON_LABEL.get(row.get("relationship") or "self", "Household member"),
-        "broker": row.get("broker") or "Unknown broker",
+        "broker": _scrub_broker(row.get("broker") or "Unknown broker"),
         "bucket": bucket,
         "status": status,
         "reply_class": reply_class,
@@ -1216,6 +1312,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "listing_url": listing["url"] if listing else None,
         "optout_url": broker.get("optout_url"),
         "name": person["legal_name"],
+        "country": (person.get("residency_country") or "US").upper(),
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
         "inbox": (req.get("inbox") if req else None) or _inbox(con, person["id"]),
         "reply_class": case.get("reply_class"),
@@ -1232,6 +1329,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "draft_text": case.get("draft_text"),
         "appeal_sent_on": case.get("appeal_sent_on"),
         "universal": bool(req and req.get("universal")),
+        "controller_covered": bool(req and not req.get("universal") and req.get("selection_reason") == "state_pack"),
         "pack_id": req.get("pack_id") if req else None,
         "pack_version": req.get("pack_version") if req else None,
         "rights": rights,
@@ -1270,6 +1368,7 @@ def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
         "listing_url": None,
         "optout_url": broker.get("optout_url"),
         "name": person["legal_name"],
+        "country": (person.get("residency_country") or "US").upper(),
         "region": req.get("region") or "",
         "inbox": req.get("inbox") or _inbox(con, person["id"]),
         "reply_class": None,
@@ -1285,6 +1384,7 @@ def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
         "draft_status": None,
         "draft_text": None,
         "universal": bool(req.get("universal")),
+        "controller_covered": bool(not req.get("universal") and req.get("selection_reason") == "state_pack"),
         "pack_id": req.get("pack_id"),
         "pack_version": req.get("pack_version"),
         "rights": json.loads(req["rights"]) if req.get("rights") else ["delete", "opt_out"],
@@ -1555,6 +1655,7 @@ def open_filed(
         "listing_url": listing["url"] if listing else None,
         "optout_url": broker.get("optout_url"),
         "name": person["legal_name"],
+        "country": (person.get("residency_country") or "US").upper(),
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
         "inbox": _inbox(con, person_id),
         "reply_class": None,
@@ -1565,6 +1666,7 @@ def open_filed(
         "rights": rights or (json.loads(req["rights"]) if req and req.get("rights") else ["delete", "opt_out"]),
         "extended": bool(req and req.get("extended_on")),
         "universal": bool(req and req.get("universal")),
+        "controller_covered": bool(req and not req.get("universal") and req.get("selection_reason") == "state_pack"),
         "pack_id": req.get("pack_id") if req else None,
         "pack_version": req.get("pack_version") if req else None,
         "attested_region": _attested_region(con, person_id),
@@ -1587,16 +1689,19 @@ def open_filed(
              fields["wait_days"], fields["wait_day_type"], fields["wait_cite"],
              base["listing_id"], request_id, when, case_id),
         )
-        # Close the old case's response and escalation clocks. A privacy request's own statutory
-        # clocks belong to the request (law-event closes them), so they stay open.
+        # Close the old case's response, verify, relist, and escalation clocks (including bare listing_id IS NULL
+        # clocks when bind_sole_listing just attached a listing for the first time).
+        target_lid = existing["listing_id"] or base["listing_id"]
         con.execute(
-            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
-            "AND kind IN ('legal_response', 'site_window') AND status IN ('open', 'overdue') "
+            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? "
+            "AND (listing_id IS ? OR listing_id IS ?) "
+            "AND kind IN ('legal_response', 'site_window', 'verify_email', 'relist_90d') "
+            "AND status IN ('open', 'overdue') "
             "AND id NOT IN (SELECT clock_id FROM privacy_request_clock)",
-            (person_id, broker_id, existing["listing_id"] or base["listing_id"]),
+            (person_id, broker_id, existing["listing_id"], target_lid),
         )
         if fields["due_on"] and fields["due_verified"]:
-            _insert_clock(con, {**base, "listing_id": existing["listing_id"] or base["listing_id"]},
+            _insert_clock(con, {**base, "listing_id": target_lid},
                           "legal_response", fields["due_basis"], received, fields["due_on"],
                           "Opened from a re-filed opt-out. " + fields["due_basis"])
     else:
@@ -1609,12 +1714,22 @@ def open_filed(
             "wait_day_type": fields["wait_day_type"], "wait_cite": fields["wait_cite"],
             "rights": base["rights"],
         }, when)
+        if base.get("listing_id"):
+            con.execute(
+                "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id = ? "
+                "AND kind IN ('verify_email', 'relist_90d') AND status IN ('open', 'overdue')",
+                (person_id, broker_id, base["listing_id"]),
+            )
         if fields["due_on"] and fields["due_verified"]:
             _insert_clock(con, base, "legal_response", fields["due_basis"], received, fields["due_on"],
                           "Opened from a filed opt-out. " + fields["due_basis"])
     base["case_id"] = case_id
     if base.get("listing_id"):
         _set_listing(con, base["listing_id"], "filed", when)
+        con.execute(
+            "UPDATE leftover SET open = 0, updated_at_utc = ? WHERE listing_id = ? AND open = 1",
+            (when, base["listing_id"]),
+        )
     _log(con, base, "file_opt_out", "waiting", None, when)
     public = plan_case(base, today)["public"]
     public["case_id"] = case_id
@@ -1685,6 +1800,7 @@ def record_reply(
     request_id: int | None = None,
     case_id: int | None = None,
     from_domain: str = "",
+    bind_sole_listing: bool = False,
 ) -> dict[str, Any]:
     if not (text or "").strip():
         raise ValueError("reply text is empty")
@@ -1707,6 +1823,11 @@ def record_reply(
     )
     if listing is None and existing and existing.get("listing_id"):
         listing = _listing(con, int(existing["listing_id"]), person_id, broker_id)
+    elif bind_sole_listing and listing is None and existing is None:
+        sole = _exactly_one_listing(con, person_id, broker_id)
+        if sole is not None:
+            listing = sole
+            listing_id = int(sole["id"])
     if req is None and existing and existing.get("privacy_request_id"):
         req = _request(con, int(existing["privacy_request_id"]))
     result = classify(text)
@@ -1765,9 +1886,12 @@ def record_reply(
         received = parse_day(received).isoformat()
     region = (req.get("region") if req else None) or person.get("residency_region") or ""
     attested_region = _attested_region(con, person_id)
+    country = (person.get("residency_country") or "US").upper()
+    covered = bool(req and not req.get("universal") and req.get("selection_reason") == "state_pack")
     appeal_ok, _why = appeal_available(
-        region, date.fromisoformat(received) if received else None, today,
+        region, _iso_date(received), today,
         bool(attested_region and attested_region == region),
+        country=country, controller_covered=covered,
     )
     guide = guidance_for(result, links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
         row["reply_class"] == "verify_link" for row in result["also_matched"]
@@ -1786,6 +1910,7 @@ def record_reply(
         "listing_url": (listing or {}).get("url"),
         "optout_url": broker.get("optout_url"),
         "name": person["legal_name"],
+        "country": country,
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
         "inbox": _inbox(con, person_id),
         "reply_class": existing["reply_class"] if keep_state else result["reply_class"],
@@ -1800,6 +1925,7 @@ def record_reply(
         ),
         "extended": bool(req and req.get("extended_on")),
         "universal": bool(req and req.get("universal")),
+        "controller_covered": covered,
         "pack_id": req.get("pack_id") if req else None,
         "pack_version": req.get("pack_version") if req else None,
         "attested_region": _attested_region(con, person_id),
@@ -1862,11 +1988,13 @@ def record_reply(
     # Never flip the public listing to gone from a reply, but keep non-gone status in sync.
     if ctx.get("listing_id") and not keep_state:
         rcls = result["reply_class"]
-        if rcls == "verify_link":
+        cur_lstat = (listing or {}).get("status")
+        has_verify_also = any(m["reply_class"] == "verify_link" for m in result.get("also_matched") or [])
+        if rcls == "verify_link" or (status == "needs_you" and has_verify_also and rcls not in ("needs_id", "refused", "bounced")):
             _set_listing(con, ctx["listing_id"], "pending_verify", when)
         elif rcls in ("needs_id", "refused", "bounced"):
             _set_listing(con, ctx["listing_id"], "blocked", when)
-        elif (listing or {}).get("status") == "found":
+        elif cur_lstat in ("found", "pending_verify", "blocked", "leftover"):
             _set_listing(con, ctx["listing_id"], "filed", when)
     public = plan_case({**ctx, "status": status, "recheck_due_on": recheck_due,
                         "wait_days": fields["wait_days"], "wait_day_type": fields["wait_day_type"],
@@ -1949,6 +2077,11 @@ def recheck(
             if previous == "waiting":
                 new_status = "needs_you"
             action = "listing still present"
+        con.execute(
+            "UPDATE clock SET status = 'done' WHERE person_id = ? AND broker_id = ? AND listing_id IS ? "
+            "AND kind = 'relist_90d' AND status IN ('open', 'overdue')",
+            (case["person_id"], case["broker_id"], case.get("listing_id")),
+        )
         if case.get("listing_id"):
             _set_listing(con, case["listing_id"], "leftover", when)
             open_left = con.execute(
@@ -2076,6 +2209,7 @@ def render_draft(kind: str, row: dict[str, Any], basis: str, today: date | None 
         "received_on": received,
         "basis": basis or "deadline unverified",
         "listing": listing,
+        "country": (row.get("country") or "US").upper(),
         "region": row.get("region") or "",
         "listing_line": f"\nListing: {row['listing_url']}" if row.get("listing_url") else "",
         "rights_phrase": _rights_phrase(list(row.get("rights") or ["delete"]), voice["subject"], voice["to"]),
@@ -2138,8 +2272,15 @@ _LEGAL_BASIS_RE = re.compile(
 )
 
 
-def _select_legal_basis(letter: str, region: str, state_line: str | None = None) -> str:
-    """Keep the legal-basis bullet for the person's region, else list them all.
+_EU_EEA = frozenset({
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IS",
+    "IE", "IT", "LV", "LI", "LT", "LU", "MT", "NL", "NO", "PL", "PT", "RO", "SK", "SI",
+    "ES", "SE", "EU", "EEA",
+})
+
+
+def _select_legal_basis(letter: str, region: str, state_line: str | None = None, country: str = "US") -> str:
+    """Keep the legal-basis bullet for the person's country/region, else list them all.
 
     ``state_line`` (the person's state law from its pack) replaces the generic "Other US" bullet.
     """
@@ -2153,11 +2294,19 @@ def _select_legal_basis(letter: str, region: str, state_line: str | None = None)
         elif bullets:
             bullets[-1] += "\n" + line
     region = (region or "").strip().upper()
+    cc = (country or "US").strip().upper()
     chosen: list[str] = []
-    if region == "CA":
-        chosen = [b for b in bullets if b.startswith("- California")]
-    elif region in _laws().US_REGIONS:
-        chosen = [state_line] if state_line else [b for b in bullets if b.startswith("- Other US")]
+    if cc == "US":
+        if region == "CA":
+            chosen = [b for b in bullets if b.startswith("- California")]
+        elif region in _laws().US_REGIONS:
+            chosen = [state_line] if state_line else [b for b in bullets if b.startswith("- Other US")]
+    elif cc in ("GB", "UK"):
+        chosen = [b for b in bullets if b.startswith("- UK")]
+    elif cc in _EU_EEA:
+        chosen = [b for b in bullets if b.startswith("- EU")]
+    elif cc:
+        chosen = [b for b in bullets if b.startswith("- Elsewhere")]
     if chosen:
         replacement = "Legal basis:\n" + "\n".join(chosen) + "\n"
     else:
@@ -2194,7 +2343,9 @@ def _render_regulator(mapping: dict[str, str]) -> str:
     letter = letter.replace("I am the person this record is about.", mapping["identity_line"])
     letter = letter.replace("Regards,\n[name as listed]", f"Regards,\n{mapping['signoff']}")
     region = mapping.get("region", "")
-    letter = _select_legal_basis(letter, region, _state_basis_line(region, mapping.get("pack_id", "")))
+    country = (mapping.get("country") or "US").upper()
+    state_line = _state_basis_line(region, mapping.get("pack_id", "")) if country == "US" else None
+    letter = _select_legal_basis(letter, region, state_line, country=country)
     url = mapping.get("listing_url") or ""
     recheck_on = mapping.get("recheck_on") or ""
     # "Still live" is stated only from a recorded recheck of a known URL; otherwise the person fills it.
@@ -2235,8 +2386,8 @@ def _render_appeal(row: dict[str, Any], basis: str, today: date) -> str:
     packs = laws.load_packs()
     attested = _attested_for(row)
     sel = laws.select_pack(
-        packs, row.get("region") or "", on=date.fromisoformat(row["received_on"]),
-        today=today, attested=attested,
+        packs, row.get("region") or "", on=_iso_date(row["received_on"]),
+        today=today, attested=attested, controller_covered=bool(row.get("controller_covered")),
     )
     if sel.universal or not sel.pack["clocks"]["appeal"].get("available"):
         raise ValueError("no statutory appeal in the selected pack")
@@ -2256,12 +2407,14 @@ def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[
         return row
     deadline = statutory_deadline(
         region=row.get("region") or "",
-        received_on=date.fromisoformat(row["received_on"]) if row.get("received_on") else None,
+        country=(row.get("country") or "US").upper(),
+        received_on=_iso_date(row.get("received_on")),
         today=today,
         attested=_attested_for(row),
         rights=list(row.get("rights") or []),
         extended=bool(row.get("extended")),
         universal=bool(row.get("universal")),
+        controller_covered=bool(row.get("controller_covered")),
         pack_id=row.get("pack_id"),
         pack_version=row.get("pack_version"),
     )

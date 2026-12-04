@@ -118,16 +118,68 @@ _WORD_EMAIL_RE = re.compile(
 # A phone is 7+ digits in a run that only letters can break: any dash (en, em, U+2011, minus),
 # comma, colon, "~", "#", quote or space between the groups still counts, and so does "Tel9165550142".
 _PHONE_RE = re.compile(r"\+?\(?\d[\d\W_]{5,}\d")
+_DROP_ID_RE = re.compile(r"\bDROP[-_ ]?[A-Z0-9]{4,}\b", re.I)
 
 
 def _redact_contact(text: str) -> str:
-    """Drop email-shaped and phone-shaped runs (7+ digits) before any length cap."""
+    """Drop email-shaped, DROP-ID, and phone-shaped runs (7+ digits) before any length cap."""
     s = _WORD_EMAIL_RE.sub(" ", text)
     s = _SPACED_EMAIL_RE.sub(" ", s)
     s = _EMAIL_RE.sub(" ", s)
+    s = _DROP_ID_RE.sub(" ", s)
     if "@" in s:  # leftover "name @" fragments
         s = " ".join(tok for tok in s.split() if "@" not in tok)
     return _PHONE_RE.sub(lambda m: " " if sum(c.isdigit() for c in m.group()) >= 7 else m.group(), s)
+
+
+def _known_pii_needles(report: dict[str, Any] | None) -> list[str]:
+    """Private strings from the roster that must never echo through untrusted broker names."""
+    if not report:
+        return []
+    raw: list[str] = []
+    person = report.get("person") or {}
+    if isinstance(person.get("legal_name"), str):
+        raw.append(person["legal_name"])
+    for p in report.get("people") or []:
+        if isinstance(p.get("legal_name"), str):
+            raw.append(p["legal_name"])
+    for ident in report.get("identifiers") or []:
+        if ident.get("kind") in ("name", "alias", "address", "prior_address", "dob", "maid", "vin"):
+            val = ident.get("value")
+            if isinstance(val, str):
+                raw.append(val)
+    needles: list[str] = []
+    seen: set[str] = set()
+    for val in raw:
+        tok = " ".join(val.split()).strip()
+        if len(tok) >= 4 and tok.lower() not in seen:
+            seen.add(tok.lower())
+            needles.append(tok)
+        # Also catch street prefix before Apt/Unit/comma (e.g. "742 Evergreen Terrace")
+        if "," in tok:
+            head = tok.split(",", 1)[0].strip()
+            if len(head) >= 6 and head.lower() not in seen:
+                seen.add(head.lower())
+                needles.append(head)
+        m = re.match(r"^(\d+\s+[A-Za-z0-9 .'-]{4,}?)(?:\s+(?:Apt|Unit|Suite|Ste|#)\b|$)", tok, re.I)
+        if m:
+            st = m.group(1).strip()
+            if len(st) >= 6 and st.lower() not in seen:
+                seen.add(st.lower())
+                needles.append(st)
+    needles.sort(key=len, reverse=True)
+    return needles
+
+
+def _clean_for_report(text: Any, report: dict[str, Any] | None, limit: int | None = 40) -> str:
+    s = str(text or "")
+    for needle in _known_pii_needles(report):
+        if needle.lower() in s.lower():
+            s = re.sub(re.escape(needle), " ", s, flags=re.I)
+    out = clean(s, limit)
+    if s != str(text or "") and not out:
+        return "Unknown vendor"
+    return out
 
 
 _CLEAN_MAX_INPUT = 300  # every caller prints <= 48 chars; the redaction regexes are quadratic on huge input
@@ -194,11 +246,11 @@ def card_model(report: dict[str, Any], *, names: str = "label",
     # the display name is cut to 40 chars only when the row is built.
     by_vendor: dict[str, dict[str, Any]] = {}
     for l in report["listings"]:
-        v = by_vendor.setdefault(clean(l.get("broker") or "Unknown vendor", None) or "Unknown vendor",
+        v = by_vendor.setdefault(_clean_for_report(l.get("broker") or "Unknown vendor", report, None) or "Unknown vendor",
                                  {"statuses": [], "due": None})
         v["statuses"].append(l["status"])
     for c in report["open_clocks"]:
-        name = clean(c.get("broker"), None) or "Unknown vendor"
+        name = _clean_for_report(c.get("broker"), report, None) or "Unknown vendor"
         if name in by_vendor:
             d = _parse(c["due_at_utc"])
             if d and (by_vendor[name]["due"] is None or d < by_vendor[name]["due"]):
@@ -344,6 +396,7 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     elif report["person"] and not report["person"].get("intake_complete"):
         lines.append("NEXT: intake incomplete - resume at the next unanswered question.")
     others = report.get("household") or []
+    compact = bool(others)
     if others:
         def _urgency(h: dict[str, Any]) -> tuple[int, int]:
             attn = (
@@ -352,11 +405,13 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
                 + int(h.get("needs_you", 0))
                 + int(h.get("listings_blocked", 0))
                 + int(h.get("unhandled_mail", 0))
+                + int(bool(h.get("needs_drop")))
             )
             return (-attn, int(h.get("id", 0)))
         ordered = sorted(others, key=_urgency)
+        max_others = 3 if len(ordered) > 3 else len(ordered)
         lines.append(f"OTHER PEOPLE ({len(ordered)}):  (use --person-id N for detail)")
-        for h in ordered[:4]:
+        for h in ordered[:max_others]:
             label = RELATION_LABEL.get(h.get("relationship") or "other", "Household member")
             if not h.get("active", True):
                 summary = "inactive"
@@ -381,19 +436,20 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
                     bits.append("CA DROP pending")
                 summary = ", ".join(bits)
             lines.append(f"  #{h['id']} {label}: {summary}")
-        if len(ordered) > 4:
-            lines.append(f"  +{len(ordered) - 4} more people")
+        if len(ordered) > max_others:
+            lines.append(f"  +{len(ordered) - max_others} more people")
     od = report.get("overdue", [])
     if od:
+        od_cap = 2 if compact else 5
         lines.append(f"OVERDUE CLOCKS ({len(od)}):")
-        for c in od[:5]:
-            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {clean(c.get('broker') or '-')} {human_delta(c['due_at_utc'], now)}")
-    up = [c for c in report.get("open_clocks", []) if not c.get("overdue")][:3]
+        for c in od[:od_cap]:
+            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}")
+    up = [c for c in report.get("open_clocks", []) if not c.get("overdue")][: (2 if compact else 3)]
     if up:
         lines.append("NEXT DUE:")
         for c in up:
-            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {clean(c.get('broker') or '-')} {human_delta(c['due_at_utc'], now)}")
-    blocked = [v for v in m["vendors"] if v["status"] in ("blocked", "leftover")]
+            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}")
+    blocked = [v for v in m["vendors"] if v["status"] in ("blocked", "leftover", "pending_verify")]
     if blocked:
         lines.append("NEEDS A HUMAN / RETRY: " + ", ".join(f"{v['vendor']} ({LABEL[v['status']].lower()})" for v in blocked[:6]))
     if report.get("unhandled_mail"):
@@ -406,8 +462,11 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
             continue
         bits = []
         for row in rows[:3]:
+            due_part = clean(row.get("due_in"), 16)
+            if due_part == "-":
+                due_part = ""
             bits.append(" ".join(
-                part for part in (clean(row.get("broker"), 24), clean(row.get("action"), 48), clean(row.get("due_in"), 16)) if part
+                part for part in (_clean_for_report(row.get("broker"), report, 24), clean(row.get("action"), 48), due_part) if part
             ))
         extra = len(rows) - 3
         line = f"  {label}: " + "; ".join(bits)
@@ -416,8 +475,9 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         lines.append(line)
     lines.append("Notify the user only for Needs you and Overdue. Waiting and confirmed gone stay quiet.")
     lines.append("LAST EVENTS:")
-    for e in report["log"][:5]:
-        lines.append(f"  {_clean_ts(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {clean(e.get('broker') or '-')}")
+    ev_cap = 2 if compact else 5
+    for e in report["log"][:ev_cap]:
+        lines.append(f"  {_clean_ts(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {_clean_for_report(e.get('broker') or '-', report)}")
     if not report["log"]:
         lines.append("  (none)")
     lines += [
@@ -430,15 +490,23 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
 
 # ---------- image rendering ----------
 THEMES = {
-    "light": dict(bg=(255, 255, 255), fg=(20, 24, 31), mute=(100, 108, 120), line=(226, 230, 236),
-                  panel=(246, 248, 251)),
-    "dark": dict(bg=(16, 18, 23), fg=(238, 241, 245), mute=(150, 158, 170), line=(44, 49, 58),
-                 panel=(24, 27, 34)),
+    "light": dict(bg=(244, 247, 249), fg=(7, 16, 25), mute=(59, 74, 90), line=(185, 200, 214),
+                  panel=(255, 255, 255)),
+    "dark": dict(bg=(7, 11, 18), fg=(248, 250, 252), mute=(159, 176, 196), line=(40, 58, 85),
+                 panel=(14, 21, 34)),
 }
 STATUS_RGB = {
-    "gone": (34, 160, 90), "filed": (59, 130, 246), "pending_verify": (217, 148, 20),
-    "pending_drop": (217, 148, 20), "found": (120, 113, 108), "leftover": (234, 108, 30),
-    "blocked": (220, 50, 50),
+    "gone": (4, 108, 78), "filed": (3, 105, 161), "pending_verify": (133, 77, 14),
+    "pending_drop": (133, 77, 14), "found": (71, 85, 105), "leftover": (153, 27, 27),
+    "blocked": (109, 40, 217),
+}
+STATUS_RGB_BY_THEME = {
+    "light": STATUS_RGB,
+    "dark": {
+        "gone": (16, 185, 129), "filed": (56, 189, 248), "pending_verify": (245, 158, 11),
+        "pending_drop": (245, 158, 11), "found": (148, 163, 184), "leftover": (249, 115, 22),
+        "blocked": (167, 139, 250),
+    },
 }
 _F = {  # 5x7 bitmap font, uppercase only; each glyph = 7 rows of 5 chars
  "A": ".###.|#...#|#...#|#####|#...#|#...#|#...#", "B": "####.|#...#|#...#|####.|#...#|#...#|####.",
@@ -608,6 +676,7 @@ def _fit_scale(c: Any, s: str, scale: int, maxw: int, bold: bool = False) -> tup
 def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto") -> tuple[bytes, str]:
     """Returns (png_bytes, backend_used). 960px wide, height grows with rows."""
     t = THEMES[theme]
+    palette = STATUS_RGB_BY_THEME[theme]
     rows = m["vendors"][:MAX_ROWS]
     extra = len(m["vendors"]) - len(rows)
     W, PAD, ROW_H = 960, 40, 54
@@ -638,7 +707,7 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
         left = len(present) - idx - 1
         remaining = bar_w - (x - PAD)
         seg = remaining if left == 0 else min(max(4, round(bar_w * m["counts"][st] / total)), remaining - 4 * left)
-        c.rect(x, y, seg, bar_h, STATUS_RGB[st])
+        c.rect(x, y, seg, bar_h, palette[st])
         x += seg
     y += bar_h + 30
     # header
@@ -651,13 +720,13 @@ def render_png(m: dict[str, Any], *, theme: str = "light", backend: str = "auto"
     for i, v in enumerate(rows):
         if i % 2 == 0:
             c.rect(PAD - 10, y - 6, W - 2 * PAD + 20, ROW_H - 4, t["panel"])
-        c.rect(cols[0], y + 4, 10, 24, STATUS_RGB[v["status"]])
+        c.rect(cols[0], y + 4, 10, 24, palette[v["status"]])
         c.text(cols[0] + 22, y + 6, _fit(c, v["vendor"], S + 1, cols[1] - cols[0] - 22 - 12, True),
                S + 1, t["fg"], bold=True)
-        c.text(cols[1], y + 6, LABEL[v["status"]], S + 1, STATUS_RGB[v["status"]], bold=True)
+        c.text(cols[1], y + 6, LABEL[v["status"]], S + 1, palette[v["status"]], bold=True)
         c.text(cols[2], y + 6, str(v["listings"]), S + 1, t["fg"])
         due, dsc = _fit_scale(c, v["due_in"], S + 1, W - PAD - cols[3])
-        c.text(cols[3], y + 6, due, dsc, STATUS_RGB["blocked"] if v["overdue"] else t["fg"])
+        c.text(cols[3], y + 6, due, dsc, palette["blocked"] if v["overdue"] else t["fg"])
         y += ROW_H
     if extra > 0:
         c.text(cols[0] + 22, y + 6, f"+{extra} MORE VENDORS", S + 1, t["mute"])

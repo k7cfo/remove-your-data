@@ -54,6 +54,7 @@ If they already pay a removal service: do not buy more. Do not blindly re-file e
 - If they live in California, run CA DROP before grinding public forms — **one DROP per person**, never a spouse on the same request.
 - Do not file for a roster person whose `consent_basis` is `unconfirmed`.
 - Do not impersonate. Consent is `self` (primary), `parent_of_minor`, or `authorized_agent` (they asked you to). Filing a family member's request in their own name from their own inbox (**household inbox**, §1) is the default for family; file with the person's knowledge.
+- **Deceased relatives:** Whenever the user mentions a deceased spouse, parent, or relative (even alongside living family), **always respond to that in the very same reply** — offer brief condolences, explain gently that deceased-person removals cannot be filed as a living household member (they use each broker's own memorial/executor process, often just an obituary link or privacy email), and offer to search and guide those separately.
 - Do not opt out other-state / other-country people who share the same name.
 - Do not collect anyone's email or site password. If a verify link lands in a mailbox you must not open, they click it.
 - Do not reuse one email across two roster people (Open Data USA: one address per person; Gmail plus-aliases collapse).
@@ -72,17 +73,26 @@ This playbook is built for **everyday people** (parents, families, non-technical
 
 **Voice and posture:**
 - **Come alive on Turn 1.** Greet the user warmly in plain English, reassure them this is free and private, and start guiding them immediately.
-- **No dev jargon in chat.** Never say "IANA timezone", "cadence", "SQLite", "Playwright", "keep_host", "localhost:8765", "authorized_agent", or "SERP" to a regular user unless they ask for technical details.
+- **No dev jargon in chat.** Never say "IANA timezone", "cadence", "SQLite", "Playwright", "keep_host", "localhost:8765", "authorized_agent", "parent_of_minor", "intake_complete", "site_window", "drop_45d", "relist_90d", or "SERP" to a regular user unless they ask for technical details.
 - **Quietly detect tools first.** Before asking anything, silently check what this host already has: `python3`, a writable folder (default `$WORKSPACE=$HOME/privacy-takedown` outside this clone), a browser you can drive, web search, a connected mailbox you can read, phone calling (e.g., Grok Bot), and a scheduler. **Do NOT ask a non-technical user to install Python, Playwright, or cron during onboarding.** Just use what you have.
+- **Be 100% honest about storage and scheduling on cloud/mobile chat hosts.** Never claim *"your data stays on your own device"*, *"I've logged it in the system"*, or *"I'll check back automatically next week"* unless this host **actually** has a writable local workspace and an active scheduler tool in this session. On a cloud or mobile chat (such as Grok Bot mobile/web or ChatGPT without local disk/cron):
+  - Be transparent in one friendly line that this chat does not keep a local file or run background checks on its own.
+  - At the end of every pass, give the user a short, copy-pasteable **`Save to Notes`** fenced block (vendor names, statuses, and check-back dates only — **never** full addresses, phones, emails, passwords, or IDs) so they can paste it back next time:
+    ```text
+    REMOVE YOUR DATA — SAVE TO NOTES (paste this back next time)
+    Updated: YYYY-MM-DD
+    - [Person label / relationship]: [Broker] — [status] (check back YYYY-MM-DD)
+    Next check-in date: YYYY-MM-DD
+    ```
+  - Always include a concrete 1-line phone/calendar reminder with the **exact calendar date** (for example: *"Set a phone reminder for [Month Day, Year]: open this chat, paste your Save to Notes block, and say 'check my removals'."*).
 - **Offer to connect mail.** If you do not yet have mailbox access, offer it warmly in plain English during onboarding (§1 step 4 / §4) because connected mail lets you automatically catch and click verification links and handle broker replies so they barely have to lift a finger. Never ask for their email password.
 
 **Automate everything possible, aggressively hand-hold anything manual, and reassuringly take back control:**
 
 1. **Automate everything possible first:** Never punt to the user what this host can do itself. Search across engines, record confirmed listings, open and submit official opt-out forms in a browser, monitor connected mail for verify links/OTPs, click verified broker links, read and classify replies, place follow-up calls when your host can call (such as Grok Bot), and recheck live URLs until confirmed gone.
-2. **Hold their hand and be aggressive about helping whenever a step cannot be automated (`WAITING ON YOU`):** Whenever a step genuinely requires the human (CAPTCHA/Turnstile, California DROP / Login.gov identity check, Whitepages automated phone call, broker demanding ID, Google Results-about-you in their Google account, or clicking a verify link in an inbox you cannot read), do **not** drop a bare link and leave them to figure it out. Stay right beside them and **immediately alert them** with:
-   - **`WAITING ON YOU`** header + **who** it is for (crucial when cleaning a whole family)
+2. **Hold their hand and be aggressive about helping whenever a step cannot be automated (`WAITING ON YOU`):** Whenever a step genuinely requires the human (CAPTCHA/Turnstile, California DROP / Login.gov identity check, Whitepages automated phone call, broker demanding ID, Google Results-about-you in their Google account, or clicking a verify link in an inbox you cannot read), do **not** drop a bare link and leave them to figure it out. Stay right beside them and **immediately alert them** using the exact heading **`### WAITING ON YOU — [Person] / [Site]`**:
    - **Which site** and **why** it needs them (one plain sentence)
-   - **Exact step-by-step coaching:** direct official URL, exact fields to copy/paste, what button to click, what success looks like, and a **pre-click dark-pattern warning** (*"Official removal is always free — ignore any 'buy a report', '$1 verification', or 'create an account' prompts"*)
+   - **Exact step-by-step coaching:** direct official URL, exact fields to copy/paste (**never guess or invent form fields** you have not verified in `SKILL.md`/`references/brokers.md` or seen live — if unsure what the form asks, tell them to look at the screen and tell you or paste a screenshot), what button to click, what success looks like, and a **pre-click dark-pattern warning** (*"Official removal is always free — ignore any 'buy a report', '$1 verification', or 'create an account' prompts"*)
    - **Active troubleshooting offer:** Invite them to tell you what is on their screen or paste a screenshot if anything looks weird, confusing, or stuck. If they hit a snag (missing email, expired verify link, confusing Login.gov prompt, blocked CAPTCHA, silenced Whitepages call), jump in proactively with click-by-click guidance and immediate fallbacks (Spam/Promotions check + fresh verify link, email fallback, phone setting check) until they get past it.
    - **Resume cue:** *"Reply 'done' (or paste a screenshot if anything looks confusing), and I will take right back over."*
 3. **Never stall the whole household on one manual task:** While waiting on the user for Site A, keep automating Sites B, C, and D (and other family members) in the same pass, then list the pending `WAITING ON YOU` items cleanly at the end.
@@ -111,7 +121,7 @@ python3 scripts/ryd.py add-primary --workspace "$WORKSPACE" --name "Janie Public
 python3 scripts/ryd.py attest-residency --workspace "$WORKSPACE" --person-id 1 --region GA --confirm
 python3 scripts/ryd.py update-person --workspace "$WORKSPACE" --person-id 1 --timezone America/New_York
 python3 scripts/ryd.py add-ident --workspace "$WORKSPACE" --person-id 1 --kind alias --value "Janie Maiden"
-python3 scripts/ryd.py intake-complete --workspace "$WORKSPACE" --person-id 1
+python3 scripts/ryd.py intake-complete --workspace "$WORKSPACE" --person-id 1  # primary only; family members auto-complete once consent + email (or guardian filer) are set
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Alex Public" --relationship child --consent parent_of_minor
 python3 scripts/ryd.py record-filer --workspace "$WORKSPACE" --person-id 2 --mode guardian --inbox "janie@example.com"  # if minor has no email
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Pat Public" --relationship parent --consent authorized_agent --country US --region CA --timezone America/Los_Angeles
@@ -122,7 +132,7 @@ python3 scripts/ryd.py pack --workspace "$WORKSPACE"
 
 On first invocation, if the roster is empty or the primary has `intake_complete=0`, **come alive immediately** with a brief warm intro (2 lines max: what you'll do, that it's free, and that you'll walk through this one quick question at a time) and ask **Question 1 only**, then **stop** and wait.
 
-**Strict 1:1 rule:** Ask **one** question per turn. Never dump the list. If they volunteer later answers early, save them right away and skip those questions. If they ask *why* you need personal details, reassure them plainly: *"I only use this to make sure we delete YOUR listings and not someone else with the same name. We never share anything extra, never ask for passwords or SSNs, and your log stays private on your own workspace (note: the AI chat host sees what you type here, just like any chat)."*
+**Strict 1:1 rule:** Ask **one** question per turn. Never dump the list. If they volunteer later answers early, save them right away and skip those questions. If they ask *why* you need personal details, reassure them plainly: *"I only use this to make sure we delete YOUR listings and not someone else with the same name. We never share anything extra, never ask for passwords or SSNs, and on a local setup your log stays on your own computer (note: if you're using a cloud chat like Grok or ChatGPT, the chat service sees what you type here, just like any AI chat)."*
 
 Ask in this order, translating everything into plain English:
 
@@ -145,7 +155,7 @@ The instant primary intake finishes, **before starting the search pass**, ask:
 > *"Got everything I need for you! Would you like me to clean up data for anyone else too — like your spouse or partner, kids, parents, or friends?"*
 
 - **If YES:** Run a friendly, hand-holding **1:1 interview for THAT person** (still one question per turn!):
-  1. **Who they are & permission:** Their relationship (`spouse`, `partner`, `child`, `parent`, or `other` for a friend/relative) and confirm permission: for a minor child confirm the user is their parent/guardian (`parent_of_minor`); for an adult family member or friend confirm that person knows and asked for help (`authorized_agent`). *(Deceased relative? See note below — do not file as a living household member.)*
+  1. **Who they are & permission:** Ask their relationship (spouse, partner, child, parent, or friend/relative) and confirm permission in plain English: for a minor child confirm the user is their parent/guardian (recorded as `parent_of_minor` in the CLI/DB only), and for an adult family member or friend confirm that person knows and asked for help (recorded as `authorized_agent` in the CLI/DB only — never say those internal code words in chat). **Deceased relative mentioned?** Address the deceased-relative rule **immediately in that same reply** (do not defer it to a later turn — see note below).
   2. **Their full legal name & other names:** Legal name plus any maiden/former names or nicknames.
   3. **Where THEY live:** Never assume a family member or friend lives in the same state or timezone! Ask where they live (e.g., an elderly parent in California qualifies for CA DROP even if the primary user lives in Georgia). Create the row with `add-person --country XX --region YY --timezone ...` (and for US residents, run `attest-residency --person-id N --region YY --confirm`).
   4. **Their city, past addresses & phones:** Whatever might appear on people-search sites for them.
@@ -389,7 +399,7 @@ Per listing (file pass, then later verify pass):
 
 Site notes that keep biting:
 
-- **Spokeo** — profile or `/optout`. Keep the request ID (`listing.request_id` / `action_log.request_id`). Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
+- **Spokeo** — opt-out at `/optout` requires pasting the **exact Spokeo profile URL** plus a **consumer email address** (not name, city, or phone — locate the exact profile URL first before guiding the user to `/optout`). Keep the request ID (`listing.request_id` / `action_log.request_id`). Uncommon domains (including some AgentMail) are rejected; use the consumer fallback inbox. Verify links can land on an empty `/optout`; do not loop. Email `privacy@spokeo.com` and watch 24–72h. A Zendesk agent may remove it; do not reply in that chat.
 - **Open Data USA** — one email per person; Gmail `+` aliases collapse; custom domains often rejected. Quoted-printable mail can corrupt `token=` (`=11` → control char); reconstruct from the raw `.eml` if the link 404s. Confirm page can lie; recheck the public URL. `optout@` can be null-MX dead; prefer `/contact` subject Other. Vehicle/VIN cards can survive; after the stated window, letter (they may publish no street address, only a WHOIS privacy proxy). Do not refile during the window. If the origin parks (registrar marketplace, people and privacy URLs 404), cancel the letter; leftover SERP snippets wait until other live people-search listings are down. Confirm parked with a browser plus RDAP/WHOIS, not curl timeout alone.
 - **Radaris** — official privacy form; confirm email required. Name-index URL and regional mirrors can both stay live. Recheck both. A city teaser with no street or phone is not enough to refile. A court-order / records-transferred landing with no matching street or phone is not a reappear and not a refile.
 - **Whitepages** — people-profile suppression form; often an automated **phone call** with a 4-digit code. Have them ready, and warn them to temporarily disable iPhone "Silence Unknown Callers" or spam-call screening if the call does not ring through (VoIP / Google Voice numbers are often rejected; on hosts that can place/receive calls, assist if authorized). Old addresses = extra profiles. **Property Intel** (`property.whitepages.com`) is a separate product — people-profile suppression does **not** take property pages down. Whitepages **address** pages (`whitepages.com/address/…`) are another separate leftover from Property Intel — SERP-hiding or suppressing one does not take the other down; recheck each exact origin URL. Automated `/suppression-requests` rejects property URLs; email `privacyrequest@whitepages.com` with the exact property URL. Zendesk auto-replies can list many state privacy laws while omitting California; reply once on the same thread asserting CCPA / CPRA / California Delete Act. A same-thread follow-up can mint a new Zendesk request number; treat it as the same request, watch both. **Do not** reply only to acknowledge an auto-ack (empty ack spam). **Do** send one **substantive** same-thread follow-up when all of: the claimed reply window (~2 business days) has passed; the exact property URL is still live with owner/resident identifiers; and there has been no human resolution — cite the still-live URL + delete request under CCPA/CPRA. Escalation ladder: (1) file `privacyrequest@` with the exact property URL → (2) recheck origin after ~2 business days → (3) if still live + only auto-acks, one substantive same-thread follow-up → (4) if still live after ~14–30 calendar days of vendor silence, use letter / `templates/regulator-complaint.md` / attorney packet (do not auto-send). Queue ID upload only when they demand ID; do not send government ID alone from the agent. Do not open a brand-new ticket for the same URL unless they close the thread and instruct a new request. A Zendesk human may claim they **could not locate any listings** / the listing **may already be removed** and ask for a screenshot, while Property Intel (or another sibling product) is still origin **200** with matching owner/address identifiers — agents often search people profiles only. **Do not** mark the leftover closed. Reply on the same thread with the exact still-live property URL, what identifiers remain, and a **dated screenshot** of that page. A **partial scrub** (residents or a landline gone, FAQ says no current residents) while owner-on-record / trust name / street address remain is **not** a full drop; keep the leftover open and the escalation clock running. Stale SERP can still show scrubbed residents.
@@ -445,12 +455,13 @@ python3 scripts/ryd.py reply --workspace "$WORKSPACE" --person-id 1 --broker "Ex
 python3 scripts/ryd.py reply --workspace "$WORKSPACE" --case-id 1 --file "$WORKSPACE/evidence/reply.txt"
 python3 scripts/ryd.py next --workspace "$WORKSPACE"
 python3 scripts/ryd.py recheck --workspace "$WORKSPACE" --case-id 1 --outcome missing
+# Separate escalation step: after `next` drafts an overdue follow-up/appeal and the user sends it:
 python3 scripts/ryd.py mark-sent --workspace "$WORKSPACE" --case-id 1
 ```
 
 `reply` reads pasted text or a `.eml` / `.txt` file. Classes: `removed`, `no_record`, `needs_id`, `use_form`, `verify_link`, `needs_more_info`, `bounced`, `acknowledged`, `refused`, `unknown`. It stores the class, the matched phrases, the time, and the evidence file on the case. `unknown` asks the user and does not guess a further status.
 
-`reply --filed` with `--person-id` and `--broker` ties the case to that person's only recorded listing for the broker and marks the listing filed, so the report row and the case stay in step (`filed` / waiting, then `gone` after `recheck --outcome missing`). A broker with more than one listing is left untied until you pass `--listing-id` for the page that was filed.
+`reply --filed` with `--person-id` and `--broker` ties the case to that person's only recorded listing for the broker and marks the listing filed, so the report row and the case stay in step (`filed` / waiting, then `gone` after `recheck --outcome missing`). After a user completes a manual opt-out or sends a privacy email, run `reply --person-id N --broker B --listing-id L --received YYYY-MM-DD --filed` right away so status cards and `recap` flip from *Found* to *Filed* immediately. A broker with more than one listing is left untied until you pass `--listing-id` for the page that was filed.
 
 What each class means for the next step:
 
@@ -513,7 +524,7 @@ Cadence default 168h (weekly). **Do not catalog every product.** Detect what thi
 
 Detect (quietly — do not dump a menu):
 
-1. This agent's own scheduler, cron, heartbeat, or "scheduled task" tool (e.g., Grok Bot scheduled checks).
+1. This agent's own scheduler, cron, heartbeat, or "scheduled task" tool — **only if that tool is genuinely available and active in this session** (never assume Grok Bot or another chat host has background scheduling unless you can actually schedule a task right now).
 2. The OS (only if the user is technical / asks): `systemctl --user`, `launchctl`, `schtasks`, `crontab`.
 3. Everyday fallback — give them a friendly 1-line phone/calendar reminder ("Set a reminder for [date]: open this chat and say 'check my removals'") plus the next due date in their local time. Do not pitch `crontab` or `launchctl` to a non-technical user.
 

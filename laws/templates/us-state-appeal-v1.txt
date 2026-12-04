@@ -1,8 +1,8 @@
-Subject: Appeal of your decision on my consumer privacy request
+Subject: Appeal of your decision on $subject_request
 
 To $controller:
 
-$resident_line On $received_on you received my request under the $law_name ($citation). To the extent your organization is subject to that law, I appeal your decision not to act on it, in whole or in part.
+$resident_line On $received_on you received $body_request under the $law_name ($citation). To the extent your organization is subject to that law, $appeal_verb your decision not to act on it, in whole or in part.
 
 $timing_block
 $sender_block

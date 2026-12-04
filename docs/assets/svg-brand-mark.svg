@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="remove-your-data shield emblem">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B12"/>
+      <stop offset="100%" stop-color="#0F1C2E"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="28" fill="url(#bg)" stroke="#1E3148" stroke-width="2"/>
+  <path d="M60 16 L96 31 V61 C96 84 79 98 60 105 C41 98 24 84 24 61 V31 Z" fill="#0B1525" stroke="url(#rim)" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M60 28 L84 38 V60 C84 76 72 86 60 92 C48 86 36 76 36 60 V38 Z" fill="#064E3B" fill-opacity="0.45" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.5"/>
+  <path d="M46 60.5 L55.5 70 L75 49.5" fill="none" stroke="#34D399" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

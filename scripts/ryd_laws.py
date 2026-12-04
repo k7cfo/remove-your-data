@@ -79,7 +79,7 @@ STATE_REQUEST_KEYS = frozenset({
 })
 APPEAL_KEYS = frozenset({
     "controller", "state", "law_name", "citation", "received_on", "timing_block", "sender_block",
-    "name", "reply_to", "resident_line",
+    "name", "reply_to", "resident_line", "subject_request", "body_request", "appeal_verb",
 })
 ACK_RIGHTS = ("access", "correct", "delete")
 
@@ -810,15 +810,20 @@ def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: s
     tid = pack["templates"]["appeal"]
     r = ap["response"]
     told = "the consumer" if _on_behalf(sender) else "me"
+    resp_unit = "business days" if r.get("day_type") == "business" else "days"
     timing = (f"As I read that law, a controller tells {told} in writing what it did in response to an "
-              f"appeal within {r['days']} days of receiving it")
+              f"appeal within {r['days']} {resp_unit} of receiving it")
     if ap.get("extension"):
         ext_unit = "business days" if ap["extension"]["day_type"] == "business" else "days"
         timing += f", and may extend that by up to {ap['extension']['days']} more {ext_unit} when reasonably necessary"
     timing += ".\n"
+    subject_req = "the consumer's privacy request" if _on_behalf(sender) else "my consumer privacy request"
+    body_req = "the consumer's request" if _on_behalf(sender) else "my request"
+    appeal_verb = "I appeal on the consumer's behalf" if _on_behalf(sender) else "I appeal"
     text = _template(tid, templates_dir).substitute(
         controller=controller, state=US_REGIONS[region], law_name=pack["law"]["name"],
         resident_line=_resident_line(sender, US_REGIONS[region]),
+        subject_request=subject_req, body_request=body_req, appeal_verb=appeal_verb,
         citation=pack["law"]["citation"], received_on=received_on, timing_block=timing,
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,

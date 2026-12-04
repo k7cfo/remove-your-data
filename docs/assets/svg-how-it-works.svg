@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="How Remove Your Data works in 3 effortless steps: Paste one link, Answer one question at a time, Let AI automate and hold your hand until verified gone">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B12"/>
+      <stop offset="100%" stop-color="#0C1423"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#111C2F"/>
+      <stop offset="100%" stop-color="#0A111D"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="220" rx="18" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1198" height="218" rx="17" fill="none" stroke="#1D2E46" stroke-width="1.5"/>
+
+  <text x="600" y="38" text-anchor="middle" fill="#34D399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700" letter-spacing="2.2">ZERO INSTALLS · ZERO TECH JARGON · STARTS IN 10 SECONDS</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="58" width="340" height="136" rx="14" fill="url(#panel)" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.5"/>
+  <rect x="46" y="74" width="66" height="24" rx="12" fill="#064E3B" stroke="#34D399" stroke-width="1"/>
+  <text x="79" y="90" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5" font-weight="700">STEP 01</text>
+  <text x="46" y="124" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="18" font-weight="800">Paste One Link (or 1-Click Grok)</text>
+  <text x="46" y="148" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Open Grok Bot or paste the repo URL into</text>
+  <text x="46" y="168" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Claude Code, Codex, Cursor, or ChatGPT.</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="376" y1="126" x2="416" y2="126" stroke="url(#arrow)" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="416,119 428,126 416,133" fill="#38BDF8"/>
+
+  <!-- Step 2 -->
+  <rect x="430" y="58" width="340" height="136" rx="14" fill="url(#panel)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
+  <rect x="448" y="74" width="66" height="24" rx="12" fill="#0C4A6E" stroke="#38BDF8" stroke-width="1"/>
+  <text x="481" y="90" text-anchor="middle" fill="#7DD3FC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5" font-weight="700">STEP 02</text>
+  <text x="448" y="124" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="18" font-weight="800">Friendly 1-Question Interview</text>
+  <text x="448" y="148" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Comes alive in plain English, offers to connect</text>
+  <text x="448" y="168" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">mail, and adds spouse, kids, parents &amp; friends.</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="778" y1="126" x2="818" y2="126" stroke="url(#arrow)" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="818,119 830,126 818,133" fill="#34D399"/>
+
+  <!-- Step 3 -->
+  <rect x="832" y="58" width="340" height="136" rx="14" fill="url(#panel)" stroke="#F59E0B" stroke-opacity="0.6" stroke-width="1.5"/>
+  <rect x="850" y="74" width="66" height="24" rx="12" fill="#78350F" stroke="#FBBF24" stroke-width="1"/>
+  <text x="883" y="90" text-anchor="middle" fill="#FDE68A" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5" font-weight="700">STEP 03</text>
+  <text x="850" y="124" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="18" font-weight="800">Automate, Hand-Hold &amp; Verify</text>
+  <text x="850" y="148" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Files opt-outs, coaches human clicks, takes</text>
+  <text x="850" y="168" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">right back over, and rechecks until 404 gone.</text>
+</svg>
