@@ -6,6 +6,8 @@
 
 <p align="center">
   <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F"><img src="https://img.shields.io/badge/PRICE-$0_FOREVER_(ALWAYS_FREE)-10B981?style=for-the-badge" alt="Price: $0 Forever (Always Free)"></a>
+  <a href="https://k7cfo.github.io/remove-your-data/watch-feature.html"><img src="https://img.shields.io/badge/WATCH-11.5_MIN_WALKTHROUGH-F59E0B?style=for-the-badge" alt="Watch 11.5-Minute Walkthrough Video"></a>
+  <a href="https://k7cfo.github.io/remove-your-data/press-kit.html"><img src="https://img.shields.io/badge/PRESS_KIT-PROMO_PACK_%26_X_COPY-38BDF8?style=for-the-badge" alt="Open Interactive Launch Press Kit"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-Apache--2.0-0EA5E9?style=for-the-badge" alt="License: Apache-2.0"></a>
   <a href="https://github.com/k7cfo/remove-your-data/actions/workflows/qa.yml"><img src="https://img.shields.io/github/actions/workflow/status/k7cfo/remove-your-data/qa.yml?style=for-the-badge&label=QA" alt="QA Status"></a>
   <a href="https://github.com/k7cfo/remove-your-data/stargazers"><img src="https://img.shields.io/github/stars/k7cfo/remove-your-data?style=for-the-badge&color=F59E0B" alt="GitHub stars"></a>
@@ -25,8 +27,35 @@
   <img src="docs/assets/svg-price-callout.svg" alt="Built like a $299/yr luxury privacy suite — yet it costs $0 forever. Free today, free tomorrow, free for your whole family." width="100%">
 </p>
 
-> **Created by Nick Newsom ([`@k7cfo`](https://github.com/k7cfo)) · Open Source ([Apache-2.0](LICENSE)) · Not legal advice.**
-> Remove your personal information — and your entire family's — from people-search sites and data brokers automatically, with real legal deadlines, live re-verification, and warm step-by-step hand-holding whenever a human click is needed. **No subscription. No middleman. Free today and free forever.**
+> **Created by Nick Newsom ([`@k7cfo`](https://github.com/k7cfo) / [`@Ask_Nick`](https://x.com/Ask_Nick)) · Open Source ([Apache-2.0](LICENSE)) · Not legal advice.**
+> Remove your personal information (and your entire family's) from people-search sites and data brokers automatically, with real legal deadlines, live re-verification, and warm step-by-step hand-holding whenever a human click is needed. **No subscription. No middleman. Free today and free forever.**
+
+---
+
+## Watch the 11.5-Minute Deep-Dive Feature & Walkthrough
+
+<p align="center">
+  <a href="https://k7cfo.github.io/remove-your-data/watch-feature.html">
+    <img src="docs/assets/feature-walkthrough-preview.gif" alt="Click to watch the 11.5-minute Remove Your Data Deep-Dive Feature and Walkthrough video with sound. Covers the 9,388-line zero-dep Python engine, 741 passing QA tests, CA DROP 600+ brokers, 20 US state packs, GDPR, and a beginner Grok Bot walkthrough." width="100%">
+  </a>
+  <br>
+  <b>
+    <a href="https://k7cfo.github.io/remove-your-data/watch-feature.html">&#9654; Watch Full 11.5-Min Video with Sound (Web Player)</a>
+    &nbsp;·&nbsp;
+    <a href="docs/assets/feature-walkthrough.mp4">&#8595; Direct MP4 Video (20 MB)</a>
+    &nbsp;·&nbsp;
+    <a href="docs/assets/feature-walkthrough.mp3">&#127911; Audio-Only Feature MP3 (16 MB)</a>
+    &nbsp;·&nbsp;
+    <a href="https://k7cfo.github.io/remove-your-data/press-kit.html">&#128230; Open Interactive Launch Press Kit</a>
+  </b>
+</p>
+
+Tap the video preview above to launch the full **11.5-minute audio/video deep dive** covering:
+- **Under the hood:** A full tour of the **9,388-line zero-dependency Python stdlib + SQLite engine**, **741 passing QA tests** (742 total across Python 3.10 to 3.13), 10-class reply classifier, and built-in PNG status cards.
+- **Real legal teeth worldwide:** **California DROP (600+ registered brokers)**, **20 US state privacy-law packs** with receipt-date business-day clocks, plus **EU GDPR, UK GDPR, Canada PIPEDA, and Australia APPs** (operations playbook, not legal advice).
+- **Zero-jargon family walkthrough:** A step-by-step **beginner mom-of-3 Grok Bot phone walkthrough** showing how anyone can protect up to 12 family members and friends for **$0 forever**.
+
+> **Want to share this free tool?** Jump straight to the **[Interactive Launch Press Kit &amp; Marketing Packet](#featured-deep-dive-walkthrough--marketing-press-kit)** below for one-click X posts, shareable `$0 Forever` graphics, and downloadable video/audio files.
 
 ---
 
@@ -359,6 +388,58 @@ GitHub Actions (`.github/workflows/qa.yml`) verifies Python 3.10–3.13, WCAG AA
 Forks are welcome — please keep [`NOTICE`](NOTICE) and [`LICENSE`](LICENSE) and credit [remove-your-data by Nick Newsom (@k7cfo)](https://github.com/k7cfo/remove-your-data).
 
 </details>
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## Featured Deep-Dive Walkthrough & Marketing Press Kit
+
+Everything you need to share **remove-your-data** with parents, friends, tech communities, podcasts, or journalists is bundled right inside this repository (and hosted live on GitHub Pages) at **$0 forever**.
+
+<p align="center">
+  <img src="docs/assets/promo-hero.jpg" alt="REMOVE YOUR DATA: 100% Free, Open Source, $0 Forever. Beat Data Brokers With AI, Protect Up To 12 Family Members Free. By Nick Newsom (@Ask_Nick), Apache-2.0." width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/assets/promo-3-steps.jpg" alt="REMOVE YOUR DATA FREE FOREVER ($0): How It Works in 3 Easy Steps. 01 Open or Paste, 02 Easy 1-by-1 Chat, 03 Auto-Erase and Watch. Created by @Ask_Nick (github.com/k7cfo/remove-your-data), Apache-2.0." width="100%">
+</p>
+
+### How to Open & Use the Interactive Marketing Packet (Press Kit)
+
+1. **Open it online in 1 click (phone or desktop, nothing to install):** Launch the **[Interactive 5-Tab Launch Press Kit](https://k7cfo.github.io/remove-your-data/press-kit.html)** directly in your browser.
+2. **Or open it offline from your computer:** Clone or download this repo and double-click [`docs/press-kit.html`](docs/press-kit.html). Every image, video, and audio link uses relative paths so it works completely offline too.
+3. **Pick a tab and share in seconds:**
+   - **Overview & Graphics:** One-click downloads for the `$0 Forever` promo graphics, the 11.5-minute walkthrough video, and the audio-only MP3.
+   - **Deep Code Autopsy:** Verified module-by-module stats for developers and technical reviewers (9,388 lines zero-dep Python stdlib + SQL, 25 CLI verbs, 16 SQLite tables, 741 passing tests).
+   - **Global Law Matrix:** Clean reference table covering CA DROP (600+ brokers), 20 US state law packs, EU GDPR, UK GDPR, Canada PIPEDA, Australia APPs, and the 5-stage escalation ladder (not legal advice).
+   - **Founder `@Ask_Nick`:** Fact-checked public creator profile and open-source scope notes.
+   - **X Launch Copy Pack:** Three ready-to-post threads (Flagship Video Launch, Mom / Beginner Angle, and Builder / Deep-Code Flex) with one-click **COPY** buttons. Copy a post, attach [`promo-hero.jpg`](docs/assets/promo-hero.jpg) or [`promo-3-steps.jpg`](docs/assets/promo-3-steps.jpg), and post.
+
+### Direct Media & Marketing Asset Downloads
+
+| Asset | Purpose | Direct Link |
+|---|---|---|
+| **Interactive 5-Tab Press Kit** | Live web packet with graphics, code autopsy, law matrix, bio, and one-click X copy | [Open Online](https://k7cfo.github.io/remove-your-data/press-kit.html) · [`docs/press-kit.html`](docs/press-kit.html) |
+| **11.5-Min Video Player Page** | Full HD video + audio player with OpenGraph sharing tags | [Watch Online](https://k7cfo.github.io/remove-your-data/watch-feature.html) · [`docs/watch-feature.html`](docs/watch-feature.html) |
+| **Web Walkthrough Video (MP4)** | 1280x720 HD web-optimized MP4 (20 MB, streaming `+faststart`) | [`docs/assets/feature-walkthrough.mp4`](docs/assets/feature-walkthrough.mp4) |
+| **Full Audio Feature (MP3)** | 11.5-minute podcast/commuter audio walkthrough (16 MB) | [`docs/assets/feature-walkthrough.mp3`](docs/assets/feature-walkthrough.mp3) |
+| **Promo Hero Card (JPG)** | Brand-clean `$0 Forever` flagship card for X, LinkedIn, and YouTube | [`docs/assets/promo-hero.jpg`](docs/assets/promo-hero.jpg) |
+| **3-Step Infographic (JPG)** | Brand-clean beginner 3-step explainer card for sharing with family | [`docs/assets/promo-3-steps.jpg`](docs/assets/promo-3-steps.jpg) |
+| **Feature Cover Art (JPG)** | Audio/video broadcast feature cover image | [`docs/assets/feature-cover.jpg`](docs/assets/feature-cover.jpg) |
+| **Looping Video Preview (GIF)** | Lightweight 8-second animated preview (1.6 MB) for README and social previews | [`docs/assets/feature-walkthrough-preview.gif`](docs/assets/feature-walkthrough-preview.gif) |
+
+<sub><i>Note: To keep git clones fast and well under GitHub's 50 MB file warning, the repo carries the crisp 20 MB 720p web MP4 (and 16 MB MP3); the full 74 MB uncompressed broadcast master MP4 is reserved for GitHub Release attachments.</i></sub>
+
+<p align="center">
+  <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
+</p>
+
+## About the Creator (`@Ask_Nick`)
+
+**remove-your-data** was created by **Nick Newsom** ([`@k7cfo`](https://github.com/k7cfo) on GitHub, [`@Ask_Nick`](https://x.com/Ask_Nick) on X), a telecom entrepreneur who founded cloud communications platform Ytel in Orange County, California (serving as CEO through its December 2025 merger/acquisition with SharpenCX), Orange County Business Journal Innovator of the Year, Forbes Technology Council contributor, and a 33+ year licensed FCC amateur radio operator (`K7CFO`).
+
+After decades building communications infrastructure at scale, Nick saw firsthand how personal data circulates through brokers and chose to release this entire privacy playbook at **$0 forever under [Apache-2.0](LICENSE)** instead of turning consumer privacy into another paid subscription. Community contributors continue to expand field notes, guided family workflows, state law packs, and QA coverage through open pull requests. *(Operations playbook only, not legal advice.)*
 
 ---
 

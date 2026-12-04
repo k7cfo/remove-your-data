@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REMOVE YOUR DATA ($0 Forever) | Global Launch Press Kit &amp; Technical Walkthrough</title>
+<meta name="description" content="Interactive 5-tab Launch Press Kit for remove-your-data by Nick Newsom (@Ask_Nick / @k7cfo). Promo graphics, 11.5-min audio/video walkthrough, 9,388-line code autopsy, global law matrix, and one-click X launch copy.">
+<meta property="og:title" content="REMOVE YOUR DATA ($0 Forever) | Global Launch Press Kit">
+<meta property="og:description" content="Beat data brokers with AI for $0 forever. Grab promo graphics, watch the 11.5-min deep dive, inspect the 9,388-line zero-dep Python engine, and copy ready-to-share launch posts.">
+<meta property="og:image" content="https://k7cfo.github.io/remove-your-data/assets/promo-hero.jpg">
+<style>
+  :root {
+    --bg: #050b11;
+    --panel: #0a1420;
+    --panel2: #0f1d2d;
+    --mint: #10b981;
+    --mint-bright: #00f5a0;
+    --gold: #f59e0b;
+    --cyan: #38bdf8;
+    --text: #eef6ff;
+    --muted: #8ca7c0;
+    --line: rgba(16, 185, 129, 0.28);
+    --line-soft: rgba(140, 167, 192, 0.16);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; width: 100%; overflow: hidden;
+    background: radial-gradient(circle at 12% 10%, rgba(16,185,129,0.12), transparent 36%),
+                radial-gradient(circle at 88% 85%, rgba(56,189,248,0.10), transparent 40%), var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    padding: 10px 18px; border-bottom: 1px solid var(--line); background: rgba(10,20,32,0.92);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    padding: 4px 10px; border-radius: 999px; font-family: ui-monospace, monospace;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.6px;
+    background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.5); color: var(--mint-bright);
+  }
+  .brand h1 { font-size: 16px; font-weight: 900; letter-spacing: 0.4px; }
+  .brand span { font-size: 11.5px; color: var(--muted); }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--line-soft); background: var(--panel2); color: var(--muted);
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-family: ui-monospace, monospace;
+    font-size: 11px; font-weight: 700; transition: all .15s;
+  }
+  .tab:hover { border-color: var(--cyan); color: var(--text); }
+  .tab.active { background: rgba(16,185,129,0.18); border-color: var(--mint-bright); color: var(--mint-bright); }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cta {
+    text-decoration: none; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+    padding: 6px 11px; border-radius: 8px; border: 1px solid var(--mint); color: #04130d; background: var(--mint-bright);
+  }
+  .cta.sec { background: transparent; color: var(--cyan); border-color: rgba(56,189,248,0.5); }
+  .cta.gold { background: rgba(245,158,11,0.16); color: var(--gold); border-color: rgba(245,158,11,0.55); }
+  main { flex: 1; min-height: 0; padding: 12px 18px; display: flex; flex-direction: column; overflow: hidden; }
+  .pane { display: none; flex: 1; min-height: 0; gap: 12px; overflow: hidden; }
+  .pane.active { display: grid; }
+  .grid-2 { grid-template-columns: 1.15fr 1fr; }
+  .grid-3 { grid-template-columns: repeat(3, 1fr); }
+  .card {
+    background: var(--panel); border: 1px solid var(--line-soft); border-radius: 12px;
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: hidden;
+  }
+  .card h2 { font-size: 12px; font-family: ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.8px; color: var(--mint-bright); }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; flex-shrink: 0; }
+  .kpi { background: var(--panel2); border: 1px solid var(--line-soft); border-radius: 9px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 17px; font-family: ui-monospace, monospace; color: var(--mint-bright); }
+  .kpi small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi.gold b { color: var(--gold); }
+  .kpi.cyan b { color: var(--cyan); }
+  .img-wrap { width: 100%; flex-shrink: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #03070c; }
+  .img-wrap img { width: 100%; height: auto; display: block; object-fit: cover; }
+  .dl-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dl-chip {
+    text-decoration: none; font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
+    padding: 5px 9px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line);
+    color: var(--cyan);
+  }
+  .dl-chip:hover { border-color: var(--mint-bright); color: var(--mint-bright); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--cyan); text-transform: uppercase; position: sticky; top: 0; background: var(--panel); }
+  .item { background: var(--panel2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; }
+  .item strong { color: var(--mint-bright); }
+  .tag { display: inline-block; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: rgba(16,185,129,0.18); color: var(--mint-bright); margin-right: 6px; }
+  .tag.gold { background: rgba(245,158,11,0.18); color: var(--gold); }
+  .copy-box { position: relative; background: #040910; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; color: #e2f1ff; }
+  .copy-btn {
+    position: absolute; top: 8px; right: 8px; border: 1px solid var(--mint); background: rgba(16,185,129,0.16);
+    color: var(--mint-bright); border-radius: 6px; padding: 4px 8px; font-family: ui-monospace, monospace;
+    font-size: 10px; font-weight: 800; cursor: pointer;
+  }
+  .copy-btn:hover { background: var(--mint-bright); color: #03110b; }
+  footer {
+    padding: 6px 18px; border-top: 1px solid var(--line-soft); font-family: ui-monospace, monospace;
+    font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex-shrink: 0;
+  }
+  @media (max-width: 960px) {
+    html, body { height: auto; overflow: auto; }
+    main, .pane, .card { overflow: visible; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="badge">$0 FOREVER · APACHE-2.0</span>
+    <div>
+      <h1>REMOVE YOUR DATA</h1>
+      <span>Global Launch Press Kit &amp; Technical Walkthrough · Created by Nick Newsom (@Ask_Nick / @k7cfo)</span>
+    </div>
+  </div>
+  <nav aria-label="Press Kit Sections">
+    <button class="tab active" onclick="showTab('overview', this)">OVERVIEW &amp; GRAPHICS</button>
+    <button class="tab" onclick="showTab('code', this)">DEEP CODE AUTOPSY</button>
+    <button class="tab" onclick="showTab('laws', this)">GLOBAL LAW MATRIX</button>
+    <button class="tab" onclick="showTab('founder', this)">FOUNDER @ASK_NICK</button>
+    <button class="tab" onclick="showTab('xpack', this)">X LAUNCH COPY PACK</button>
+  </nav>
+  <div class="links">
+    <a class="cta gold" href="watch-feature.html">&#9654; WATCH 11.5-MIN VIDEO</a>
+    <a class="cta" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">1-CLICK GROK BOT &nearr;</a>
+    <a class="cta sec" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">GITHUB REPO &nearr;</a>
+  </div>
+</header>
+
+<main>
+  <!-- TAB 1: OVERVIEW & GRAPHICS -->
+  <section id="tab-overview" class="pane grid-2 active">
+    <div class="card">
+      <h2>Flagship Promotional Assets (Ready for X, YouTube &amp; Press)</h2>
+      <div class="kpis">
+        <div class="kpi"><b>$0</b><small>Forever Free</small></div>
+        <div class="kpi cyan"><b>12 People</b><small>Family &amp; Friends</small></div>
+        <div class="kpi gold"><b>9,388 L</b><small>Zero-Dep Python</small></div>
+        <div class="kpi"><b>741 Pass</b><small>742 Total Tests</small></div>
+      </div>
+      <div class="dl-grid">
+        <a class="dl-chip" href="watch-feature.html">&#9654; Watch Video Player</a>
+        <a class="dl-chip" href="assets/feature-walkthrough.mp4" download>&#8595; Walkthrough MP4</a>
+        <a class="dl-chip" href="assets/feature-walkthrough.mp3" download>&#8595; Full Audio MP3</a>
+        <a class="dl-chip" href="assets/promo-hero.jpg" download>&#8595; Promo Hero JPG</a>
+        <a class="dl-chip" href="assets/promo-3-steps.jpg" download>&#8595; 3-Step Card JPG</a>
+        <a class="dl-chip" href="assets/feature-cover.jpg" download>&#8595; Feature Cover JPG</a>
+      </div>
+      <div class="scroll">
+        <div class="img-wrap"><img src="assets/promo-hero.jpg" alt="REMOVE YOUR DATA Promo Hero ($0 Forever)"></div>
+        <div class="img-wrap"><img src="assets/promo-3-steps.jpg" alt="How Remove Your Data Works in 3 Easy Steps"></div>
+        <div class="img-wrap"><img src="assets/feature-cover.jpg" alt="Remove Your Data Deep-Dive Feature Broadcast Cover"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Beginner 10-Second Path vs. Pro Power Path</h2>
+      <div class="scroll">
+        <div class="item"><span class="tag">BEGINNER</span><strong>1-Click Grok Bot (Zero Installs):</strong> Open <code>https://x.ai/bot/zDwvcgFqUS8825GmUGg7F</code> or scan the QR code in README.md on any phone. Say <em>"help me remove my data"</em>. Warm 1-question-at-a-time chat with zero tech jargon, protects up to 12 family members (minor kids via guardian filing without needing their own email), dark-pattern upsell warnings on every manual step, then takes right back over when you say <em>"done"</em>.</div>
+        <div class="item"><span class="tag">PRO / HACKABLE</span><strong>Any Coding Agent (Claude Code, Cursor, Codex, OpenClaw):</strong> Paste <code>https://github.com/k7cfo/remove-your-data</code>. Runs 25 strict CLI verbs against a private <code>chmod 600</code> 16-table SQLite legal vault outside the git repo, generates SHA-256 archived statutory letters, renders zero-dependency stdlib PNG status cards, and serves a loopback-only Obsidian Vault cockpit on <code>127.0.0.1:8765</code>.</div>
+        <div class="item"><span class="tag gold">WHY $0 BEATS PAID</span><strong>The Structural Conflict:</strong> PeopleConnect owns Intelius, TruthFinder, Instant Checkmate, and US Search (selling dossiers out the front door while running the suppression center out back). Paid services charge $39 to $250/yr ($192-$229+ for families) mainly to submit the exact same free legal opt-out forms on a recurring clock.</div>
+        <div class="item"><span class="tag">VERIFIED 79-DAY PROOF</span><strong>Real Results ($0 Paid):</strong> Nick Newsom tested the skill for 79 days on his own real data: <strong>12 major data brokers confirmed gone</strong> (Whitepages, MyLife, Spokeo, Intelius, TruthFinder and more), <strong>20+ opt-outs and legal requests filed</strong>, <strong>1,300+ checks logged</strong>, <strong>$0 spent</strong>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: DEEP CODE AUTOPSY -->
+  <section id="tab-code" class="pane grid-2">
+    <div class="card">
+      <h2>Zero-Dependency Architecture (9,388 Lines Python Stdlib + SQL)</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Module</th><th>Lines</th><th>Verified Deep Engineering</th></tr></thead>
+          <tbody>
+            <tr><td><code>scripts/ryd.py</code></td><td>4,524</td><td>25 strict CLI verbs (<code>init</code>, <code>add-primary</code>, <code>add-person</code>, <code>add-listing</code>, <code>attest-residency</code>, <code>record-filer</code>, <code>pack</code>, <code>reply</code>, <code>recheck</code>, <code>law-plan</code>, <code>law-request</code>, <code>law-event</code>, <code>report</code>, <code>serve</code>, <code>export-csv</code>). Enforces consent gates and 12-person / 40-identifier caps.</td></tr>
+            <tr><td><code>scripts/ryd_reply.py</code></td><td>2,679</td><td>Deterministic 10-class reply classifier (<code>bounced</code>, <code>needs_id</code>, <code>no_record</code>, <code>refused</code>, <code>removed</code>, <code>verify_link</code>, <code>use_form</code>, <code>needs_more_info</code>, <code>acknowledged</code>, <code>unknown</code>), <code>REMOVED_BLOCK</code> negative-phrase defense, domain-verified anti-phishing link checks, hard block on auto-sending government IDs.</td></tr>
+            <tr><td><code>scripts/ryd_laws.py</code></td><td>857</td><td>20 US state packs + <code>us-universal</code>. Computes exact US federal holidays (5 U.S.C. 6103 incl. Juneteenth) for business-day vs. calendar clocks from receipt date, archives SHA-256 of rendered demand text.</td></tr>
+            <tr><td><code>scripts/ryd_report.py</code></td><td>738</td><td>Pure-stdlib 5x7 bitmap PNG status card renderer (<code>struct</code> + <code>zlib</code>, zero Pillow!) + nuclear PII redaction (<code>_known_pii_needles</code>, obfuscated at/dot emails, 7+ digit phone strippers, NFKC normalization).</td></tr>
+            <tr><td><code>scripts/schema.sql</code></td><td>341</td><td>16-table SQLite evidence ledger (<code>chmod 700</code> dir / <code>chmod 600</code> DB outside git repo) with full audit chronology for regulators or attorneys.</td></tr>
+            <tr><td><code>scripts/registry_pull.py</code></td><td>249</td><td>Diffs live California CPPA broker registry CSV against <code>references/brokers.md</code> with HTTPS-only redirect guards, 5 MB cap, and non-blocking <code>read1(8192)</code> trickle protection.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Key Hardening Guarantees Verified Live</h2>
+      <div class="scroll">
+        <div class="item"><span class="tag">QA VERIFIED</span><strong>741 Passed, 1 Optional Skipped (742 Total Tests):</strong> Verified live across Python 3.10 to 3.13 + headless Chromium browser smoke checks. Zero pip dependencies required to run the core engine.</div>
+        <div class="item"><span class="tag">NO FALSE WINS</span><strong>Claimed Removed != Gone:</strong> Broker email claiming deletion only sets <code>claimed_removed</code>. Listing turns <code>gone</code> ONLY after <code>ryd.py recheck</code> verifies live public URL absence (distinguishing real 404s from Cloudflare 403/Turnstile datacenter opacity) and automatically opens a <strong>90-day re-list watch clock</strong>.</div>
+        <div class="item"><span class="tag">ZERO PII LEAKS</span><strong>Strict Redaction Contract:</strong> Chat status cards print vendor names, status words, counts, and relative due dates only. Never legal names, addresses, phones, emails, listing URLs, or passwords.</div>
+        <div class="item"><span class="tag">COMMUNITY</span><strong>Open Ecosystem:</strong> Canonical repo <code>k7cfo/remove-your-data</code> (Apache-2.0) by Nick Newsom (<code>@Ask_Nick</code> / <code>@k7cfo</code>), plus open-source contributions including mom-friendly guided flow, Obsidian Vault theme refresh, and community plugins like SoMaCoSF's <code>GHOST-CATALOG.md</code>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: GLOBAL LAW MATRIX -->
+  <section id="tab-laws" class="pane grid-2">
+    <div class="card">
+      <h2>Global Privacy Coverage (Operations Playbook, Not Legal Advice)</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Region</th><th>Mechanism</th><th>Statutory / Policy Clock</th></tr></thead>
+          <tbody>
+            <tr><td><strong>California (US)</strong></td><td>CA DROP first (<code>privacy.ca.gov/drop/</code>, 600+ registered brokers in 1 request) + public opt-outs + CPPA complaint escalation</td><td>45d broker DROP access / up to 90d status; CCPA 45d (+45d)</td></tr>
+            <tr><td><strong>20 US State Law Packs</strong></td><td>CA, CO, CT, DE, FL, IA, IN, KY, MD, MN, MT, NE, NH, NJ, OR, RI, TN, TX, UT, VA + <code>us-universal</code></td><td>45d (+45d ext) standard; IA 90d; federal holiday business-day math</td></tr>
+            <tr><td><strong>EU / EEA</strong></td><td>GDPR Article 17 Right to Erasure + National DPA escalation</td><td>1 month, extendable to 3 months with timely notice</td></tr>
+            <tr><td><strong>United Kingdom</strong></td><td>UK GDPR Right to Erasure + ICO guidance</td><td>1 month, extendable</td></tr>
+            <tr><td><strong>Canada</strong></td><td>PIPEDA access/deletion + OPC (Quebec Law 25 stricter)</td><td>~30 days</td></tr>
+            <tr><td><strong>Australia</strong></td><td>Australian Privacy Principles (APPs) + OAIC</td><td>~30 days</td></tr>
+            <tr><td><strong>Worldwide</strong></td><td>Official free opt-out forms + universal erasure template</td><td>Site-stated window or 30-day working policy clock</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>5-Stage Escalation Ladder &amp; Family Rules</h2>
+      <div class="scroll">
+        <div class="item"><span class="tag">STAGE 1</span>Official free first-party opt-out filed in the person's own name (household inbox default for family).</div>
+        <div class="item"><span class="tag">STAGE 2</span>Fresh live URL recheck after processing window + 90-day re-list watch clock.</div>
+        <div class="item"><span class="tag">STAGE 3</span>Google Results-about-you / SERP index failsafe for lingering cached snippets after origin drops.</div>
+        <div class="item"><span class="tag">STAGE 4</span>Statutory follow-up, final notice, and appeal letters archived with SHA-256 proof (never auto-sent without user approval).</div>
+        <div class="item"><span class="tag">STAGE 5</span>Regulator complaint packet (including CPPA web complaints and national DPAs).</div>
+        <div class="item"><span class="tag gold">COMPASSION</span><strong>Deceased Relatives &amp; Minors:</strong> Minor kids with no email use <code>record-filer --mode guardian</code> via parent's inbox; deceased relatives receive immediate gentle condolences + separate memorial/executor guidance (never impersonated as living filers).</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: FOUNDER OSINT -->
+  <section id="tab-founder" class="pane grid-2">
+    <div class="card">
+      <h2>Verified Creator Spotlight: Nick Newsom (@Ask_Nick / @k7cfo)</h2>
+      <div class="scroll">
+        <div class="item"><span class="tag">VERIFIED</span><strong>Telecom Entrepreneur &amp; Builder:</strong> Founded Ytel in 2012 in Orange County, California and scaled it into a major cloud communications (CPaaS / CCaaS) platform handling billions of voice and SMS customer interactions.</div>
+        <div class="item"><span class="tag">VERIFIED</span><strong>Industry Leadership &amp; Exit:</strong> Named <em>Orange County Business Journal Innovator of the Year</em> (2018), member of the <em>Forbes Technology Council</em>, and served as CEO of Ytel through its December 2025 merger/acquisition with SharpenCX (TELEO Capital backed).</div>
+        <div class="item"><span class="tag">VERIFIED</span><strong>33+ Year Ham Radio Operator (K7CFO):</strong> Licensed FCC Amateur Radio Operator for over three decades (<code>qrz.com/db/k7cfo</code>), building decentralized off-grid LoRa mesh projects and public open-source repos on GitHub (<code>remove-your-data</code>, <code>railclaw</code>, <code>printify-mcp</code>, <code>blip</code>, and more).</div>
+        <div class="item"><span class="tag gold">WHY HE GAVE IT AWAY</span><strong>$0 Forever Philosophy:</strong> After decades running enterprise communications infrastructure at scale, Nick saw firsthand how personal data circulates. Instead of monetizing consumer fear with another $149/yr SaaS, he open-sourced the entire playbook under Apache-2.0 so families worldwide can reclaim their privacy for $0.</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Fact-Check Audit &amp; Scope Guardrails</h2>
+      <div class="scroll">
+        <div class="item"><span class="tag">PUBLIC SCOPE</span>Strictly public professional, corporate press, FCC amateur call-sign, and GitHub records. Zero home addresses, private contacts, or family info collected.</div>
+        <div class="item"><span class="tag">DISAMBIGUATION</span>Verified 3-point identity match across GitHub (<code>k7cfo</code>), X (<code>@Ask_Nick</code>), QRZ (<code>K7CFO</code>), and Forbes/OCBJ/PR Newswire. Clearly distinguished from California Governor Gavin Newsom.</div>
+        <div class="item"><span class="tag">CURRENT ROLE</span>Accurately credited as founder and former CEO of Ytel following the December 2025 SharpenCX acquisition, matching his GitHub bio ("Personal projects only").</div>
+        <div class="item"><span class="tag">CREDITS</span>Full credit preserved for Nick Newsom (<code>@k7cfo</code> / <code>@Ask_Nick</code>, original creator), community contributors including Fred Nix (<code>@nixfred</code>) and SoMaCoSF (<code>@somaco_sf</code>), and everyone filing field notes and PRs.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: X LAUNCH COPY PACK -->
+  <section id="tab-xpack" class="pane grid-3">
+    <div class="card">
+      <h2>Post 1 · Flagship Video Launch</h2>
+      <div class="scroll">
+        <div class="copy-box" id="x1"><button class="copy-btn" onclick="copyText('x1', this)">COPY</button>Stop paying $150-$250/yr to delete your own data from people-search sites.
+
+@Ask_Nick built an open-source AI skill that wipes you + up to 12 family members from data brokers for $0 FOREVER.
+
+Watch the full 11.5-min deep dive covering the 9,388 lines of zero-dep Python, 741 passing tests, CA DROP (600+ brokers), 20 state law packs + GDPR, and a step-by-step beginner guide:
+https://k7cfo.github.io/remove-your-data/watch-feature.html
+
+Zero tech skills needed:
+1-Click Grok Bot: https://x.ai/bot/zDwvcgFqUS8825GmUGg7F
+GitHub (Apache-2.0): https://github.com/k7cfo/remove-your-data
+
+Give this to your parents today.</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Post 2 · Mom / Beginner Angle</h2>
+      <div class="scroll">
+        <div class="copy-box" id="x2"><button class="copy-btn" onclick="copyText('x2', this)">COPY</button>Google your name + city right now. Your home address, phone number, and family tree are sitting on 5+ people-search sites.
+
+@Ask_Nick's free open-source tool lets ANYONE (even a total beginner on their phone using Grok Bot) scrub their entire family (up to 12 people) for $0.
+
+- One plain-English question at a time
+- Zero tech jargon
+- Warns you against fake $0.95 upsell traps
+- Verifies real 404 deletion + 90-day re-list watch
+
+Start in 10 seconds: https://x.ai/bot/zDwvcgFqUS8825GmUGg7F
+Code &amp; Press Kit: https://github.com/k7cfo/remove-your-data</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Post 3 · Builder / Deep-Code Flex</h2>
+      <div class="scroll">
+        <div class="copy-box" id="x3"><button class="copy-btn" onclick="copyText('x3', this)">COPY</button>Engineers: don't just skim the README on @Ask_Nick's remove-your-data. Pop the hood:
+
+- 9,388 lines of ZERO-dependency Python stdlib + SQLite (741 passing tests)
+- 16-table chmod 600 local vault outside git
+- 10-class deterministic broker reply classifier + anti-phishing link verifier
+- Built-in 5x7 bitmap PNG card renderer (struct+zlib, zero Pillow) w/ nuclear PII redaction
+- 20 US state law packs + federal holiday business-day math + GDPR Art. 17 + CA DROP
+
+Huge props to @Ask_Nick (@k7cfo) for shipping this Apache-2.0 &amp; free forever.
+https://github.com/k7cfo/remove-your-data</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>REMOVE YOUR DATA · Created by Nick Newsom (@Ask_Nick / @k7cfo) · Apache-2.0 · Not legal advice</span>
+  <span>Launch Press Kit · 741 Passing QA Tests Verified Live</span>
+</footer>
+
+<script>
+function showTab(id, btn) {
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  btn.classList.add('active');
+}
+function copyText(id, btn) {
+  const el = document.getElementById(id);
+  const txt = el.innerText.replace(/^COPY\s*/i, '').trim();
+  navigator.clipboard.writeText(txt).then(() => {
+    btn.textContent = 'COPIED!';
+    setTimeout(() => btn.textContent = 'COPY', 1600);
+  });
+}
+</script>
+<script type="application/json" id="launch-kit-state">
+{
+  "project": "remove-your-data",
+  "creator": {"name": "Nick Newsom", "x": "@Ask_Nick", "github": "k7cfo", "callsign": "K7CFO"},
+  "repos": {
+    "upstream": "https://github.com/k7cfo/remove-your-data",
+    "watchFeature": "https://k7cfo.github.io/remove-your-data/watch-feature.html",
+    "pressKit": "https://k7cfo.github.io/remove-your-data/press-kit.html",
+    "grokBot": "https://x.ai/bot/zDwvcgFqUS8825GmUGg7F"
+  },
+  "license": "Apache-2.0",
+  "price": "$0 Forever",
+  "verifiedAt": "2026-12-04",
+  "metrics": {"pythonLines": 9388, "testsPassed": 741, "testsTotal": 742, "cliVerbs": 25, "sqliteTables": 16, "usStateLawPacks": 20, "caDropBrokers": "600+", "familyRosterCap": 12}
+}
+</script>
+</body>
+</html>
