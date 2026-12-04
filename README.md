@@ -1,7 +1,15 @@
 <p align="center">
-  <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F">
+  <a href="https://removeyourdata.app">
     <img src="docs/assets/brand-hero.jpg" alt="REMOVE YOUR DATA — 100% Free, Always Free, $0 Forever. Autonomous AI Data-Broker Removal for You & Your Whole Family." width="100%">
   </a>
+</p>
+
+<p align="center">
+  <b>&#127760; Official Home Website: <a href="https://removeyourdata.app">https://removeyourdata.app</a></b>
+  &nbsp;·&nbsp;
+  <b><a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F">&#9889; Launch 1-Click Grok Bot (Free)</a></b>
+  &nbsp;·&nbsp;
+  <b><a href="https://removeyourdata.app/press-kit">Launch Press Kit</a></b>
 </p>
 
 <p align="center">
@@ -28,7 +36,7 @@
   <img src="docs/assets/svg-price-callout.svg" alt="Built like a $299/yr luxury privacy suite — yet it costs $0 forever. Free today, free tomorrow, free for your whole family." width="100%">
 </p>
 
-> **Created by Nick Newsom ([`@k7cfo`](https://github.com/k7cfo) / [`@Ask_Nick`](https://x.com/Ask_Nick)) · Open Source ([Apache-2.0](LICENSE)) · Not legal advice.**
+> **Official Home Website: [removeyourdata.app](https://removeyourdata.app) · Created by Nick Newsom ([`@k7cfo`](https://github.com/k7cfo) / [`@Ask_Nick`](https://x.com/Ask_Nick)) · Open Source ([Apache-2.0](LICENSE)) · Not legal advice.**
 > Remove your personal information (and your entire family's) from people-search sites and data brokers automatically, with real legal deadlines, live re-verification, and warm step-by-step hand-holding whenever a human click is needed. **No subscription. No middleman. Free today and free forever.**
 
 ---
@@ -421,7 +429,8 @@ Everything you need to share **remove-your-data** with parents, friends, tech co
 
 | Asset | Purpose | Direct Link |
 |---|---|---|
-| **Interactive 5-Tab Press Kit** | Live web packet with graphics, code autopsy, law matrix, bio, and one-click X copy | [Open Online](https://k7cfo.github.io/remove-your-data/press-kit.html) · [`docs/press-kit.html`](docs/press-kit.html) |
+| **Home Website (`removeyourdata.app`)** | Interactive flagship website with living mesh, savings calculator, broker directory, and beginner copy-paste studio (saved in `docs/index.html`) | [Open removeyourdata.app](https://removeyourdata.app) · [`docs/index.html`](docs/index.html) |
+| **Interactive 5-Tab Press Kit** | Live web packet with graphics, code autopsy, law matrix, bio, and one-click X copy | [Open Online](https://removeyourdata.app/press-kit) · [`docs/press-kit.html`](docs/press-kit.html) |
 | **11.5-Min Video Player Page** | Full HD video + audio player with OpenGraph sharing tags | [Watch Online](https://k7cfo.github.io/remove-your-data/watch-feature.html) · [`docs/watch-feature.html`](docs/watch-feature.html) |
 | **Web Walkthrough Video (MP4)** | 1280x720 HD web-optimized MP4 (20 MB, streaming `+faststart`) | [`docs/assets/feature-walkthrough.mp4`](docs/assets/feature-walkthrough.mp4) |
 | **Full Audio Feature (MP3)** | 11.5-minute podcast/commuter audio walkthrough (16 MB) | [`docs/assets/feature-walkthrough.mp3`](docs/assets/feature-walkthrough.mp3) |
