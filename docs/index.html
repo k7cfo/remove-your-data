@@ -1,0 +1,2227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050911">
+<meta name="color-scheme" content="dark">
+<title>Remove Your Data ($0 Forever) | Free Open-Source AI Data Broker Removal</title>
+<meta name="description" content="Erase your personal data (and up to 12 family members and friends) from data brokers and people-search sites for $0 forever. Open-source AI skill by Nick Newsom (@Ask_Nick / @k7cfo), Apache-2.0. Works with Grok Bot, Claude Code, ChatGPT, Cursor, and Codex.">
+<link rel="canonical" href="https://removeyourdata.app/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://removeyourdata.app/">
+<meta property="og:title" content="Remove Your Data ($0 Forever) | Beat Data Brokers With AI">
+<meta property="og:description" content="Built like a $250/yr privacy suite, given away 100% free forever under Apache-2.0. Protect yourself plus up to 12 family members and friends with CA DROP (600+ brokers), 20 US state law packs, GDPR, and 1-click Grok Bot.">
+<meta property="og:image" content="https://removeyourdata.app/assets/promo-hero.jpg">
+<meta property="og:video" content="https://removeyourdata.app/assets/feature-walkthrough.mp4">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Remove Your Data ($0 Forever) | Free AI Data-Broker Removal">
+<meta name="twitter:description" content="Stop paying $129-$250/yr to delete your own data. Open-source AI skill by @Ask_Nick (@k7cfo). Protect up to 12 people for $0 forever.">
+<meta name="twitter:image" content="https://removeyourdata.app/assets/promo-hero.jpg">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Remove Your Data",
+  "applicationCategory": "SecurityApplication",
+  "operatingSystem": "Cross-platform",
+  "url": "https://removeyourdata.app/",
+  "codeRepository": "https://github.com/k7cfo/remove-your-data",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "Nick Newsom",
+    "alternateName": ["@k7cfo", "@Ask_Nick"],
+    "url": "https://github.com/k7cfo"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #040810;
+    --bg2: #08101d;
+    --panel: rgba(12, 21, 36, 0.86);
+    --panel-solid: #0c1524;
+    --panel-hi: #122036;
+    --line: rgba(52, 211, 153, 0.22);
+    --line-soft: rgba(148, 163, 184, 0.16);
+    --line-bright: rgba(0, 245, 160, 0.55);
+    --em: #34d399;
+    --em-bright: #00f5a0;
+    --sky: #38bdf8;
+    --gold: #fbbf24;
+    --coral: #fb7185;
+    --violet: #c4b5fd;
+    --ink: #f8fafc;
+    --ink-soft: #cbd5e1;
+    --muted: #94a3b8;
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --maxw: 1220px;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; background: var(--bg); overflow-x: clip; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.6 var(--sans);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Living constellation & privacy-shield mesh canvas */
+  #mesh {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: auto;
+  }
+
+  .ambient-glow {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(ellipse 65% 45% at 50% 8%, rgba(0, 245, 160, 0.12), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 12% 35%, rgba(56, 189, 248, 0.08), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 88% 72%, rgba(251, 191, 36, 0.06), transparent 65%);
+  }
+
+  /* Page layer above canvas */
+  .page { position: relative; z-index: 2; pointer-events: none; padding-top: 58px; }
+  .page a, .page button, .page input, .page video, .page audio, .page details, .page .interactive, .page .card, .page section > .wrap { pointer-events: auto; }
+  section[id] { scroll-margin-top: 72px; }
+
+  /* Floating Top Bar */
+  .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    pointer-events: auto;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    background: rgba(5, 10, 19, 0.86);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .topbar-inner {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 11px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--ink);
+    font: 800 14px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .brand-lockup img { width: 26px; height: 26px; display: block; }
+  .free-pill {
+    font: 800 10.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(0, 245, 160, 0.14);
+    border: 1px solid rgba(0, 245, 160, 0.5);
+    color: var(--em-bright);
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .nav-links a {
+    text-decoration: none;
+    color: var(--muted);
+    font: 700 11.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 7px 10px;
+    border-radius: 8px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-links a:hover, .nav-links a.active { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+  .top-ctas { display: flex; align-items: center; gap: 8px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: 999px;
+    font: 800 13px/1 var(--mono);
+    letter-spacing: 0.04em;
+    padding: 12px 20px;
+    border: 1.5px solid transparent;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.15s ease, border-color 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:focus-visible { outline: 2px solid var(--em-bright); outline-offset: 2px; }
+  .btn-em {
+    background: linear-gradient(135deg, #00f5a0, #10b981);
+    color: #03130d;
+    box-shadow: 0 0 28px rgba(0, 245, 160, 0.30);
+  }
+  .btn-em:hover { box-shadow: 0 0 38px rgba(0, 245, 160, 0.48); }
+  .btn-sky {
+    background: rgba(56, 189, 248, 0.14);
+    color: #bae6fd;
+    border-color: rgba(56, 189, 248, 0.48);
+  }
+  .btn-sky:hover { background: rgba(56, 189, 248, 0.24); border-color: var(--sky); color: #fff; }
+  .btn-ghost {
+    background: rgba(15, 23, 42, 0.72);
+    color: var(--ink);
+    border-color: rgba(148, 163, 184, 0.32);
+  }
+  .btn-ghost:hover { border-color: var(--em); color: var(--em-bright); }
+  .btn-gold {
+    background: rgba(251, 191, 36, 0.15);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.5);
+  }
+  .btn-gold:hover { background: rgba(251, 191, 36, 0.26); color: #fff; }
+  .btn-sm { padding: 8px 13px; font-size: 11.5px; }
+
+  /* Wrapper & Sections */
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 22px; }
+  section.band { padding: 78px 0; position: relative; }
+  section.band.compact { padding: 54px 0; }
+
+  .sec-head { text-align: center; max-width: 820px; margin: 0 auto 38px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 800 11.5px/1 var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--em-bright);
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(0, 245, 160, 0.10);
+    border: 1px solid rgba(0, 245, 160, 0.32);
+    margin-bottom: 14px;
+  }
+  .eyebrow.sky { color: var(--sky); background: rgba(56, 189, 248, 0.10); border-color: rgba(56, 189, 248, 0.32); }
+  .eyebrow.gold { color: var(--gold); background: rgba(251, 191, 36, 0.10); border-color: rgba(251, 191, 36, 0.35); }
+  h2.sec-title {
+    margin: 0 0 12px;
+    font-size: clamp(28px, 4.2vw, 46px);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    font-weight: 900;
+  }
+  .sec-sub { margin: 0; color: var(--ink-soft); font-size: 16.5px; line-height: 1.6; }
+
+  /* HERO */
+  .hero {
+    min-height: min(calc(100vh - 58px), 840px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 20px 0 28px;
+    text-align: center;
+    pointer-events: none;
+  }
+  .hero .wrap { pointer-events: none; }
+  .hero .hero-box {
+    max-width: 980px;
+    margin: 0 auto;
+    pointer-events: auto;
+    background: radial-gradient(ellipse 75% 75% at 50% 44%, rgba(4, 8, 16, 0.72), transparent 82%);
+  }
+  .hero-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font: 800 11px/1 var(--mono);
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--em-bright);
+    padding: 7px 15px;
+    border-radius: 999px;
+    background: rgba(6, 18, 28, 0.88);
+    border: 1px solid rgba(0, 245, 160, 0.45);
+    box-shadow: 0 0 28px rgba(0, 245, 160, 0.16);
+    margin-bottom: 14px;
+  }
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--em-bright);
+    box-shadow: 0 0 10px var(--em-bright);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.35); opacity: 0.55; }
+  }
+  .hero h1 {
+    margin: 0 auto 12px;
+    font-size: clamp(34px, 5.4vw, 66px);
+    line-height: 1.03;
+    letter-spacing: -0.038em;
+    font-weight: 900;
+    max-width: 920px;
+  }
+  .grad-em {
+    background: linear-gradient(95deg, #ffffff 10%, #00f5a0 52%, #38bdf8 95%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero-lead {
+    margin: 0 auto 18px;
+    max-width: 740px;
+    font-size: clamp(15.5px, 1.75vw, 18.5px);
+    color: var(--ink-soft);
+    line-height: 1.5;
+  }
+  .hero-lead strong { color: #fff; }
+  .hero-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .mesh-tip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font: 600 11px/1 var(--mono);
+    color: var(--muted);
+    background: rgba(12, 21, 36, 0.78);
+    border: 1px solid var(--line-soft);
+    padding: 6px 13px;
+    border-radius: 999px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .mesh-tip b { color: var(--em-bright); }
+  .mesh-tip button {
+    background: rgba(251, 113, 133, 0.16);
+    color: #fda4af;
+    border: 1px solid rgba(251, 113, 133, 0.45);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font: 700 10.5px/1 var(--mono);
+    cursor: pointer;
+  }
+  .mesh-tip button:hover { background: var(--em-bright); color: #04130d; border-color: var(--em-bright); }
+
+  /* Dual Scannable QR Launch Console inside Hero */
+  .qr-console {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    max-width: 860px;
+    margin: 0 auto 18px;
+    text-align: left;
+  }
+  .qr-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    text-decoration: none;
+    color: var(--ink);
+    background: rgba(10, 19, 34, 0.88);
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    backdrop-filter: blur(12px);
+  }
+  .qr-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--em-bright);
+    box-shadow: 0 16px 40px rgba(0, 245, 160, 0.14);
+  }
+  .qr-card.github { border-color: rgba(56, 189, 248, 0.34); }
+  .qr-card.github:hover { border-color: var(--sky); box-shadow: 0 16px 40px rgba(56, 189, 248, 0.16); }
+  .qr-frame {
+    width: 108px;
+    height: 108px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 6px;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .qr-frame img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  .qr-info .qr-tag {
+    display: inline-block;
+    font: 800 10px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(0, 245, 160, 0.16);
+    color: var(--em-bright);
+    margin-bottom: 6px;
+  }
+  .qr-card.github .qr-tag { background: rgba(56, 189, 248, 0.16); color: var(--sky); }
+  .qr-info h3 { margin: 0 0 4px; font-size: 16.5px; line-height: 1.2; }
+  .qr-info p { margin: 0 0 7px; font-size: 12.8px; color: var(--muted); line-height: 1.4; }
+  .qr-url { font: 700 11.5px/1 var(--mono); color: var(--em-bright); }
+  .qr-card.github .qr-url { color: var(--sky); }
+
+  /* Hero Stat Ribbon */
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    max-width: 920px;
+    margin: 0 auto;
+  }
+  .hstat {
+    background: rgba(11, 20, 35, 0.82);
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    padding: 13px 14px;
+    backdrop-filter: blur(10px);
+  }
+  .hstat b { display: block; font: 900 22px/1.1 var(--mono); color: var(--em-bright); }
+  .hstat.sky b { color: var(--sky); }
+  .hstat.gold b { color: var(--gold); }
+  .hstat span { font: 600 11px/1.3 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  /* Free Ticker Drumbeat */
+  .drumbeat {
+    overflow: hidden;
+    background: linear-gradient(90deg, rgba(0, 245, 160, 0.14), rgba(56, 189, 248, 0.12), rgba(0, 245, 160, 0.14));
+    border-top: 1px solid rgba(0, 245, 160, 0.35);
+    border-bottom: 1px solid rgba(0, 245, 160, 0.35);
+    padding: 12px 0;
+    pointer-events: auto;
+  }
+  .drumbeat-track {
+    display: flex;
+    gap: 32px;
+    white-space: nowrap;
+    font: 800 12.5px/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--em-bright);
+    animation: marquee 34s linear infinite;
+    width: max-content;
+  }
+  .drumbeat:hover .drumbeat-track { animation-play-state: paused; }
+  .drumbeat-track span.sep { color: var(--sky); }
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drumbeat-track { animation: none; flex-wrap: wrap; justify-content: center; width: auto; }
+  }
+
+  /* Glass Cards */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    padding: 22px;
+    backdrop-filter: blur(12px);
+  }
+  .card.glow { border-color: var(--line); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.38); }
+
+  /* Watch & Listen Theater */
+  .theater-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  .video-shell {
+    background: var(--panel);
+    border: 1.5px solid var(--line);
+    border-radius: 18px;
+    padding: 12px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+  .video-shell video {
+    width: 100%;
+    display: block;
+    border-radius: 12px;
+    background: #000;
+    aspect-ratio: 16 / 9;
+  }
+  .video-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 6px 2px;
+    font: 700 12px/1.3 var(--mono);
+    color: var(--muted);
+  }
+  .video-bar a { color: var(--sky); text-decoration: none; }
+  .video-bar a:hover { color: var(--em-bright); text-decoration: underline; }
+  .theater-side { display: flex; flex-direction: column; gap: 14px; }
+  .audio-card audio { width: 100%; height: 40px; margin: 10px 0; }
+  .mini-gallery {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .mini-shot {
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--line-soft);
+    cursor: zoom-in;
+    transition: transform 0.16s, border-color 0.16s;
+    background: #03070d;
+  }
+  .mini-shot:hover { transform: translateY(-2px); border-color: var(--em-bright); }
+  .mini-shot img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+
+  /* Interactive $0 Forever Pricing & Savings Calculator */
+  .pricing-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+  .plan-hero {
+    background: linear-gradient(160deg, rgba(0, 245, 160, 0.12), rgba(12, 21, 36, 0.96) 55%);
+    border: 2px solid var(--em-bright);
+    border-radius: 20px;
+    padding: 28px;
+    box-shadow: 0 0 60px rgba(0, 245, 160, 0.14);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .plan-price {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 10px 0 8px;
+    flex-wrap: wrap;
+  }
+  .plan-price .big-zero {
+    font: 900 clamp(52px, 6vw, 76px)/0.95 var(--mono);
+    color: var(--em-bright);
+    letter-spacing: -0.04em;
+  }
+  .plan-price .forever {
+    font: 800 18px/1.2 var(--mono);
+    color: #fff;
+    text-transform: uppercase;
+  }
+  .strike-price {
+    font: 700 16px/1 var(--mono);
+    color: var(--coral);
+    text-decoration: line-through;
+    opacity: 0.88;
+  }
+  .check-list { list-style: none; padding: 0; margin: 16px 0 22px; display: grid; gap: 10px; }
+  .check-list li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; font-size: 14.5px; color: var(--ink-soft); line-height: 1.5; }
+  .check-list li::before {
+    content: "\2713";
+    color: var(--em-bright);
+    font: 900 14px/1.5 var(--mono);
+  }
+
+  .calc-box { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+  .slider-row {
+    background: var(--panel-hi);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .slider-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font: 700 13px/1.2 var(--mono);
+  }
+  .slider-top b { color: var(--em-bright); font-size: 18px; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--em-bright);
+    cursor: pointer;
+    height: 8px;
+  }
+  .calc-nums {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .cnum {
+    background: var(--panel-hi);
+    border: 1px solid var(--line-soft);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .cnum.bad b { color: var(--coral); text-decoration: line-through; }
+  .cnum.good { border-color: var(--em); background: rgba(0, 245, 160, 0.08); }
+  .cnum.good b { color: var(--em-bright); }
+  .cnum b { display: block; font: 900 28px/1.1 var(--mono); margin-bottom: 4px; }
+  .cnum span { font: 600 11.5px/1.3 var(--mono); color: var(--muted); text-transform: uppercase; }
+  .savings-banner {
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font: 700 13.5px/1.4 var(--mono);
+    color: #fde68a;
+    text-align: center;
+  }
+
+  /* Beginner Studio */
+  .ai-tabs {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+  .ai-tab {
+    cursor: pointer;
+    border: 1.5px solid var(--line-soft);
+    background: rgba(12, 21, 36, 0.85);
+    color: var(--ink-soft);
+    border-radius: 999px;
+    padding: 11px 18px;
+    font: 800 12.5px/1 var(--mono);
+    letter-spacing: 0.04em;
+    transition: all 0.16s ease;
+  }
+  .ai-tab:hover { border-color: var(--sky); color: #fff; }
+  .ai-tab.active {
+    background: rgba(0, 245, 160, 0.16);
+    border-color: var(--em-bright);
+    color: var(--em-bright);
+    box-shadow: 0 0 24px rgba(0, 245, 160, 0.18);
+  }
+  .beginner-stage {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+  .step-list { display: grid; gap: 12px; }
+  .bstep {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    background: var(--panel-hi);
+    border: 1px solid var(--line-soft);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .bstep-num {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(0, 245, 160, 0.18);
+    border: 1px solid var(--em-bright);
+    color: var(--em-bright);
+    font: 900 13px/1 var(--mono);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .bstep h4 { margin: 0 0 4px; font-size: 15px; color: #fff; }
+  .bstep p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+
+  .prompt-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    background: linear-gradient(180deg, rgba(14, 26, 44, 0.94), rgba(7, 13, 24, 0.96));
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .prompt-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .prompt-head span { font: 800 11.5px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sky); }
+  .prompt-pre {
+    margin: 0;
+    background: #03070e;
+    border: 1px solid rgba(56, 189, 248, 0.30);
+    border-radius: 12px;
+    padding: 16px;
+    font: 500 13.5px/1.6 var(--mono);
+    color: #e2f1ff;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: all;
+  }
+  .copy-big {
+    width: 100%;
+    padding: 13px 18px;
+    border-radius: 12px;
+    border: 1.5px solid var(--em-bright);
+    background: linear-gradient(135deg, #00f5a0, #10b981);
+    color: #03140d;
+    font: 900 13.5px/1 var(--mono);
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition: transform 0.14s, box-shadow 0.18s;
+  }
+  .copy-big:hover { transform: translateY(-1px); box-shadow: 0 0 28px rgba(0, 245, 160, 0.38); }
+  .copy-big.copied { background: var(--sky); border-color: var(--sky); color: #03111c; }
+
+  .beginner-visuals {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 22px;
+  }
+  .visual-card {
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: zoom-in;
+    transition: border-color 0.18s, transform 0.18s;
+  }
+  .visual-card:hover { border-color: var(--em); transform: translateY(-2px); }
+  .visual-card img { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover; }
+  .visual-cap { padding: 12px 15px; font-size: 13px; color: var(--muted); }
+  .visual-cap strong { color: #fff; }
+
+  /* Interactive Data Broker Takedown Directory */
+  .broker-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .broker-search {
+    flex: 1;
+    min-width: 240px;
+    background: rgba(8, 16, 29, 0.92);
+    border: 1.5px solid var(--line);
+    border-radius: 999px;
+    padding: 12px 18px;
+    color: var(--ink);
+    font: 500 14px/1.2 var(--sans);
+  }
+  .broker-search:focus { outline: none; border-color: var(--em-bright); box-shadow: 0 0 0 3px rgba(0, 245, 160, 0.15); }
+  .broker-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 18px;
+  }
+  .fchip {
+    cursor: pointer;
+    border: 1px solid var(--line-soft);
+    background: rgba(12, 21, 36, 0.85);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 7px 13px;
+    font: 700 11.5px/1 var(--mono);
+    transition: all 0.15s;
+  }
+  .fchip:hover { color: #fff; border-color: var(--sky); }
+  .fchip.active { background: rgba(0, 245, 160, 0.16); color: var(--em-bright); border-color: var(--em-bright); }
+  .broker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 12px;
+    max-height: 520px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .bcard {
+    background: rgba(10, 18, 31, 0.92);
+    border: 1px solid var(--line-soft);
+    border-radius: 13px;
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.25s, background 0.25s, transform 0.2s;
+  }
+  .bcard:hover { border-color: var(--sky); transform: translateY(-1px); }
+  .bcard.sim-filed { border-color: var(--gold); background: rgba(251, 191, 36, 0.08); }
+  .bcard.sim-gone { border-color: var(--em-bright); background: rgba(0, 245, 160, 0.10); }
+  .bcard-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .bcard h4 { margin: 0; font-size: 14.5px; color: #fff; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+  .bpill {
+    font: 800 9.5px/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 4px 7px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .bpill.verified { background: rgba(0, 245, 160, 0.16); color: var(--em-bright); }
+  .bpill.handhold { background: rgba(56, 189, 248, 0.16); color: var(--sky); }
+  .bpill.registry { background: rgba(251, 191, 36, 0.18); color: var(--gold); }
+  .bpill.defunct { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+  .bpill.gone-live { background: var(--em-bright); color: #04130d; }
+  .bcard .bmethod { font: 700 11.5px/1.3 var(--mono); color: var(--sky); }
+  .bcard p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.42; }
+  .broker-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    font: 600 12px/1.4 var(--mono);
+    color: var(--muted);
+  }
+
+  /* Visual Tour Gallery */
+  .tour-pane { display: none; }
+  .tour-pane.active { display: block; }
+  .tour-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .tour-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .tour-wide { margin-top: 16px; }
+  .proof-split { display: grid; grid-template-columns: 0.95fr 1.05fr; gap: 22px; align-items: center; }
+
+  /* Expert Session Section */
+  .expert-pillars {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .pillar {
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+  }
+  .pillar h3 {
+    margin: 0 0 8px;
+    font: 800 13px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--em-bright);
+  }
+  .pillar.sky h3 { color: var(--sky); }
+  .pillar.gold h3 { color: var(--gold); }
+  .pillar.violet h3 { color: var(--violet); }
+  .pillar p { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.55; }
+
+  .expert-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 20px;
+    align-items: start;
+  }
+  .terminal {
+    background: #040811;
+    border: 1.5px solid rgba(56, 189, 248, 0.32);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 22px 55px rgba(0, 0, 0, 0.48);
+  }
+  .term-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    background: rgba(15, 23, 42, 0.92);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .term-dots { display: flex; gap: 6px; }
+  .term-dots i { width: 10px; height: 10px; border-radius: 50%; display: block; background: #334155; }
+  .term-dots i:nth-child(1) { background: #fb7185; }
+  .term-dots i:nth-child(2) { background: #fbbf24; }
+  .term-dots i:nth-child(3) { background: #34d399; }
+  .term-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ttab {
+    cursor: pointer;
+    border: 1px solid var(--line-soft);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 5px 9px;
+    font: 700 11px/1 var(--mono);
+  }
+  .ttab.active { background: rgba(56, 189, 248, 0.16); color: var(--sky); border-color: var(--sky); }
+  .term-code {
+    margin: 0;
+    padding: 18px;
+    font: 500 12.8px/1.65 var(--mono);
+    color: #dbeafe;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .term-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--line-soft);
+    background: rgba(10, 18, 32, 0.9);
+  }
+
+  .arch-list { display: grid; gap: 9px; }
+  .arch-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    padding: 11px 14px;
+    transition: border-color 0.16s, transform 0.16s;
+  }
+  .arch-item:hover { border-color: var(--em-bright); transform: translateX(3px); }
+  .arch-item code { font: 800 12.5px/1 var(--mono); color: var(--em-bright); }
+  .arch-item small { display: block; color: var(--muted); font-size: 12.2px; margin-top: 2px; }
+  .arch-lines { font: 700 11px/1 var(--mono); color: var(--sky); white-space: nowrap; }
+
+  /* Creator & Press Kit Footer Band */
+  .creator-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 20px;
+    margin-bottom: 26px;
+  }
+  .qr-banner-wrap {
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1.5px solid var(--line);
+    margin: 26px 0;
+    background: #060d18;
+  }
+  .qr-banner-wrap img { width: 100%; display: block; }
+
+  footer.site-foot {
+    border-top: 1px solid var(--line-soft);
+    padding: 32px 0 92px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  footer.site-foot a { color: var(--sky); text-decoration: none; }
+  footer.site-foot a:hover { color: var(--em-bright); text-decoration: underline; }
+
+  /* Bottom Floating HUD */
+  .hud-left {
+    position: fixed;
+    left: 18px;
+    bottom: 18px;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(7, 13, 24, 0.86);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--line-soft);
+    border-radius: 999px;
+    padding: 9px 14px;
+    font: 700 10.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-transform: uppercase;
+    pointer-events: auto;
+  }
+  .hud-dots { display: flex; gap: 5px; }
+  .hud-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    display: block;
+    transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+  }
+  .hud-dots i.seen {
+    background: var(--em-bright);
+    border-color: var(--em-bright);
+    box-shadow: 0 0 8px var(--em-bright);
+  }
+  .hud-right {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 45;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    text-decoration: none;
+    background: linear-gradient(135deg, #00f5a0, #10b981);
+    color: #03140d;
+    border-radius: 999px;
+    padding: 11px 18px;
+    font: 900 12.5px/1 var(--mono);
+    box-shadow: 0 10px 30px rgba(0, 245, 160, 0.35);
+    transition: transform 0.16s, box-shadow 0.16s;
+    pointer-events: auto;
+  }
+  .hud-right:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(0, 245, 160, 0.5); }
+  .hud-right .dot { width: 8px; height: 8px; border-radius: 50%; background: #03140d; }
+
+  /* Full-Screen Image Lightbox */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(2, 6, 12, 0.92);
+    backdrop-filter: blur(10px);
+    cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 95vw;
+    max-height: 90vh;
+    border-radius: 14px;
+    border: 1.5px solid var(--line-bright);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+  }
+
+  /* Responsive */
+  @media (max-width: 960px) {
+    .nav-links { display: none; }
+    .qr-console,
+    .theater-grid,
+    .pricing-grid,
+    .beginner-stage,
+    .beginner-visuals,
+    .tour-grid-2,
+    .tour-grid-3,
+    .proof-split,
+    .expert-pillars,
+    .expert-grid,
+    .creator-grid { grid-template-columns: 1fr; }
+    .hero-stats { grid-template-columns: repeat(2, 1fr); }
+    .hud-left { display: none; }
+  }
+  @media (max-width: 560px) {
+    .topbar-inner { padding: 9px 12px; gap: 8px; }
+    .brand-lockup { font-size: 11.5px; letter-spacing: 0.04em; gap: 7px; }
+    .brand-lockup img { width: 22px; height: 22px; }
+    .free-pill { display: none; }
+    .top-ctas { gap: 6px; }
+    .top-ctas .btn-sm { padding: 7px 10px; font-size: 10.5px; }
+    .wrap { padding: 0 14px; }
+    .qr-card { flex-direction: column; text-align: center; }
+    .calc-nums { grid-template-columns: 1fr; }
+    .hud-right { padding: 8px 13px; font-size: 11px; right: 12px; bottom: 12px; }
+    section.band { padding: 52px 0; }
+  }
+</style>
+</head>
+<body>
+<canvas id="mesh" aria-hidden="true"></canvas>
+<div class="ambient-glow" aria-hidden="true"></div>
+
+<div class="page">
+  <!-- TOP GLASS NAV -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-lockup" href="#top">
+        <img src="assets/svg-brand-mark.svg" alt="">
+        <span>Remove Your Data</span>
+        <span class="free-pill">$0 FOREVER</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#watch">Video</a>
+        <a href="#free">$0 Pricing</a>
+        <a href="#beginners">Beginners</a>
+        <a href="#brokers">Brokers</a>
+        <a href="#showcase">Tour</a>
+        <a href="#experts">Experts</a>
+        <a href="press-kit.html">Press Kit</a>
+      </nav>
+      <div class="top-ctas">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-em btn-sm" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">Start Free</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1. LIVING HERO -->
+  <section id="top" class="hero" data-explore="0">
+    <div class="wrap">
+      <div class="hero-box">
+        <div class="hero-kicker">
+          <span class="live-dot"></span>
+          <span>100% Free Forever · Open Source Apache-2.0 · Zero Credit Card · Zero Signup</span>
+        </div>
+
+        <h1>
+          Erase Yourself From Data Brokers.<br>
+          <span class="grad-em">Pay $0 Forever.</span>
+        </h1>
+
+        <p class="hero-lead">
+          Looks and works like a <strong>$250/year luxury privacy suite</strong>, yet it is <strong>100% free and always free</strong>.
+          Point your AI at one link to scrub yourself plus <strong>up to 12 family members and friends</strong>, enforce real state and global privacy laws, and verify true deletion automatically.
+        </p>
+
+        <div class="hero-ctas">
+          <a class="btn btn-em" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">&#9889; Launch 1-Click Grok Bot (Free)</a>
+          <a class="btn btn-sky" href="#beginners">I'm a Beginner (Copy-Paste Start)</a>
+          <a class="btn btn-ghost" href="#experts">I'm an Expert / GitHub Code</a>
+        </div>
+
+        <div class="mesh-tip">
+          <span>Interactive Mesh: click any red broker dot in the background to purge it</span>
+          <b>Purged: <span id="purgeCount">0</span></b>
+          <button type="button" id="purgeAllBtn">Purge All</button>
+        </div>
+
+        <!-- DUAL SCANNABLE QR LAUNCH CONSOLE -->
+        <div class="qr-console">
+          <a class="qr-card" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">
+            <div class="qr-frame">
+              <img src="assets/qr-grok-bot.svg" alt="Scannable QR code to open the free 1-Click Remove My Data Grok Bot">
+            </div>
+            <div class="qr-info">
+              <span class="qr-tag">Phone Camera · Easiest</span>
+              <h3>Scan for 1-Click Grok Bot</h3>
+              <p>Zero installs, zero tech jargon. Just scan with your phone camera and say "help me remove my data."</p>
+              <span class="qr-url">x.ai/bot/zDwvcgFqUS8825GmUGg7F &nearr;</span>
+            </div>
+          </a>
+
+          <a class="qr-card github" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">
+            <div class="qr-frame">
+              <img src="assets/qr-github-repo.svg" alt="Scannable QR code linking directly to the remove-your-data GitHub repository">
+            </div>
+            <div class="qr-info">
+              <span class="qr-tag">Open Source · Apache-2.0</span>
+              <h3>Scan or Click for GitHub Repo</h3>
+              <p>Paste this single GitHub link into Claude Code, ChatGPT, Cursor, or Codex. Read every line of code yourself.</p>
+              <span class="qr-url">github.com/k7cfo/remove-your-data &nearr;</span>
+            </div>
+          </a>
+        </div>
+
+        <div class="hero-stats">
+          <div class="hstat"><b>$0.00</b><span>Free Today &amp; Forever</span></div>
+          <div class="hstat sky"><b>Up to 12</b><span>Family &amp; Friends Free</span></div>
+          <div class="hstat gold"><b>600+ / 20</b><span>CA DROP + US Law Packs</span></div>
+          <div class="hstat"><b>741 Pass</b><span>Zero-Dep Python QA</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FREE FOREVER DRUMBEAT TICKER -->
+  <div class="drumbeat" aria-label="Free forever highlights">
+    <div class="drumbeat-track">
+      <span>$0 FOREVER</span><span class="sep">&bull;</span>
+      <span>NO CREDIT CARD</span><span class="sep">&bull;</span>
+      <span>NO ACCOUNT REQUIRED</span><span class="sep">&bull;</span>
+      <span>UP TO 12 FAMILY &amp; FRIENDS FREE</span><span class="sep">&bull;</span>
+      <span>OPEN SOURCE APACHE-2.0 ON GITHUB</span><span class="sep">&bull;</span>
+      <span>CA DROP 600+ BROKERS</span><span class="sep">&bull;</span>
+      <span>20 US STATE LAW PACKS + GDPR</span><span class="sep">&bull;</span>
+      <span>CREATED BY NICK NEWSOM (@ASK_NICK / @K7CFO)</span><span class="sep">&bull;</span>
+      <span>$0 FOREVER</span><span class="sep">&bull;</span>
+      <span>NO CREDIT CARD</span><span class="sep">&bull;</span>
+      <span>NO ACCOUNT REQUIRED</span><span class="sep">&bull;</span>
+      <span>UP TO 12 FAMILY &amp; FRIENDS FREE</span><span class="sep">&bull;</span>
+      <span>OPEN SOURCE APACHE-2.0 ON GITHUB</span><span class="sep">&bull;</span>
+      <span>CA DROP 600+ BROKERS</span><span class="sep">&bull;</span>
+      <span>20 US STATE LAW PACKS + GDPR</span><span class="sep">&bull;</span>
+      <span>CREATED BY NICK NEWSOM (@ASK_NICK / @K7CFO)</span><span class="sep">&bull;</span>
+    </div>
+  </div>
+
+  <!-- 2. WATCH & LISTEN THEATER -->
+  <section id="watch" class="band" data-explore="1">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow gold">Featured 11.5-Minute Walkthrough</span>
+        <h2 class="sec-title">Watch How It Wipes Brokers for $0</h2>
+        <p class="sec-sub">Press play right here for the full 11.5-minute video and audio tour covering the beginner phone workflow, California DROP (600+ brokers), 20 US state privacy laws, GDPR, and the 9,388-line zero-dependency Python engine.</p>
+      </div>
+
+      <div class="theater-grid">
+        <div class="video-shell">
+          <video src="assets/feature-walkthrough.mp4" poster="assets/feature-walkthrough-poster.jpg" controls playsinline preload="metadata">
+            Your browser does not support MP4 playback. <a href="assets/feature-walkthrough.mp4">Download the MP4 video</a>.
+          </video>
+          <div class="video-bar">
+            <span>11:29 HD Feature · Streaming +faststart</span>
+            <span>
+              <a href="watch-feature.html">Standalone Player</a> &middot;
+              <a href="watch.html">1.0 Highlights</a> &middot;
+              <a href="assets/feature-walkthrough.mp4" download>Download MP4</a>
+            </span>
+          </div>
+        </div>
+
+        <div class="theater-side">
+          <div class="card glow audio-card">
+            <span class="eyebrow" style="margin-bottom:8px">Audio-Only Feature (11.5 Min MP3)</span>
+            <p style="margin:0;color:var(--ink-soft);font-size:13.8px">Driving or walking the dog? Listen to the complete deep-dive feature in audio mode, or share the MP3 straight with your parents.</p>
+            <audio src="assets/feature-walkthrough.mp3" controls preload="metadata"></audio>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <a class="btn btn-gold btn-sm" href="press-kit.html">Open 5-Tab Launch Press Kit</a>
+              <a class="btn btn-ghost btn-sm" href="assets/feature-walkthrough.mp3" download>Download MP3</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+              <strong style="font:800 12px/1 var(--mono);text-transform:uppercase;letter-spacing:0.08em;color:var(--em-bright)">Flagship Visuals (Click to Zoom)</strong>
+              <a href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener" style="font:700 11px/1 var(--mono);color:var(--sky);text-decoration:none">GitHub &nearr;</a>
+            </div>
+            <div class="mini-gallery">
+              <div class="mini-shot" data-zoom="assets/promo-hero.jpg"><img src="assets/promo-hero.jpg" alt="Remove Your Data $0 Forever Hero Card"></div>
+              <div class="mini-shot" data-zoom="assets/promo-3-steps.jpg"><img src="assets/promo-3-steps.jpg" alt="How Remove Your Data Works in 3 Easy Steps"></div>
+              <div class="mini-shot" data-zoom="assets/feature-cover.jpg"><img src="assets/feature-cover.jpg" alt="Remove Your Data Deep-Dive Feature Cover"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. INTERACTIVE $0 FOREVER PRICING & FAMILY SAVINGS CALCULATOR -->
+  <section id="free" class="band" data-explore="2">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow">The Only Pricing Page You Will Ever Love</span>
+        <h2 class="sec-title">Paid Services Charge $129 to $250/yr.<br><span class="grad-em">This Costs $0 Forever.</span></h2>
+        <p class="sec-sub">Commercial removal companies submit the exact same free opt-out forms you already have a legal right to file, then bill you every single year (and upcharge extra for your spouse and kids). Keep your money.</p>
+      </div>
+
+      <div class="pricing-grid">
+        <div class="plan-hero">
+          <div>
+            <span class="free-pill">FLAGSHIP EDITION · EVERY FEATURE UNLOCKED</span>
+            <div class="plan-price">
+              <span class="big-zero">$0</span>
+              <div>
+                <div class="forever">Forever Free</div>
+                <div class="strike-price">Others charge $129-$250/yr per adult</div>
+              </div>
+            </div>
+            <ul class="check-list">
+              <li><span><strong>Up to 12 family members &amp; friends</strong> included at $0 extra (spouse, parents, minor kids via guardian inbox, friends)</span></li>
+              <li><span><strong>California DROP (600+ brokers)</strong> + <strong>20 US state privacy-law packs</strong> + EU GDPR, UK GDPR, Canada PIPEDA, Australia APPs</span></li>
+              <li><span><strong>Automated form filing, reply reading &amp; link security checks</strong> (never auto-sends government IDs or passwords)</span></li>
+              <li><span><strong>Aggressive step-by-step hand-holding</strong> with dark-pattern upsell warnings whenever a human click is needed</span></li>
+              <li><span><strong>Live 404 re-verification &amp; 90-day re-list watch</strong> (a broker saying "removed" is never trusted until verified gone)</span></li>
+              <li><span><strong>100% Open Source (Apache-2.0)</strong> on GitHub, private local SQLite vault, zero telemetry, zero credit card ever</span></li>
+            </ul>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <a class="btn btn-em" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">Start Free on Grok Bot &nearr;</a>
+            <a class="btn btn-ghost" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">View Source on GitHub &nearr;</a>
+          </div>
+        </div>
+
+        <div class="card glow calc-box">
+          <div>
+            <span class="eyebrow sky" style="margin-bottom:10px">Interactive Savings Calculator</span>
+            <h3 style="margin:0 0 6px;font-size:22px">How Much Are You Keeping?</h3>
+            <p style="margin:0 0 16px;color:var(--muted);font-size:14px">Slide to select how many people in your household or friend circle you want to scrub from people-search sites.</p>
+
+            <div class="slider-row">
+              <div class="slider-top">
+                <span>People Protected:</span>
+                <b><span id="famCount">4</span> <span id="famWord">people</span></b>
+              </div>
+              <input id="famSlider" type="range" min="1" max="12" value="4" aria-label="Number of people protected">
+              <div style="display:flex;justify-content:space-between;font:600 10.5px/1 var(--mono);color:var(--muted);margin-top:6px">
+                <span>1 (Solo)</span><span>4 (Family)</span><span>8 (Extended)</span><span>12 (Max Roster)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="calc-nums">
+            <div class="cnum bad">
+              <b id="paidYr">$516/yr</b>
+              <span>Typical Paid Services (Est.)</span>
+            </div>
+            <div class="cnum good">
+              <b>$0/yr</b>
+              <span>Remove Your Data (Always)</span>
+            </div>
+            <div class="cnum bad">
+              <b id="paid5">$2,580</b>
+              <span>5-Year Paid Total</span>
+            </div>
+            <div class="cnum good">
+              <b>$0.00</b>
+              <span>5-Year Total With Us</span>
+            </div>
+          </div>
+
+          <div class="savings-banner" id="savingsLine">
+            You keep ~$2,580 over 5 years protecting 4 people, with $0 ever billed.
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="mini-shot" data-zoom="assets/brand-free-forever.jpg"><img src="assets/brand-free-forever.jpg" alt="Comparison: Paid services vs $0 Forever Remove Your Data"></div>
+            <div class="mini-shot" data-zoom="assets/brand-before-after.jpg"><img src="assets/brand-before-after.jpg" alt="Before and after data broker removal transformation"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. BEGINNER QUICK-START STUDIO -->
+  <section id="beginners" class="band" data-explore="3">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow">Zero Tech Skills Needed · Friendly 1-by-1 Guide</span>
+        <h2 class="sec-title">New to AI? Start in 10 Seconds.</h2>
+        <p class="sec-sub">Pick the AI you already use (Grok Bot, ChatGPT, Claude, Claude Code, Cursor, or Codex), copy the ready-made message below, paste it in, and answer one simple plain-English question at a time. No downloads required for web or phone users.</p>
+      </div>
+
+      <div class="ai-tabs" role="tablist" aria-label="Choose your AI assistant">
+        <button class="ai-tab active" role="tab" aria-selected="true" data-ai="grok">Grok Bot (1-Click Easiest)</button>
+        <button class="ai-tab" role="tab" aria-selected="false" data-ai="chatgpt">ChatGPT (Web / Phone)</button>
+        <button class="ai-tab" role="tab" aria-selected="false" data-ai="claude">Claude &amp; Claude Code</button>
+        <button class="ai-tab" role="tab" aria-selected="false" data-ai="other">Cursor / Codex / Any AI</button>
+      </div>
+
+      <div class="beginner-stage">
+        <div class="step-list" id="beginnerSteps"></div>
+
+        <div class="prompt-panel">
+          <div>
+            <div class="prompt-head">
+              <span id="promptLabel">READY-TO-PASTE STARTER MESSAGE</span>
+              <a id="promptActionLink" class="btn btn-sky btn-sm" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">Open Grok Bot &nearr;</a>
+            </div>
+            <pre class="prompt-pre" id="promptText"></pre>
+          </div>
+          <div>
+            <button type="button" class="copy-big" id="copyPromptBtn">COPY PASTE-READY STARTER PROMPT</button>
+            <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted);text-align:center">
+              Never type passwords, SSNs, or credit cards. Official broker opt-outs are always 100% free.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="beginner-visuals">
+        <div class="visual-card" data-zoom="assets/brand-hand-holding.jpg">
+          <img src="assets/brand-hand-holding.jpg" alt="Automates everything possible, holds your hand through manual steps, then takes back control">
+          <div class="visual-cap"><strong>Aggressive Hand-Holding + Auto Takeover:</strong> Whenever a site needs a CAPTCHA or phone code, the AI walks you step-by-step, warns you against fake $0.95 upsells, invites screenshots if you get stuck, and takes right back over the second you say "done."</div>
+        </div>
+        <div class="visual-card" data-zoom="assets/brand-multi-user.jpg">
+          <img src="assets/brand-multi-user.jpg" alt="Clean up your entire family and friends up to 12 people for $0 extra">
+          <div class="visual-cap"><strong>Whole Family &amp; Friends ($0 Extra):</strong> Right after your own info, the AI asks if you want to clean up your spouse, parents (even in another state like California!), minor kids (no email needed), or friends, up to 12 people free.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. LIVE INTERACTIVE DATA BROKER TAKEDOWN DIRECTORY -->
+  <section id="brokers" class="band" data-explore="4">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow gold">Real Maintained Broker Queue · Zero Spraying</span>
+        <h2 class="sec-title">Data Brokers &amp; Registries We Take Down</h2>
+        <p class="sec-sub">Search first, then opt out only from sites that actually expose you. Browse every tracked people-search broker, multi-brand suppression family, upstream B2B database, state registry (including 600+ CA DROP brokers), and auto-skipped defunct host directly from our live queue.</p>
+      </div>
+
+      <div class="card glow">
+        <div class="broker-toolbar">
+          <input id="brokerSearch" class="broker-search" type="search" placeholder="Search brokers (try Spokeo, Whitepages, Intelius, MyLife, CA DROP, Radaris...)" aria-label="Filter data brokers">
+          <button type="button" class="btn btn-em btn-sm" id="simSweepBtn">&#9654; Simulate Takedown Sweep</button>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/k7cfo/remove-your-data/blob/master/STATUS.md" target="_blank" rel="noopener">Full STATUS.md on GitHub &nearr;</a>
+        </div>
+
+        <div class="broker-filters" id="brokerFilters">
+          <button class="fchip active" data-cat="all">All Listed (<span id="cntAll">0</span>)</button>
+          <button class="fchip" data-cat="people">People-Search (<span id="cntPeople">0</span>)</button>
+          <button class="fchip" data-cat="family">4-in-1 Family</button>
+          <button class="fchip" data-cat="upstream">Upstream &amp; B2B</button>
+          <button class="fchip" data-cat="registry">State Registries (600+ CA DROP)</button>
+          <button class="fchip" data-cat="search">Search Failsafe</button>
+          <button class="fchip" data-cat="defunct">Auto-Skipped Dead</button>
+        </div>
+
+        <div class="broker-grid" id="brokerGrid"></div>
+
+        <div class="broker-foot">
+          <span id="brokerSummary">Showing all tracked brokers plus any custom site your search discovers, plus EU GDPR, UK GDPR, Canada PIPEDA, and Australia APPs worldwide.</span>
+          <span id="simNote">Interactive preview only. Real removals run on your own AI host.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. VISUAL PRODUCT TOUR & LIVE COCKPIT -->
+  <section id="showcase" class="band" data-explore="5">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow sky">See Everything Inside · Click Any Graphic to Expand</span>
+        <h2 class="sec-title">Built Like a Luxury Suite. Owned by You.</h2>
+        <p class="sec-sub">Explore the autonomous pipeline, 10-class broker reply engine, legal escalation ladder, redacted chat status cards, local Obsidian Vault dashboard, and Nick Newsom's verified 79-day real-world results.</p>
+      </div>
+
+      <div class="ai-tabs" id="tourTabs">
+        <button class="ai-tab active" data-tour="engine">Autonomous Engine</button>
+        <button class="ai-tab" data-tour="legal">Legal Shield &amp; Vault</button>
+        <button class="ai-tab" data-tour="cockpit">Chat Cards &amp; Local Cockpit</button>
+        <button class="ai-tab" data-tour="proof">79-Day Real-World Proof</button>
+      </div>
+
+      <div class="tour-pane active" id="tour-engine">
+        <div class="tour-grid-2">
+          <div class="visual-card" data-zoom="assets/brand-automation.jpg">
+            <img src="assets/brand-automation.jpg" alt="End-to-End Autonomous Removal Engine">
+            <div class="visual-cap"><strong>End-to-End Autonomous Pipeline:</strong> Multi-engine discovery, direct first-party opt-outs, inbox verification, legal clocks, live 404 rechecks, and 90-day re-list watch.</div>
+          </div>
+          <div class="visual-card" data-zoom="assets/brand-reply-loop.jpg">
+            <img src="assets/brand-reply-loop.jpg" alt="10-class broker reply engine and link domain verifier">
+            <div class="visual-cap"><strong>Smart 10-Class Reply Loop:</strong> Reads broker replies, blocks spoofed verification links, refuses to auto-send government IDs, and treats "removed" as a claim until verified missing.</div>
+          </div>
+        </div>
+        <div class="visual-card tour-wide" data-zoom="assets/svg-escalation-flow.svg" style="background:#070d18;padding:12px">
+          <img src="assets/svg-escalation-flow.svg" alt="5-stage escalation ladder from free opt-out to regulator complaint packet" style="aspect-ratio:auto">
+        </div>
+      </div>
+
+      <div class="tour-pane" id="tour-legal">
+        <div class="tour-grid-3">
+          <div class="visual-card" data-zoom="assets/brand-legal-shield.jpg">
+            <img src="assets/brand-legal-shield.jpg" alt="California DROP 600+ brokers and 20 US state privacy law packs">
+            <div class="visual-cap"><strong>Real Legal Teeth:</strong> CA DROP (600+ brokers) first, 20 US state law packs with federal holiday math, plus GDPR, UK, PIPEDA, and APPs.</div>
+          </div>
+          <div class="visual-card" data-zoom="assets/brand-local-vault.jpg">
+            <img src="assets/brand-local-vault.jpg" alt="Zero cloud dossier local chmod 600 SQLite legal vault">
+            <div class="visual-cap"><strong>Zero Cloud Dossier:</strong> Private <code>chmod 600</code> SQLite ledger outside git, zero telemetry, zero stored passwords, loopback-only dashboard.</div>
+          </div>
+          <div class="visual-card" data-zoom="assets/brand-ai-hosts.jpg">
+            <img src="assets/brand-ai-hosts.jpg" alt="Runs inside Grok Bot, Claude Code, Codex, Cursor, ChatGPT, OpenClaw">
+            <div class="visual-cap"><strong>Works in Your Own AI:</strong> Runs natively inside Grok Bot, Claude Code, Cursor, Codex, ChatGPT, or any agent that can read a repo.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tour-pane" id="tour-cockpit">
+        <div class="tour-grid-2" style="margin-bottom:16px">
+          <div class="visual-card" data-zoom="assets/brand-chat-cards.jpg">
+            <img src="assets/brand-chat-cards.jpg" alt="Chat-first privacy-safe status cards">
+            <div class="visual-cap"><strong>Chat-First Status Cards:</strong> Prints vendor names, statuses, counts, and relative due dates only. Never leaks addresses, phones, emails, or URLs.</div>
+          </div>
+          <div class="visual-card" data-zoom="assets/status-card-live-dark.png" style="background:#070b12">
+            <img src="assets/status-card-live-dark.png" alt="Live built-in zero-dependency stdlib dark PNG status card" style="object-fit:contain;background:#070b12;padding:12px">
+            <div class="visual-cap"><strong>Built-In Stdlib PNG Renderer:</strong> Generated live with zero Pillow dependency (`struct` + `zlib` 5x7 bitmap font) and strict PII redaction.</div>
+          </div>
+        </div>
+        <div class="tour-grid-3">
+          <div class="visual-card" data-zoom="dashboard.png">
+            <img src="dashboard.png" alt="Redesigned Obsidian Vault local dashboard screenshot">
+            <div class="visual-cap"><strong>Local Cockpit (`127.0.0.1:8765`):</strong> Optional read-only household progress view, WCAG AA verified.</div>
+          </div>
+          <div class="visual-card" data-zoom="roster.png">
+            <img src="roster.png" alt="Household Roster view for up to 12 family members">
+            <div class="visual-cap"><strong>Household Roster:</strong> Manage aliases, phones, allowlisted `keep_host` pages, and per-person consent.</div>
+          </div>
+          <div class="visual-card" data-zoom="settings.png">
+            <img src="settings.png" alt="Household cadence and anonymity settings view">
+            <div class="visual-cap"><strong>Routine Settings:</strong> Weekly scan cadence, anonymity mode, timezone, and pause switch.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tour-pane" id="tour-proof">
+        <div class="card glow proof-split">
+          <div class="visual-card" data-zoom="assets/infographic.png" style="background:#060c14">
+            <img src="assets/infographic.png" alt="Nick Newsom's real 79-day results: 12 brokers confirmed gone, 20+ requests, 1,300+ checks, $0 paid" style="aspect-ratio:auto">
+          </div>
+          <div>
+            <span class="eyebrow" style="margin-bottom:12px">Verified 79-Day Real-World Proof</span>
+            <h3 style="margin:0 0 12px;font-size:28px;line-height:1.15">12 Major Brokers Confirmed Gone. 1,300+ Checks. $0 Paid.</h3>
+            <p style="color:var(--ink-soft);margin:0 0 16px">Creator Nick Newsom (<a href="https://x.com/Ask_Nick" target="_blank" rel="noopener" style="color:var(--sky)">@Ask_Nick</a>) ran this exact playbook on his own real data for 79 days before releasing it free to the world. Whitepages, MyLife, Spokeo, Intelius, TruthFinder, and more all came down with zero subscription paid.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <a class="btn btn-em btn-sm" href="https://x.com/Ask_Nick/status/2121282617408700478" target="_blank" rel="noopener">Read Nick's Thread on X &nearr;</a>
+              <a class="btn btn-ghost btn-sm" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">Inspect the Repo &nearr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. EXPERT & ENGINEER SESSION -->
+  <section id="experts" class="band" data-explore="6">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow sky">Expert &amp; Engineer Briefing · Zero Dependencies</span>
+        <h2 class="sec-title">Pop the Hood: Built for Auditability &amp; Real Proof</h2>
+        <p class="sec-sub">Everything engineers, security practitioners, IT admins, and open-source contributors need to know about what this is, who it is for, why it exists, and how to run it locally.</p>
+      </div>
+
+      <div class="expert-pillars">
+        <div class="pillar">
+          <h3>01 · What It Is</h3>
+          <p>An Apache-2.0, zero-dependency, <strong>9,388-line Python stdlib + 16-table SQLite</strong> operations skill and deterministic CLI (<code>scripts/ryd.py</code>, 25 strict verbs). Any AI coding agent reads <code>AGENTS.md</code> and <code>SKILL.md</code> and executes disciplined, auditable takedown passes against a private <code>chmod 600</code> ledger stored strictly outside git.</p>
+        </div>
+        <div class="pillar sky">
+          <h3>02 · Who It's For</h3>
+          <p>Privacy-conscious engineers, security teams, homelabbers, families tired of recurring $129-$250/yr deletion bills, and technical helpers protecting parents, spouses, kids, and friends (up to 12 people per household roster with strict consent and intake gates).</p>
+        </div>
+        <div class="pillar gold">
+          <h3>03 · What It's About</h3>
+          <p>Direct first-party enforcement: California DROP (600+ brokers) first, 20 versioned US state privacy-law packs with federal-holiday business-day math from receipt date, EU/UK GDPR, PIPEDA, and APPs, SHA-256 archived demand letters, 10-class reply classification, anti-phishing domain link checks, real 404 rechecks, and 90-day re-list watch clocks. <em>(Operations playbook, not legal advice.)</em></p>
+        </div>
+        <div class="pillar violet">
+          <h3>04 · Why You Would Use It</h3>
+          <p><strong>$0 forever</strong>, zero third-party pip dependencies, zero cloud dossier, zero structural conflict of interest, <strong>741 passing QA tests</strong> across Python 3.10 to 3.13 + headless Chromium smoke checks, formula-neutralized CSV evidence exports for regulators or attorneys, and full source control on GitHub.</p>
+        </div>
+      </div>
+
+      <div class="expert-grid">
+        <div class="terminal">
+          <div class="term-bar">
+            <div class="term-dots"><i></i><i></i><i></i></div>
+            <div class="term-tabs" id="cliTabs">
+              <button class="ttab active" data-cli="init">1. Clone &amp; Init</button>
+              <button class="ttab" data-cli="family">2. Family &amp; Laws</button>
+              <button class="ttab" data-cli="reply">3. Reply &amp; Verify</button>
+              <button class="ttab" data-cli="qa">4. Cards &amp; QA</button>
+            </div>
+          </div>
+          <pre class="term-code" id="cliCode"></pre>
+          <div class="term-foot">
+            <span style="font:600 11.5px/1 var(--mono);color:var(--muted)">Workspace stays OUTSIDE the git clone (chmod 700 / 600)</span>
+            <button type="button" class="btn btn-sky btn-sm" id="copyCliBtn">Copy Commands</button>
+          </div>
+        </div>
+
+        <div class="arch-list">
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/scripts/ryd.py" target="_blank" rel="noopener">
+            <div><code>scripts/ryd.py</code><small>25 CLI verbs, consent gates, loopback dashboard, exports</small></div>
+            <span class="arch-lines">4,524 L &nearr;</span>
+          </a>
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/scripts/ryd_reply.py" target="_blank" rel="noopener">
+            <div><code>scripts/ryd_reply.py</code><small>10-class reply classifier, anti-phishing link guard, escalations</small></div>
+            <span class="arch-lines">2,679 L &nearr;</span>
+          </a>
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/scripts/ryd_laws.py" target="_blank" rel="noopener">
+            <div><code>scripts/ryd_laws.py</code><small>20 US state packs, holiday business-day clocks, SHA-256 letters</small></div>
+            <span class="arch-lines">857 L &nearr;</span>
+          </a>
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/scripts/ryd_report.py" target="_blank" rel="noopener">
+            <div><code>scripts/ryd_report.py</code><small>Stdlib PNG status cards (no Pillow) + strict PII redaction</small></div>
+            <span class="arch-lines">738 L &nearr;</span>
+          </a>
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/scripts/schema.sql" target="_blank" rel="noopener">
+            <div><code>scripts/schema.sql</code><small>16-table SQLite legal evidence &amp; chronology ledger</small></div>
+            <span class="arch-lines">341 L &nearr;</span>
+          </a>
+          <a class="arch-item" href="https://github.com/k7cfo/remove-your-data/blob/master/SKILL.md" target="_blank" rel="noopener">
+            <div><code>SKILL.md &amp; AGENTS.md</code><small>Full operations playbook, hand-holding protocol &amp; field notes</small></div>
+            <span class="arch-lines">Playbook &nearr;</span>
+          </a>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+            <a class="btn btn-em btn-sm" style="flex:1" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">Open Full GitHub Repo &nearr;</a>
+            <a class="btn btn-gold btn-sm" href="press-kit.html">Code Autopsy &amp; Press Kit</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. CREATOR, PRESS KIT & FINAL QR BANNER -->
+  <section id="press" class="band compact">
+    <div class="wrap">
+      <div class="creator-grid">
+        <div class="card glow">
+          <span class="eyebrow" style="margin-bottom:10px">About the Creator</span>
+          <h3 style="margin:0 0 8px;font-size:24px">Created by Nick Newsom (<a href="https://x.com/Ask_Nick" target="_blank" rel="noopener" style="color:var(--em-bright);text-decoration:none">@Ask_Nick</a> / <a href="https://github.com/k7cfo" target="_blank" rel="noopener" style="color:var(--sky);text-decoration:none">@k7cfo</a>)</h3>
+          <p style="margin:0 0 12px;color:var(--ink-soft);font-size:14.5px">Telecom entrepreneur who founded cloud communications platform Ytel in Orange County, California (serving as CEO through its December 2025 merger/acquisition with SharpenCX), Orange County Business Journal Innovator of the Year, Forbes Technology Council contributor, and a 33+ year licensed FCC amateur radio operator (<code>K7CFO</code>).</p>
+          <p style="margin:0;color:var(--muted);font-size:13.8px">Instead of turning consumer privacy fear into another $149/yr product, Nick released <strong>remove-your-data</strong> under <strong>Apache-2.0 at $0 forever</strong> so everyday families can take their personal info back.</p>
+        </div>
+
+        <div class="card glow" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px">
+          <div>
+            <span class="eyebrow gold" style="margin-bottom:10px">Share With Friends, Family &amp; Press</span>
+            <h3 style="margin:0 0 8px;font-size:24px">Interactive Launch Press Kit</h3>
+            <p style="margin:0;color:var(--ink-soft);font-size:14.5px">Open the interactive 5-tab marketing packet for one-click X threads, brand-clean `$0 Forever` graphics, global law tables, the deep code autopsy, and downloadable video/audio files.</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <a class="btn btn-gold btn-sm" href="press-kit.html">Open 5-Tab Press Kit</a>
+            <a class="btn btn-sky btn-sm" href="watch-feature.html">Watch 11.5-Min Feature</a>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">Star on GitHub &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="qr-banner-wrap">
+        <img src="assets/svg-qr-launch.svg" alt="Scannable QR launch strip: Left QR opens Grok Bot, Right QR opens remove-your-data on GitHub">
+      </div>
+
+      <div class="visual-card" data-zoom="assets/brand-footer-cta.jpg">
+        <img src="assets/brand-footer-cta.jpg" alt="Your privacy should never be a subscription. 100% Free, Always Free, $0 Forever. Open Source Apache-2.0 created by Nick Newsom (@k7cfo)." style="aspect-ratio:auto">
+      </div>
+    </div>
+  </section>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p style="margin:0 0 8px">
+        <strong style="color:#fff">REMOVE YOUR DATA</strong> · $0 Forever · Open Source
+        <a href="https://github.com/k7cfo/remove-your-data/blob/master/LICENSE" target="_blank" rel="noopener">Apache-2.0</a> ·
+        Created by <a href="https://github.com/k7cfo" target="_blank" rel="noopener">Nick Newsom (@k7cfo / @Ask_Nick)</a> ·
+        Operations playbook, not legal advice.
+      </p>
+      <p style="margin:0">
+        <a href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">GitHub Repository</a> ·
+        <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">1-Click Grok Bot</a> ·
+        <a href="watch-feature.html">11.5-Min Walkthrough</a> ·
+        <a href="press-kit.html">Launch Press Kit</a> ·
+        <a href="PRIVACY.md">Privacy Audit</a> ·
+        Zero trackers, zero cookies, zero telemetry.
+      </p>
+    </div>
+  </footer>
+</div>
+
+<!-- FLOATING EXPLORATION HUD (left) & QUICK LAUNCH (right) -->
+<div class="hud-left" aria-live="polite">
+  <div class="hud-dots" id="hudDots">
+    <i class="seen"></i><i></i><i></i><i></i><i></i><i></i><i></i>
+  </div>
+  <span>Explored <b id="hudCount" style="color:var(--em-bright)">1</b> of 7</span>
+</div>
+
+<a class="hud-right" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">
+  <span class="dot"></span>
+  <span>1-Click Grok Bot (Free)</span>
+</a>
+
+<!-- FULLSCREEN LIGHTBOX -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Expanded preview">
+  <img id="lightboxImg" src="" alt="">
+</div>
+
+<script>
+(function () {
+  /* =========================================================================
+     1. LIVING INTERACTIVE PRIVACY SHIELD MESH CANVAS
+     ========================================================================= */
+  const canvas = document.getElementById('mesh');
+  const ctx = canvas.getContext('2d');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let mouse = { x: -9999, y: -9999 };
+  let purgedTotal = 0;
+  const purgeEl = document.getElementById('purgeCount');
+
+  const nodes = [];
+  const sparks = [];
+  const streaks = [];
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function seedNodes() {
+    nodes.length = 0;
+    const count = Math.min(68, Math.max(32, Math.floor((W * H) / 22000)));
+    for (let i = 0; i < count; i++) {
+      const isBroker = i < 12;
+      let nx = Math.random() * W;
+      let ny = Math.random() * H;
+      if (isBroker) {
+        // Spawn broker dots near outer ring so center headline stays razor sharp
+        const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.4;
+        const radX = W * (0.34 + Math.random() * 0.14);
+        const radY = H * (0.32 + Math.random() * 0.16);
+        nx = W * 0.5 + Math.cos(angle) * radX;
+        ny = H * 0.5 + Math.sin(angle) * radY;
+      }
+      nodes.push({
+        x: nx,
+        y: ny,
+        vx: (Math.random() - 0.5) * (isBroker ? 0.35 : 0.22),
+        vy: (Math.random() - 0.5) * (isBroker ? 0.35 : 0.22),
+        r: isBroker ? 4.4 : (Math.random() * 1.9 + 1.1),
+        broker: isBroker,
+        hue: isBroker ? 'coral' : (i % 3 === 0 ? 'em' : (i % 3 === 1 ? 'sky' : 'white')),
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function burst(x, y, color) {
+    for (let i = 0; i < 18; i++) {
+      const a = (Math.PI * 2 * i) / 18 + Math.random() * 0.2;
+      const spd = 1.4 + Math.random() * 3.4;
+      sparks.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 1, color });
+    }
+  }
+
+  function purgeNode(n) {
+    n.broker = false;
+    n.hue = 'em';
+    n.r = 2.6;
+    purgedTotal++;
+    if (purgeEl) purgeEl.textContent = String(purgedTotal);
+    burst(n.x, n.y, '#00f5a0');
+    setTimeout(() => {
+      // Respawn a fresh broker node on the outer edge so the mesh stays playful
+      n.broker = true;
+      n.hue = 'coral';
+      n.r = 4.4;
+      n.x = Math.random() < 0.5 ? 20 : W - 20;
+      n.y = Math.random() * H;
+    }, 9000);
+  }
+
+  canvas.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  canvas.addEventListener('pointerleave', () => { mouse.x = -9999; mouse.y = -9999; });
+  canvas.addEventListener('click', (e) => {
+    const cx = e.clientX, cy = e.clientY;
+    for (const n of nodes) {
+      if (n.broker && Math.hypot(n.x - cx, n.y - cy) < 26) {
+        purgeNode(n);
+        return;
+      }
+    }
+    burst(cx, cy, '#38bdf8');
+  });
+
+  document.getElementById('purgeAllBtn').addEventListener('click', () => {
+    nodes.forEach((n) => { if (n.broker) purgeNode(n); });
+  });
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const t = performance.now() * 0.001;
+
+    // Subtle radial shield rings centered behind hero
+    const cx = W * 0.5, cy = H * 0.42;
+    ctx.save();
+    for (let r = 160; r <= 540; r += 125) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.045)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Update & connect nodes
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      if (!reduceMotion) {
+        a.x += a.vx;
+        a.y += a.vy;
+        if (a.x < -10) a.x = W + 10;
+        if (a.x > W + 10) a.x = -10;
+        if (a.y < -10) a.y = H + 10;
+        if (a.y > H + 10) a.y = -10;
+        const dx = mouse.x - a.x, dy = mouse.y - a.y, dist = Math.hypot(dx, dy);
+        if (dist < 170 && dist > 1) {
+          a.x += (dx / dist) * 0.16;
+          a.y += (dy / dist) * 0.16;
+        }
+      }
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < 155) {
+          const alpha = (1 - d / 155) * 0.16;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = (a.broker || b.broker)
+            ? `rgba(251, 113, 133, ${alpha * 0.9})`
+            : `rgba(52, 211, 153, ${alpha})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Draw nodes
+    for (const n of nodes) {
+      const glow = 0.65 + 0.35 * Math.sin(t * 2.2 + n.phase);
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      if (n.broker) {
+        ctx.fillStyle = `rgba(251, 113, 133, ${0.7 + 0.3 * glow})`;
+        ctx.shadowColor = '#fb7185';
+        ctx.shadowBlur = 14;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r + 5 + glow * 4, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(251, 113, 133, ${0.28 * glow})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = n.hue === 'em'
+          ? `rgba(0, 245, 160, ${0.45 + 0.4 * glow})`
+          : n.hue === 'sky'
+          ? `rgba(56, 189, 248, ${0.4 + 0.35 * glow})`
+          : `rgba(226, 232, 240, ${0.35 + 0.35 * glow})`;
+        ctx.fill();
+      }
+    }
+
+    // Occasional soft shooting light streaks
+    if (!reduceMotion && Math.random() < 0.018 && streaks.length < 4) {
+      streaks.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.65,
+        vx: (Math.random() < 0.5 ? 1 : -1) * (4 + Math.random() * 3),
+        vy: 1.8 + Math.random() * 1.5,
+        life: 1,
+      });
+    }
+    for (let i = streaks.length - 1; i >= 0; i--) {
+      const s = streaks[i];
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.vx * 8, s.y - s.vy * 8);
+      ctx.strokeStyle = `rgba(0, 245, 160, ${s.life * 0.38})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      s.x += s.vx; s.y += s.vy; s.life -= 0.025;
+      if (s.life <= 0) streaks.splice(i, 1);
+    }
+
+    // Purge particle sparks
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.2 * p.life, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      p.x += p.vx; p.y += p.vy; p.vx *= 0.96; p.vy *= 0.96; p.life -= 0.032;
+      if (p.life <= 0) sparks.splice(i, 1);
+    }
+
+    if (!reduceMotion) requestAnimationFrame(draw);
+  }
+
+  resize();
+  seedNodes();
+  draw();
+  window.addEventListener('resize', () => { resize(); seedNodes(); if (reduceMotion) draw(); });
+
+  /* =========================================================================
+     2. INTERACTIVE FAMILY SAVINGS CALCULATOR
+     ========================================================================= */
+  const famSlider = document.getElementById('famSlider');
+  const famCount = document.getElementById('famCount');
+  const famWord = document.getElementById('famWord');
+  const paidYr = document.getElementById('paidYr');
+  const paid5 = document.getElementById('paid5');
+  const savingsLine = document.getElementById('savingsLine');
+
+  function updateCalc() {
+    const n = parseInt(famSlider.value, 10);
+    // Conservative benchmark: $129/yr for 1 adult, ~$100/yr each extra person across typical family plans
+    const yr = n === 1 ? 129 : 129 + (n - 1) * 100;
+    const five = yr * 5;
+    famCount.textContent = String(n);
+    famWord.textContent = n === 1 ? 'person (just you)' : 'people';
+    paidYr.textContent = '$' + yr.toLocaleString() + '/yr';
+    paid5.textContent = '$' + five.toLocaleString();
+    savingsLine.textContent = 'You keep ~$' + five.toLocaleString() + ' over 5 years protecting ' + n + (n === 1 ? ' person' : ' people') + ', with $0 ever billed.';
+  }
+  famSlider.addEventListener('input', updateCalc);
+  updateCalc();
+
+  /* =========================================================================
+     3. BEGINNER AI PICKER & ONE-CLICK COPY-PASTE STUDIO
+     ========================================================================= */
+  const AI_GUIDES = {
+    grok: {
+      label: 'GROK BOT STARTER MESSAGE (ZERO INSTALLS)',
+      btnText: 'Open 1-Click Grok Bot \u2197',
+      btnUrl: 'https://x.ai/bot/zDwvcgFqUS8825GmUGg7F',
+      steps: [
+        ['Tap the Grok Bot Link (or Scan the QR Code)', 'No app setup or terminal commands. Opens directly on your phone or desktop browser for free.'],
+        ['Paste the Friendly Starter Message', 'Grok immediately greets you in plain English and asks strictly ONE easy question at a time.'],
+        ['Relax While It Works & Protects Your Family', 'It automates every step it can, coaches you past any CAPTCHA or phone call, warns against fake upsells, and asks if you want to clean up your spouse, kids, or parents too.'],
+      ],
+      prompt: 'Help me remove my personal information from data brokers and people-search sites. Walk me through this one simple question at a time, and let me add my family members after we finish my info.',
+    },
+    chatgpt: {
+      label: 'CHATGPT COPY-PASTE STARTER PROMPT',
+      btnText: 'View GitHub Repo \u2197',
+      btnUrl: 'https://github.com/k7cfo/remove-your-data',
+      steps: [
+        ['Open a New Chat in ChatGPT', 'Works on the free or paid ChatGPT web or mobile app. Zero software installation required.'],
+        ['Paste the Prompt Below (Includes the GitHub Link)', 'ChatGPT reads the free open-source playbook directly from GitHub and switches into warm 1-by-1 hand-holding mode.'],
+        ['Save Your Check-Back Note at the End', 'It gives you a short, zero-PII "Save to Notes" progress block and an exact phone reminder date so you stay in control.'],
+      ],
+      prompt: 'Read and follow the remove-your-data playbook from https://github.com/k7cfo/remove-your-data (start with AGENTS.md, then SKILL.md). Help me remove my personal info from data brokers and people-search sites. Ask me one plain-English question at a time, and after my info is done ask if I want to clean up my family too.',
+    },
+    claude: {
+      label: 'CLAUDE / CLAUDE CODE COPY-PASTE STARTER PROMPT',
+      btnText: 'View GitHub Repo \u2197',
+      btnUrl: 'https://github.com/k7cfo/remove-your-data',
+      steps: [
+        ['Open Claude (Web/Desktop) or Claude Code', 'In Claude Code, it can even run the built-in local SQLite vault, status card generator, and automated rechecks automatically.'],
+        ['Paste the One-Line Prompt Below', 'Claude reads AGENTS.md and SKILL.md, keeps all your personal data strictly outside git, and starts a warm 1-question interview.'],
+        ['Watch It Automate & Track Every Legal Clock', 'Claude runs searches, files opt-outs, classifies broker replies, tracks statutory deadlines, and shows you clean redacted status cards in chat.'],
+      ],
+      prompt: 'Clone or read https://github.com/k7cfo/remove-your-data and follow AGENTS.md then SKILL.md. Set up a private workspace OUTSIDE the git folder at $HOME/privacy-takedown and walk me through removing my data (and my family) one plain-English question at a time.',
+    },
+    other: {
+      label: 'CURSOR / CODEX / OPENCLAW / ANY AI PROMPT',
+      btnText: 'Open GitHub Repo \u2197',
+      btnUrl: 'https://github.com/k7cfo/remove-your-data',
+      steps: [
+        ['Open Any AI Agent You Already Use', 'Works inside Cursor, OpenAI Codex, OpenClaw, Windsurf, Gemini, or any agent that can read a GitHub repo.'],
+        ['Paste the Starter Prompt Below', 'This repository IS the skill. Your agent detects what tools it has automatically without asking you to install anything extra.'],
+        ['Automate Everything, Hand-Hold the Rest', 'Your agent files what it can, alerts you with WAITING ON YOU coaching for human steps, and resumes automatically when you say "done".'],
+      ],
+      prompt: 'Load the remove-your-data skill from https://github.com/k7cfo/remove-your-data. Follow AGENTS.md and SKILL.md strictly: create the workspace outside the git repo, greet me in plain English, ask one intake question per turn, offer to clean up family members too, automate everything possible, and hold my hand on any manual steps.',
+    },
+  };
+
+  const stepsEl = document.getElementById('beginnerSteps');
+  const promptLabel = document.getElementById('promptLabel');
+  const promptText = document.getElementById('promptText');
+  const promptActionLink = document.getElementById('promptActionLink');
+  const copyPromptBtn = document.getElementById('copyPromptBtn');
+
+  function renderAi(key) {
+    const cfg = AI_GUIDES[key];
+    promptLabel.textContent = cfg.label;
+    promptText.textContent = cfg.prompt;
+    promptActionLink.textContent = cfg.btnText;
+    promptActionLink.href = cfg.btnUrl;
+    stepsEl.innerHTML = cfg.steps.map((s, idx) =>
+      `<div class="bstep"><div class="bstep-num">${idx + 1}</div><div><h4>${s[0]}</h4><p>${s[1]}</p></div></div>`
+    ).join('');
+    copyPromptBtn.textContent = 'COPY PASTE-READY STARTER PROMPT';
+    copyPromptBtn.classList.remove('copied');
+  }
+
+  document.querySelectorAll('#beginners .ai-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#beginners .ai-tab').forEach((b) => { b.classList.remove('active'); b.setAttribute('aria-selected', 'false'); });
+      btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
+      renderAi(btn.dataset.ai);
+    });
+  });
+  renderAi('grok');
+
+  copyPromptBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(promptText.textContent).then(() => {
+      copyPromptBtn.textContent = 'COPIED TO CLIPBOARD! PASTE INTO YOUR AI NOW';
+      copyPromptBtn.classList.add('copied');
+      setTimeout(() => {
+        copyPromptBtn.textContent = 'COPY PASTE-READY STARTER PROMPT';
+        copyPromptBtn.classList.remove('copied');
+      }, 2400);
+    });
+  });
+
+  /* =========================================================================
+     4. LIVE INTERACTIVE DATA BROKER TAKEDOWN DIRECTORY (FROM STATUS.md)
+     ========================================================================= */
+  const BROKERS = [
+    { name: 'Spokeo', cat: 'people', status: 'verified', method: 'Official /optout + email verify', note: 'Paste exact profile URL + consumer inbox. Drop window often 24-48h; privacy@ fallback.' },
+    { name: 'Whitepages', cat: 'people', status: 'handhold', method: 'Suppression form + 4-digit phone call', note: 'Guides you past Silence Unknown Callers and handles extra profiles from old addresses.' },
+    { name: 'Whitepages Property Intel', cat: 'people', status: 'handhold', method: 'privacyrequest@ Zendesk escalation', note: 'Separate product from people profiles. Tracks partial scrubs and CCPA/CPRA follow-ups.' },
+    { name: 'PeopleConnect (4-in-1 Family)', cat: 'family', status: 'verified', method: 'Single suppression.peopleconnect.us', note: 'One suppression covers Intelius, TruthFinder, Instant Checkmate, and US Search together.' },
+    { name: 'BeenVerified', cat: 'people', status: 'handhold', method: '/svc/optout/search/ + email verify', note: 'Updated path tracked live. Confirms removal on exact public profile URL.' },
+    { name: 'TruePeopleSearch', cat: 'people', status: 'handhold', method: '/removal (.com + .net tracked)', note: 'Handles both .com and .net hosts plus Google Form hand-holding where required.' },
+    { name: 'FastPeopleSearch', cat: 'people', status: 'handhold', method: '/removal + live page recheck', note: 'Never trusts "processed (no records)" emails blindly; verifies exact URL dropped.' },
+    { name: 'FastBackgroundCheck', cat: 'people', status: 'handhold', method: '/opt-out + USPhoneBook cascade check', note: 'Checks USPhoneBook cascade first before running captcha flow; sweeps relative phone pages.' },
+    { name: 'CyberBackgroundChecks', cat: 'people', status: 'handhold', method: '/removal (1-try Turnstile guard)', note: 'Single clean attempt without looping Turnstile; tracks household detail rules.' },
+    { name: 'Radaris', cat: 'people', status: 'handhold', method: '/control/privacy + email verify', note: 'Rechecks both name-index and regional mirror URLs until cleanly gone.' },
+    { name: 'MyLife', cat: 'people', status: 'handhold', method: '/privacyrequest + support ticket watch', note: 'Tracks 3-5 day purge window and clears lingering name-list index cards.' },
+    { name: 'USPhoneBook', cat: 'people', status: 'handhold', method: '/removal + multi-page index verify', note: 'Updated removal path; checks every name-index ?page=N and FastBackgroundCheck cascade.' },
+    { name: 'PeopleFinders', cat: 'people', status: 'handhold', method: '/opt-out + browser hand-hold', note: 'Logs Turnstile blocks cleanly without looping and guides residential completion.' },
+    { name: 'Nuwber', cat: 'people', status: 'handhold', method: '/optout official form', note: 'Direct first-party opt-out with post-window live URL verification.' },
+    { name: 'ThatsThem', cat: 'people', status: 'handhold', method: '/optout official form', note: 'First-party opt-out plus 90-day re-list watch clock after removal.' },
+    { name: 'ContactOut', cat: 'people', status: 'verified', method: '/optout + support@ fallback', note: 'CA-registered B2B finder; strips home phone/email from profile and FAQ pages.' },
+    { name: 'SmartBackgroundChecks', cat: 'people', status: 'verified', method: '/remove + email verify', note: 'Confirmed live HTTP 200 opt-out path with automated email verification flow.' },
+    { name: 'InfoTracer', cat: 'people', status: 'verified', method: '/optout/ + email verify', note: 'Confirmed live HTTP 200 opt-out path; typical removal in 24-48h.' },
+    { name: 'SocialCatfish', cat: 'people', status: 'verified', method: '/opt-out/ + ccparequest@ fallback', note: 'Confirmed live HTTP 200 opt-out flow with written fallback support.' },
+    { name: 'PeopleSmart', cat: 'people', status: 'handhold', method: '/svc/optout/search/ + privacy@', note: 'Tracks updated redirect path with direct privacy email fallback.' },
+    { name: 'SearchPeopleFree', cat: 'people', status: 'handhold', method: '/opt-out official form', note: 'Direct browser-guided removal with live post-window recheck.' },
+    { name: 'PeopleSearchNow', cat: 'people', status: 'handhold', method: '/opt-out official form', note: 'Direct removal filing plus 90-day re-list monitoring.' },
+    { name: 'CheckPeople', cat: 'people', status: 'handhold', method: '/do-not-sell-info + support@', note: 'Tracks 48h Cloudflare lag after written expunge confirmation without redundant refiles.' },
+    { name: 'National Public Data', cat: 'people', status: 'handhold', method: '/optout.html + support@ fallback', note: 'Targets unique /people/ URLs cleanly with 1-try Turnstile guard and support fallback.' },
+    { name: 'ClustrMaps', cat: 'people', status: 'handhold', method: 'Official privacy opt-out', note: 'Targets published home address and map resident listings.' },
+    { name: 'FamilyTreeNow', cat: 'people', status: 'handhold', method: 'Official privacy opt-out', note: 'Removes linked relative trees, past addresses, and age records.' },
+    { name: 'Sync.me', cat: 'people', status: 'handhold', method: 'Reverse-phone opt-out', note: 'Distinguishes real matches from Unknown/misparsed false positives automatically.' },
+    { name: 'Addresses.com / AnyWho / 411', cat: 'people', status: 'handhold', method: 'Directory opt-outs', note: 'Sweeps legacy phone-book and address directory leftovers.' },
+    { name: 'LexisNexis People Search', cat: 'upstream', status: 'verified', method: 'consumer.risk.lexisnexis.com/opt', note: 'Verified upstream public-records suppression (separate from credit freeze).' },
+    { name: 'HubSpot (Clearbit Dataset)', cat: 'upstream', status: 'verified', method: 'HubSpot Privacy Preferences', note: 'Replaces dead Clearbit /opt-out to delete data from HubSpot commercial datasets.' },
+    { name: 'Acxiom', cat: 'upstream', status: 'handhold', method: 'acxiom.com/optout/', note: 'Upstream marketing data broker opt-out with guided verification.' },
+    { name: 'ZoomInfo', cat: 'upstream', status: 'handhold', method: 'privacy.zoominfo.com', note: 'B2B contact directory removal via email verification.' },
+    { name: 'California DROP (600+ Brokers)', cat: 'registry', status: 'registry', method: 'privacy.ca.gov/drop/ (1 request)', note: 'California residents run DROP FIRST: one verified filing covers 600+ registered brokers with 45d/90d clocks.' },
+    { name: 'TX / OR / VT Broker Registries', cat: 'registry', status: 'registry', method: 'State registry lookup + statutory clock', note: 'Pairs official state registries with our 20 versioned US state privacy-law packs.' },
+    { name: 'Google Results About You', cat: 'search', status: 'handhold', method: 'SERP failsafe (after source drops)', note: 'Hides cached personal-info snippets in Google search once source pages are 404.' },
+    { name: 'Bing Content Removal', cat: 'search', status: 'handhold', method: 'Webmaster Tools (feeds Yahoo/DDG)', note: 'Clears lingering cached snippets across Bing, Yahoo, Ecosia, and DuckDuckGo.' },
+    { name: 'Open Data USA', cat: 'defunct', status: 'defunct', method: 'Auto-skipped (origin parked / no MX)', note: 'Automatically skipped by dead-urls guard so your AI never wastes time looping.' },
+    { name: 'PublicDataUSA', cat: 'defunct', status: 'defunct', method: 'Auto-skipped (no DNS record)', note: 'Confirmed defunct; automatically bypassed during sweeps.' },
+    { name: 'PeekYou', cat: 'defunct', status: 'defunct', method: 'Auto-skipped (court notice / no form)', note: 'Domain updated with no opt-out form; auto-skipped cleanly.' },
+    { name: 'Clearbit (/opt-out)', cat: 'defunct', status: 'defunct', method: 'Auto-routed to HubSpot', note: 'Old Clearbit path is 404; automatically redirects workflow to HubSpot dataset deletion.' },
+  ];
+
+  const grid = document.getElementById('brokerGrid');
+  const searchIn = document.getElementById('brokerSearch');
+  const summaryEl = document.getElementById('brokerSummary');
+  let activeCat = 'all';
+
+  document.getElementById('cntAll').textContent = String(BROKERS.length);
+  document.getElementById('cntPeople').textContent = String(BROKERS.filter((b) => b.cat === 'people').length);
+
+  function statusMeta(st) {
+    if (st === 'verified') return ['verified', 'Verified 200'];
+    if (st === 'registry') return ['registry', '600+ / Legal'];
+    if (st === 'defunct') return ['defunct', 'Auto-Skip'];
+    return ['handhold', 'Guided Opt-Out'];
+  }
+
+  function renderBrokers() {
+    const q = (searchIn.value || '').trim().toLowerCase();
+    const rows = BROKERS.filter((b) => {
+      if (activeCat !== 'all' && b.cat !== activeCat) return false;
+      if (!q) return true;
+      return (b.name + ' ' + b.method + ' ' + b.note).toLowerCase().includes(q);
+    });
+    grid.innerHTML = rows.map((b, i) => {
+      const [cls, lab] = statusMeta(b.status);
+      return `<article class="bcard" data-status="${b.status}" data-idx="${i}">
+        <div class="bcard-top"><h4>${b.name}</h4><span class="bpill ${cls}">${lab}</span></div>
+        <div class="bmethod">${b.method}</div>
+        <p>${b.note}</p>
+      </article>`;
+    }).join('');
+    summaryEl.textContent = `Showing ${rows.length} of ${BROKERS.length} maintained entries (plus any custom site found, plus EU GDPR / UK / Canada / Australia worldwide).`;
+  }
+
+  document.querySelectorAll('#brokerFilters .fchip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#brokerFilters .fchip').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      activeCat = chip.dataset.cat;
+      renderBrokers();
+    });
+  });
+  searchIn.addEventListener('input', renderBrokers);
+  renderBrokers();
+
+  // Interactive Sweep Simulation
+  let simRunning = false;
+  document.getElementById('simSweepBtn').addEventListener('click', () => {
+    if (simRunning) return;
+    simRunning = true;
+    const btn = document.getElementById('simSweepBtn');
+    const cards = Array.from(grid.querySelectorAll('.bcard')).filter((c) => c.dataset.status !== 'defunct');
+    btn.textContent = 'Sweeping...';
+    cards.forEach((c) => { c.classList.remove('sim-filed', 'sim-gone'); });
+    cards.forEach((card, idx) => {
+      setTimeout(() => {
+        card.classList.add('sim-filed');
+        const pill = card.querySelector('.bpill');
+        pill.className = 'bpill registry';
+        pill.textContent = 'Opt-Out Filed';
+      }, idx * 45);
+      setTimeout(() => {
+        card.classList.remove('sim-filed');
+        card.classList.add('sim-gone');
+        const pill = card.querySelector('.bpill');
+        pill.className = 'bpill gone-live';
+        pill.textContent = '404 Gone · 90d Watch';
+      }, idx * 45 + 650);
+    });
+    setTimeout(() => {
+      btn.textContent = '\u21BB Replay Takedown Preview';
+      simRunning = false;
+    }, cards.length * 45 + 850);
+  });
+
+  /* =========================================================================
+     5. VISUAL TOUR TABS & FULLSCREEN LIGHTBOX
+     ========================================================================= */
+  document.querySelectorAll('#tourTabs .ai-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#tourTabs .ai-tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tour-pane').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tour-' + btn.dataset.tour).classList.add('active');
+    });
+  });
+
+  const lightbox = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  document.querySelectorAll('[data-zoom]').forEach((el) => {
+    el.addEventListener('click', () => {
+      lightboxImg.src = el.dataset.zoom;
+      lightboxImg.alt = el.querySelector('img') ? el.querySelector('img').alt : '';
+      lightbox.classList.add('open');
+    });
+  });
+  lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') lightbox.classList.remove('open'); });
+
+  /* =========================================================================
+     6. EXPERT CLI COMMAND DECK
+     ========================================================================= */
+  const CLI_SNIPPETS = {
+    init: `# Clone the Apache-2.0 repository (zero pip installs needed)
+git clone https://github.com/k7cfo/remove-your-data.git
+cd remove-your-data
+
+# Initialize a private chmod 700 / 600 SQLite vault OUTSIDE the git clone
+export WORKSPACE="$HOME/privacy-takedown"
+python3 scripts/ryd.py init             --workspace "$WORKSPACE"
+python3 scripts/ryd.py add-primary      --workspace "$WORKSPACE" --name "Jane Public" --country US --region GA
+python3 scripts/ryd.py attest-residency --workspace "$WORKSPACE" --person-id 1 --region GA --confirm
+python3 scripts/ryd.py intake-complete  --workspace "$WORKSPACE" --person-id 1`,
+
+    family: `# Add an out-of-state California parent (triggers CA DROP + Pacific clocks)
+python3 scripts/ryd.py add-person   --workspace "$WORKSPACE" --name "George Public" \\
+  --relationship parent --consent authorized_agent --country US --region CA --timezone Pacific
+python3 scripts/ryd.py update-person --workspace "$WORKSPACE" --person-id 2 --drop-filed 1
+
+# Add a minor child with NO email via guardian inbox routing
+python3 scripts/ryd.py add-person   --workspace "$WORKSPACE" --name "Sam Public" \\
+  --relationship child --consent parent_of_minor
+python3 scripts/ryd.py record-filer --workspace "$WORKSPACE" --person-id 3 \\
+  --mode guardian --inbox "jane@example.com"
+
+# Plan and render a SHA-256 archived statutory privacy request
+python3 scripts/ryd.py law-plan     --workspace "$WORKSPACE" --person-id 1 --rights delete,opt_out
+python3 scripts/ryd.py law-request  --workspace "$WORKSPACE" --person-id 1 --controller "Spokeo"`,
+
+    reply: `# Generate per-person search pack (skips keep_host + dead-urls automatically)
+python3 scripts/ryd.py pack        --workspace "$WORKSPACE"
+
+# Log confirmed public listing and record filing
+python3 scripts/ryd.py add-listing --workspace "$WORKSPACE" --person-id 1 --broker Spokeo --url "https://www.spokeo.com/..."
+python3 scripts/ryd.py reply       --workspace "$WORKSPACE" --person-id 1 --broker Spokeo --received 2026-12-04 --filed
+
+# Classify broker email replies (10 deterministic classes + domain-verified link check)
+python3 scripts/ryd.py reply       --workspace "$WORKSPACE" --case-id 1 --file "$WORKSPACE/evidence/reply.eml"
+python3 scripts/ryd.py next        --workspace "$WORKSPACE"
+
+# Confirm true 404 deletion (opens 90-day re-list watch clock automatically)
+python3 scripts/ryd.py recheck     --workspace "$WORKSPACE" --case-id 1 --outcome missing`,
+
+    qa: `# Chat-first privacy-safe recap & built-in stdlib PNG status card (zero Pillow)
+python3 scripts/ryd.py recap      --workspace "$WORKSPACE"
+python3 scripts/ryd.py report     --workspace "$WORKSPACE" --image --theme dark
+python3 scripts/ryd.py export-csv --workspace "$WORKSPACE"
+
+# Optional loopback-only Obsidian Vault cockpit (never exposed off 127.0.0.1)
+python3 scripts/ryd.py serve      --workspace "$WORKSPACE"
+
+# Verify all 21 law packs and run the full stdlib QA suite (741 passing tests)
+python3 scripts/ryd.py law-validate
+python3 -m unittest discover -s tests -q`,
+  };
+
+  const cliCode = document.getElementById('cliCode');
+  const copyCliBtn = document.getElementById('copyCliBtn');
+
+  function renderCli(key) {
+    cliCode.textContent = CLI_SNIPPETS[key];
+    copyCliBtn.textContent = 'Copy Commands';
+  }
+  document.querySelectorAll('#cliTabs .ttab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#cliTabs .ttab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderCli(btn.dataset.cli);
+    });
+  });
+  renderCli('init');
+
+  copyCliBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(cliCode.textContent).then(() => {
+      copyCliBtn.textContent = 'Copied!';
+      setTimeout(() => { copyCliBtn.textContent = 'Copy Commands'; }, 1800);
+    });
+  });
+
+  /* =========================================================================
+     7. BOTTOM EXPLORATION HUD TRACKER
+     ========================================================================= */
+  const seen = new Set([0]);
+  const hudDots = document.querySelectorAll('#hudDots i');
+  const hudCount = document.getElementById('hudCount');
+  const navLinks = document.querySelectorAll('.nav-links a[href^="#"]');
+  const sections = document.querySelectorAll('[data-explore]');
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          const idx = parseInt(entry.target.dataset.explore, 10);
+          seen.add(idx);
+          hudDots.forEach((dot, i) => { if (seen.has(i)) dot.classList.add('seen'); });
+          hudCount.textContent = String(seen.size);
+          const id = entry.target.id;
+          navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
+        }
+      });
+    }, { threshold: 0.28 });
+    sections.forEach((s) => io.observe(s));
+  }
+})();
+</script>
+</body>
+</html>
