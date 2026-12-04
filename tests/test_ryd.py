@@ -527,7 +527,7 @@ class ListingCaseAgreementTests(unittest.TestCase):
         self.assertIn("-> gone", checked.stdout)
         after = self.cli("report", "--no-emoji")
         self.assertEqual(after.returncode, 0, after.stderr)
-        self.assertIn("1 listings: 1 gone.", after.stdout)
+        self.assertIn("1 listing: 1 gone.", after.stdout)
         self.assertIn("1 confirmed gone", after.stdout)
         self.assertIn("| [v] | ExampleBroker | Gone |", after.stdout)
         self.assertNotIn("not yet filed", after.stdout)

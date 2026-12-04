@@ -238,8 +238,8 @@ SHORTENERS = frozenset({
 
 ID_GUIDANCE = (
     "Do not request a government ID, passport, driver license, Social Security number, or payment card.",
-    "Safer alternatives: answer with only the name, city, and listing URL already on the public page, or use the broker's own opt-out form.",
-    "If a form demands an identity document or a payment card, stop and let the person decide. The agent does not collect or send either one.",
+    "Safer alternatives: answer with only the name, city, and listing URL already on the public page, try the broker's online opt-out form if you have not yet, or email their privacy contact without ID.",
+    "If a form demands an identity document or a payment card, stop and let the person decide (skipping that broker is always okay). The agent does not collect or send either one.",
 )
 VERIFY_GUIDANCE = (
     "Open a link only after its host matches the broker's own domain (the opt-out host or the listing host stored on the case).",
@@ -1091,6 +1091,8 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
 
     public = {
         "case_id": row.get("case_id"),
+        "person_id": row.get("person_id"),
+        "person_label": _PERSON_LABEL.get(row.get("relationship") or "self", "Household member"),
         "broker": row.get("broker") or "Unknown broker",
         "bucket": bucket,
         "status": status,
@@ -1144,7 +1146,23 @@ def _inbox(con: Any, person_id: int) -> str | None:
         "SELECT value FROM identifier WHERE person_id = ? AND kind = 'email' ORDER BY id LIMIT 1",
         (person_id,),
     ).fetchone()
-    return row[0] if row else None
+    if row:
+        return row[0]
+    auth = con.execute(
+        "SELECT mode, inbox FROM filing_authority WHERE person_id = ? AND revoked_at_utc IS NULL ORDER BY id DESC LIMIT 1",
+        (person_id,),
+    ).fetchone()
+    if auth:
+        if auth[1]:
+            return auth[1]
+        if auth[0] == "guardian":
+            prow = con.execute(
+                "SELECT i.value FROM identifier i JOIN person p ON p.id = i.person_id "
+                "WHERE p.relationship = 'self' AND i.kind = 'email' ORDER BY i.id LIMIT 1"
+            ).fetchone()
+            if prow:
+                return prow[0]
+    return None
 
 
 def _broker(con: Any, broker_id: int) -> dict[str, Any]:
@@ -1191,6 +1209,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "case_id": case["id"],
         "request_id": case.get("privacy_request_id"),
         "person_id": person["id"],
+        "relationship": person.get("relationship") or "self",
         "broker_id": broker["id"],
         "broker": broker["name"],
         "listing_id": listing["id"] if listing else None,
@@ -1244,6 +1263,7 @@ def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
         "case_id": None,
         "request_id": req["id"],
         "person_id": person["id"],
+        "relationship": person.get("relationship") or "self",
         "broker_id": broker["id"],
         "broker": broker["name"],
         "listing_id": None,
@@ -1309,6 +1329,14 @@ def _load_rows(con: Any, person_id: int | None) -> list[dict[str, Any]]:
 
 # Mirrors ryd.FAMILY and ryd.default_filing_mode: family files as the person (household inbox).
 _FAMILY = ("spouse", "partner", "child", "parent")
+_PERSON_LABEL = {
+    "self": "You",
+    "spouse": "Spouse",
+    "partner": "Partner",
+    "child": "Child",
+    "parent": "Parent",
+    "other": "Household member",
+}
 
 
 def _filing_sender(con: Any, person: dict[str, Any]) -> str:
@@ -1520,6 +1548,7 @@ def open_filed(
         _set_listing(con, int(listing["id"]), "filed", when)
     base = {
         "person_id": person_id,
+        "relationship": person.get("relationship") or "self",
         "broker_id": broker_id,
         "broker": broker["name"],
         "listing_id": listing["id"] if listing else None,
@@ -1584,6 +1613,8 @@ def open_filed(
             _insert_clock(con, base, "legal_response", fields["due_basis"], received, fields["due_on"],
                           "Opened from a filed opt-out. " + fields["due_basis"])
     base["case_id"] = case_id
+    if base.get("listing_id"):
+        _set_listing(con, base["listing_id"], "filed", when)
     _log(con, base, "file_opt_out", "waiting", None, when)
     public = plan_case(base, today)["public"]
     public["case_id"] = case_id
@@ -1667,12 +1698,6 @@ def record_reply(
         raise ValueError("privacy request is for a different person")
     if req and int(req["broker_id"]) != int(broker_id):
         raise ValueError("privacy request is for a different broker")
-    result = classify(text)
-    status = status_for(result)
-    links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
-    guide_links = links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
-        row["reply_class"] == "verify_link" for row in result["also_matched"]
-    ) else []
     when = f"{today.isoformat()}T12:00:00Z"
     if received_on:
         check_not_future(parse_day(received_on), "received date", today)
@@ -1680,8 +1705,16 @@ def record_reply(
         con, case_id=case_id, person_id=person_id, broker_id=broker_id,
         listing_id=listing_id, request_id=request_id,
     )
+    if listing is None and existing and existing.get("listing_id"):
+        listing = _listing(con, int(existing["listing_id"]), person_id, broker_id)
     if req is None and existing and existing.get("privacy_request_id"):
         req = _request(con, int(existing["privacy_request_id"]))
+    result = classify(text)
+    status = status_for(result)
+    links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
+    guide_links = links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
+        row["reply_class"] == "verify_link" for row in result["also_matched"]
+    ) else []
     if existing:
         # Only the latest reply can be repeated, and only while the case still holds the state
         # that reply produced. After a recheck, re-file or another reply, the same template is news.
@@ -1746,6 +1779,7 @@ def record_reply(
             recheck_due = existing.get("recheck_due_on") or recheck_due
     ctx = {
         "person_id": person_id,
+        "relationship": person.get("relationship") or "self",
         "broker_id": broker_id,
         "broker": broker["name"],
         "listing_id": (listing or {}).get("id") or (existing.get("listing_id") if existing else None),
@@ -1825,7 +1859,15 @@ def record_reply(
     ctx["case_id"] = case_pk
     ctx["listing_url"] = (listing or {}).get("url")
     _log(con, ctx, "classify_reply", result["reply_class"], evidence, when)
-    # Never flip the public listing to gone from a reply.
+    # Never flip the public listing to gone from a reply, but keep non-gone status in sync.
+    if ctx.get("listing_id") and not keep_state:
+        rcls = result["reply_class"]
+        if rcls == "verify_link":
+            _set_listing(con, ctx["listing_id"], "pending_verify", when)
+        elif rcls in ("needs_id", "refused", "bounced"):
+            _set_listing(con, ctx["listing_id"], "blocked", when)
+        elif (listing or {}).get("status") == "found":
+            _set_listing(con, ctx["listing_id"], "filed", when)
     public = plan_case({**ctx, "status": status, "recheck_due_on": recheck_due,
                         "wait_days": fields["wait_days"], "wait_day_type": fields["wait_day_type"],
                         "wait_cite": fields["wait_cite"]}, today)["public"]
@@ -2431,6 +2473,12 @@ def format_queue(queue: dict[str, Any]) -> str:
     if queue.get("overdue_clocks"):
         n = queue["overdue_clocks"]
         lines.append(f"{n} past-due clock{'s' if n != 1 else ''} in the ledger (see ryd.py recap).")
+    person_ids = {
+        row.get("person_id")
+        for row in (queue.get("items") or [])
+        if row.get("person_id") is not None
+    }
+    multi_person = len(person_ids) > 1
     for key in BUCKETS:
         rows = queue["groups"][key]
         lines.append(f"{BUCKET_LABEL[key]} ({len(rows)})")
@@ -2439,11 +2487,16 @@ def format_queue(queue: dict[str, Any]) -> str:
             continue
         for row in rows:
             ident = f"case {row['case_id']}" if row.get("case_id") else "case (not saved yet)"
+            who = (
+                f" [person {row['person_id']} {row.get('person_label') or 'Household member'}]"
+                if multi_person and row.get("person_id") is not None
+                else ""
+            )
             due = f", due {row['due_on']} ({row['due_in']})" if row.get("due_on") else ""
             verified = ""
             if row.get("due_basis"):
                 verified = ", verified" if row.get("due_verified") else ", unverified"
-            lines.append(f"  {ident} {row['broker']}: {row['action']}{due}{verified}")
+            lines.append(f"  {ident}{who} {row['broker']}: {row['action']}{due}{verified}")
             if row.get("due_basis"):
                 lines.append(f"    basis: {row['due_basis']}")
             if row.get("draft_text"):

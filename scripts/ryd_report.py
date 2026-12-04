@@ -265,7 +265,7 @@ def _summary_line(m: dict[str, Any], *, with_next: bool = True) -> str:
         parts.append(f"{c['leftover']} leftover")
     if c["blocked"]:
         parts.append(f"{c['blocked']} blocked (needs you)")
-    line = f"{m['total']} listings: " + ", ".join(parts) + "."
+    line = f"{m['total']} listing{'' if m['total'] == 1 else 's'}: " + ", ".join(parts) + "."
     return line + " " + _next_sentence(m) if with_next else line
 
 
@@ -317,6 +317,15 @@ def render_json(m: dict[str, Any]) -> str:
     return json.dumps(m, indent=2, sort_keys=True) + "\n"
 
 
+def _clean_ts(value: Any, limit: int = 20) -> str:
+    """Keep ISO timestamps intact (YYYY-MM-DD would otherwise look like an 8-digit phone to clean())."""
+    raw = "".join(ch if ch.isprintable() else " " for ch in str(value or "")[:40])
+    tok = " ".join(raw.split())[:limit]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?", tok):
+        return tok
+    return clean(value, limit)
+
+
 def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | None = None) -> str:
     """Session-start recap. Short, deterministic, includes the honesty rules."""
     now = now or datetime.now(timezone.utc)
@@ -334,6 +343,46 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         lines.append("NEXT: no intake yet - start intake question 1 only.")
     elif report["person"] and not report["person"].get("intake_complete"):
         lines.append("NEXT: intake incomplete - resume at the next unanswered question.")
+    others = report.get("household") or []
+    if others:
+        def _urgency(h: dict[str, Any]) -> tuple[int, int]:
+            attn = (
+                int(h.get("overdue_clocks", 0))
+                + int(h.get("overdue_cases", 0))
+                + int(h.get("needs_you", 0))
+                + int(h.get("listings_blocked", 0))
+                + int(h.get("unhandled_mail", 0))
+            )
+            return (-attn, int(h.get("id", 0)))
+        ordered = sorted(others, key=_urgency)
+        lines.append(f"OTHER PEOPLE ({len(ordered)}):  (use --person-id N for detail)")
+        for h in ordered[:4]:
+            label = RELATION_LABEL.get(h.get("relationship") or "other", "Household member")
+            if not h.get("active", True):
+                summary = "inactive"
+            elif not h.get("consent_ok", False):
+                summary = "unconfirmed consent"
+            elif not h.get("intake_complete", False):
+                summary = "intake incomplete"
+            else:
+                tot = int(h.get("listings_total", 0))
+                gone = int(h.get("listings_gone", 0))
+                bits = [f"{tot} listing{'' if tot == 1 else 's'} ({gone} gone)"]
+                if h.get("listings_blocked"):
+                    bits.append(f"{h['listings_blocked']} blocked")
+                if h.get("needs_you"):
+                    bits.append(f"{h['needs_you']} need you")
+                od_total = int(h.get("overdue_cases", 0)) + int(h.get("overdue_clocks", 0))
+                if od_total:
+                    bits.append(f"{od_total} overdue")
+                if h.get("unhandled_mail"):
+                    bits.append(f"{h['unhandled_mail']} mail")
+                if h.get("needs_drop"):
+                    bits.append("CA DROP pending")
+                summary = ", ".join(bits)
+            lines.append(f"  #{h['id']} {label}: {summary}")
+        if len(ordered) > 4:
+            lines.append(f"  +{len(ordered) - 4} more people")
     od = report.get("overdue", [])
     if od:
         lines.append(f"OVERDUE CLOCKS ({len(od)}):")
@@ -368,7 +417,7 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     lines.append("Notify the user only for Needs you and Overdue. Waiting and confirmed gone stay quiet.")
     lines.append("LAST EVENTS:")
     for e in report["log"][:5]:
-        lines.append(f"  {clean(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {clean(e.get('broker') or '-')}")
+        lines.append(f"  {_clean_ts(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {clean(e.get('broker') or '-')}")
     if not report["log"]:
         lines.append("  (none)")
     lines += [
