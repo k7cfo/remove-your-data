@@ -1473,6 +1473,20 @@ def begin_write(con: Any) -> None:
         con.execute("BEGIN IMMEDIATE")
 
 
+def _exactly_one_listing(con: Any, person_id: int, broker_id: int) -> dict[str, Any] | None:
+    """The person's only listing at this broker, or None when there are zero or several.
+
+    Several pages at one broker (a people profile and a property page) must not be guessed.
+    """
+    rows = con.execute(
+        "SELECT * FROM listing WHERE person_id = ? AND broker_id = ? ORDER BY id",
+        (person_id, broker_id),
+    ).fetchall()
+    if len(rows) != 1:
+        return None
+    return dict(rows[0])
+
+
 def open_filed(
     con: Any,
     *,
@@ -1483,15 +1497,27 @@ def open_filed(
     listing_id: int | None = None,
     request_id: int | None = None,
     rights: list[str] | None = None,
+    bind_sole_listing: bool = False,
 ) -> dict[str, Any]:
-    """Record that an opt-out or letter was sent and no reply has arrived."""
+    """Record that an opt-out or letter was sent and no reply has arrived.
+
+    ``bind_sole_listing`` is for the documented ``reply --filed`` command, which names
+    the person and broker but not a listing. The only recorded page for that broker is
+    tied to the case. Callers that pass ``listing_id`` already chose the page.
+    """
     begin_write(con)
     today = today or default_today()
     check_not_future(parse_day(received_on), "received date", today)
     received = parse_day(received_on).isoformat()
     person = _person(con, person_id)
     broker = _broker(con, broker_id)
+    named_listing_id = listing_id
     listing = _listing(con, listing_id, person_id, broker_id)
+    if bind_sole_listing and listing is None:
+        sole = _exactly_one_listing(con, person_id, broker_id)
+        if sole is not None:
+            listing = sole
+            listing_id = int(sole["id"])
     req = _request(con, request_id)
     if req and int(req["person_id"]) != int(person_id):
         raise ValueError("privacy request is for a different person")
@@ -1509,13 +1535,17 @@ def open_filed(
             "AND status != 'gone' ORDER BY id DESC LIMIT 1",
             (person_id, broker_id, listing_id),
         ).fetchone()
-    if existing is None and not listing_id:
+    # A filing that did not name a page still continues the open listing-less case,
+    # including when the sole page above is being attached to it for the first time.
+    if existing is None and named_listing_id is None:
         existing = con.execute(
             "SELECT * FROM broker_case WHERE person_id = ? AND broker_id = ? AND listing_id IS NULL "
             "AND status != 'gone' ORDER BY id DESC LIMIT 1",
             (person_id, broker_id),
         ).fetchone()
     when = utc_iso()
+    if listing and listing.get("status") == "found":
+        _set_listing(con, int(listing["id"]), "filed", when)
     base = {
         "person_id": person_id,
         "relationship": person.get("relationship") or "self",
