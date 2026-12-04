@@ -33,7 +33,7 @@ An agent skill that removes a person's listings from people-search sites and dat
 https://github.com/k7cfo/remove-your-data
 ```
 
-The agent asks where you live first (California residents start with [DROP](https://privacy.ca.gov/drop/)), files the opt-outs, keeps the log, and follows replies until a fresh check shows each listing is gone.
+The agent comes alive right away and holds your hand one question at a time: it collects what it needs for you, offers to connect your email inbox (never asking for your password) so it can click confirmation links and read broker replies automatically, then asks if you want to clean up anyone else in your family or friend group (including spouses, kids, and parents in other states) and interviews each person in turn. California residents start with [DROP](https://privacy.ca.gov/drop/). It automates everything it possibly can; wherever a human click, CAPTCHA, or phone code is required, it sends a clear **`WAITING ON YOU`** alert and aggressively walks you through every step (including helping from a screenshot if you get stuck); the moment you finish your part, it reassures you that it's got you back in control and takes automation right back over.
 
 ## New in 1.0
 
@@ -150,7 +150,7 @@ python3 scripts/ryd.py init      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recap     --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown" --image   # PNG card
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
-python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --person-id 1 --broker "Example Broker" --received 2026-01-05 --filed
+python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --person-id 1 --broker "Example Broker" --listing-id 1 --received 2026-01-05 --filed
 python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --case-id 1 --file "$HOME/privacy-takedown/evidence/reply.txt"
 python3 scripts/ryd.py next      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recheck   --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing

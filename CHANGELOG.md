@@ -35,11 +35,29 @@ First public drop. Agent-first skill + localhost app.
 
 - Note standalone LinkedIn scrapers / professional people directories without home phone or address are out of scope.
 
+### Fixed
+- `reply --filed` ties the case to the person's only recorded listing for that broker and marks the listing filed. `report` and `recap` no longer leave that row at Found / "not yet filed" after the filing, or after `recheck --outcome missing` confirms it gone. Several listings for one broker stay untied until `--listing-id` names the page.
+
 ### Changed
 - Whitepages Zendesk "could not locate any listings" / "may already be removed" + screenshot ask is not a close when Property Intel (or another sibling URL) is still origin 200 with matching owner/address identifiers — reply same-thread with exact URL + dated screenshot; agents often search people profiles only. Partial resident/landline scrub while owner/trust/street remain is not a full drop; keep the leftover and escalation clock open (stale SERP may still show scrubbed residents).
 - Radaris-class court-order / records-transferred landings with no matching identifiers are not a refile. After a clean origin 404, later CF/JS 403 on subject and control URLs the same hour is site-wide opacity, not a reappear.
 - Google Results-about-you / SERP Remove approval for one URL is not an origin drop (recheck live page; CF/JS 403 ≠ 404). Whitepages address pages and Property Intel are separate leftovers — hiding one does not take the other down.
 - Human-needed tracker hygiene: keep SERP account removals deferred/last-step while people-search origins are still live; close or demote Turnstile/form human rows after a written vendor confirm; keep ops UI human section in sync with the tracker.
+
+### Added
+- `ryd.py update-person`: updates one person's legal name, residency country/region, timezone, consent, active state, or California `drop_filed` flag without overwriting other household members or requiring raw `sqlite3`.
+- `ryd.py add-person` now accepts optional `--country`, `--region`, and `--timezone` flags so family members or friends living in a different state (for example a California parent when the primary user lives in Georgia) are tracked under their own residency and clocks.
+- Minor children without an email address (`parent_of_minor`) now complete family intake cleanly when recorded under guardian filing (`ryd.py record-filer --mode guardian --inbox <parent_email>`), with inbox fallback in both `ryd_laws` and `ryd_reply`.
+- Hand-holding guided onboarding in `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, and `README.md`: plain-English 1:1 interview from Turn 1 (zero dev jargon), proactive offer to connect email for automatic verification/reply handling, a mandatory family-and-friends interview loop after primary intake, explicit `WAITING ON YOU` hand-holding alerts with dark-pattern warnings and proactive screenshot troubleshooting, reassuring automatic hand-back when the user completes their part, and human-friendly timezone aliases (`Eastern`, `EST`, `Pacific`, etc.).
+
+### Fixed
+- `ryd.py reply --case-id` now loads the case's stored listing URL before running `check_links`, so verification links on the broker's own domain validate as `ok_to_open` instead of reporting `broker domain unverified`.
+- `ryd.py update-person --name` now ensures the updated legal name is also added to `identifier` (`kind='name'`) so `pack` and `serp-check` search both the updated legal name and any previously entered nickname.
+- `ryd.py recap` now includes a privacy-safe `OTHER PEOPLE` summary (relationship label, `#id`, listing/overdue/needs-you counts, and CA DROP status, never legal names) whenever the workspace has multiple people, so session-start recaps never hide family members' overdue or needs-you items.
+- `ryd.py next` now includes privacy-safe `person_id` and `person_label` on queue items and displays `[person N Label]` in multi-person queues so household `WAITING ON YOU` items always identify who they belong to.
+- `ryd.py reply --filed` and `reply` now keep the linked `listing.status` in sync (`filed`, `pending_verify`, `blocked`) instead of leaving `report` saying "found, not yet filed" after a filing or reply.
+- `ryd.py recap` no longer strips `YYYY-MM-DD` dates out of `LAST EVENTS` timestamps (previously matched as 8-digit phone numbers by `_PHONE_RE`), and `report` uses singular `"1 listing"` when total is 1.
+- The local dashboard hides the `DROP not filed` badge for non-California residents.
 
 ### Added
 - `ryd.py add-listing`: records a listing the person confirmed is theirs (vendor, address, status, how it was found) so an agent no longer needs raw `sqlite3` to log one. Refuses a person whose intake is incomplete or consent unconfirmed, accepts only plain http(s) addresses without credentials, treats a retyped address as a duplicate, and prints only the listing id so the address stays out of chat. `recap` and `report` count it by vendor and status.
