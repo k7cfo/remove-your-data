@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remove Your Data ($0 Forever) | 11.5-Min Deep-Dive Feature &amp; Walkthrough</title>
+<meta name="description" content="Free, open-source AI data-broker removal for you and up to 12 family members ($0 forever, Apache-2.0). Full 11.5-minute walkthrough covering the 9,388-line zero-dep Python engine, 741 passing QA tests, CA DROP (600+ brokers), 20 US state packs, GDPR, and a beginner Grok Bot guide.">
+<meta property="og:type" content="video.other">
+<meta property="og:title" content="Remove Your Data ($0 Forever) | 11.5-Min Deep-Dive Feature &amp; Walkthrough">
+<meta property="og:description" content="Beat data brokers with AI for $0 forever. Full 11.5-minute deep-dive walkthrough of the zero-dep Python engine, 741 passing tests, CA DROP (600+ brokers), 20 US state law packs, GDPR, and a beginner phone guide.">
+<meta property="og:url" content="https://k7cfo.github.io/remove-your-data/watch-feature.html">
+<meta property="og:image" content="https://k7cfo.github.io/remove-your-data/assets/feature-walkthrough-poster.jpg">
+<meta property="og:video" content="https://k7cfo.github.io/remove-your-data/assets/feature-walkthrough.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1280">
+<meta property="og:video:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Remove Your Data ($0 Forever) | 11.5-Min Walkthrough">
+<meta name="twitter:description" content="Free, open-source AI data-broker removal for you and up to 12 family members. Created by Nick Newsom (@Ask_Nick / @k7cfo), Apache-2.0.">
+<meta name="twitter:image" content="https://k7cfo.github.io/remove-your-data/assets/feature-walkthrough-poster.jpg">
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: #0e1522;
+    --panel2: #162033;
+    --em: #34d399;
+    --em-bright: #00f5a0;
+    --sky: #38bdf8;
+    --amb: #fbbf24;
+    --ink: #f8fafc;
+    --muted: #9fb0c4;
+    --line: #24344d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 15% 10%, rgba(52, 211, 153, 0.12), transparent 40%),
+      radial-gradient(circle at 85% 85%, rgba(56, 189, 248, 0.10), transparent 42%),
+      var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 16px 28px;
+  }
+  .wrap { width: 100%; max-width: 1000px; display: flex; flex-direction: column; gap: 14px; }
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    font: 800 11px/1 ui-monospace, monospace; letter-spacing: 0.06em;
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(52, 211, 153, 0.16); border: 1px solid rgba(52, 211, 153, 0.5); color: var(--em-bright);
+  }
+  h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    text-decoration: none; font: 800 12px/1 ui-monospace, monospace;
+    padding: 8px 12px; border-radius: 8px; border: 1px solid var(--em);
+    background: var(--em-bright); color: #04130d; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn.sec { background: var(--panel2); color: var(--sky); border-color: rgba(56, 189, 248, 0.45); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn:hover { filter: brightness(1.08); }
+  .player-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+  video {
+    width: 100%; display: block; border-radius: 10px; background: #000;
+    aspect-ratio: 16 / 9;
+  }
+  .lower {
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  .card h2 {
+    margin: 0 0 8px; font: 700 11px/1 ui-monospace, monospace;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--em);
+  }
+  .audio-bar { width: 100%; height: 38px; margin-bottom: 8px; }
+  .dl-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+  .dl-row a { color: var(--sky); text-decoration: none; }
+  .dl-row a:hover { text-decoration: underline; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .pill {
+    font: 600 11px/1.2 ui-monospace, monospace; padding: 4px 8px; border-radius: 6px;
+    background: var(--panel2); border: 1px solid var(--line); color: var(--ink);
+  }
+  .pill.gold { color: var(--amb); }
+  footer {
+    text-align: center; color: var(--muted); font: 12px/1.5 ui-monospace, monospace;
+  }
+  footer a { color: var(--sky); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  @media (max-width: 780px) {
+    .lower { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand">
+      <span class="badge">$0 FOREVER · 11.5 MIN FEATURE</span>
+      <div>
+        <h1>Remove Your Data: Deep-Dive Feature &amp; Walkthrough</h1>
+        <p class="sub">Created by Nick Newsom (@Ask_Nick / @k7cfo) · Open Source Apache-2.0 · Not legal advice</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">1-Click Grok Bot &nearr;</a>
+      <a class="btn sec" href="press-kit.html">Open Press Kit</a>
+      <a class="btn ghost" href="https://github.com/k7cfo/remove-your-data">GitHub Repo</a>
+    </div>
+  </header>
+
+  <section class="player-card" aria-label="11.5-minute video walkthrough">
+    <video src="assets/feature-walkthrough.mp4" poster="assets/feature-walkthrough-poster.jpg" controls playsinline preload="metadata">
+      Your browser does not support embedded MP4 playback. <a href="assets/feature-walkthrough.mp4">Download the MP4 video</a>.
+    </video>
+  </section>
+
+  <section class="lower">
+    <div class="card">
+      <h2>Audio-Only Feature (11.5 Min MP3) &amp; Downloads</h2>
+      <audio class="audio-bar" src="assets/feature-walkthrough.mp3" controls preload="metadata">
+        <a href="assets/feature-walkthrough.mp3">Download the MP3 audio</a>.
+      </audio>
+      <div class="dl-row">
+        <a href="assets/feature-walkthrough.mp4" download>Download Web MP4</a>
+        <span>·</span>
+        <a href="assets/feature-walkthrough.mp3" download>Download Audio MP3</a>
+        <span>·</span>
+        <a href="press-kit.html">Open 5-Tab Launch Press Kit &amp; X Copy Pack</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>What This Feature Covers</h2>
+      <div class="pills">
+        <span class="pill gold">9,388 Lines Zero-Dep Python</span>
+        <span class="pill">741 Passing QA Tests</span>
+        <span class="pill">CA DROP (600+ Brokers)</span>
+        <span class="pill">20 US State Law Packs</span>
+        <span class="pill">EU GDPR / UK / CA / AU</span>
+        <span class="pill">Beginner Mom-of-3 Grok Bot Guide</span>
+        <span class="pill">Up to 12 Family &amp; Friends Free</span>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <a href="https://github.com/k7cfo/remove-your-data">Back to remove-your-data on GitHub</a> ·
+    <a href="watch.html">Watch 1.0 Release Highlights</a> ·
+    <a href="press-kit.html">Global Launch Press Kit</a>
+  </footer>
+</main>
+</body>
+</html>
