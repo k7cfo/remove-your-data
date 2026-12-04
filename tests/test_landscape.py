@@ -262,6 +262,7 @@ class LandscapeTests(support.WorkspaceCase):
 
     def test_legacy_migration_records_baseline_now_and_is_idempotent(self) -> None:
         legacy = self.workspace / "legacy.db"
+        legacy.touch()  # connect() refuses a missing database; this one is hand-built
         with ryd.connect(legacy, readonly=False) as con:
             con.executescript("""
                 CREATE TABLE person (

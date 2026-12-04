@@ -7,6 +7,36 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Nick Newsom (@k7cfo)" }]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Topic :: Security",
+]
 
 [project.urls]
 Canonical = "https://github.com/k7cfo/remove-your-data"
+Homepage = "https://github.com/k7cfo/remove-your-data"
+Issues = "https://github.com/k7cfo/remove-your-data/issues"
+
+[project.scripts]
+ryd = "scripts.ryd:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# The code finds schema.sql, dashboard.css, laws/, templates/ and references/
+# through Path(__file__)/.., so the installed tree must keep the repo layout.
+# only-include (not force-include) so .gitignore still applies: a local
+# takedown.db, leftovers.md or evidence file never ships in the wheel.
+[tool.hatch.build.targets.wheel]
+only-include = ["scripts", "laws/packs", "laws/templates", "laws/schema.json", "templates", "references", "STATUS.md"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["docs/assets", ".claude", ".github"]

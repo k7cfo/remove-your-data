@@ -10,6 +10,7 @@ import json
 import os
 import struct
 import sys
+import re
 import tempfile
 import unittest
 import zlib
@@ -98,6 +99,151 @@ class CardTests(unittest.TestCase):
         row = next(l for l in md.splitlines() if "Evil" in l)
         self.assertEqual(row.count("|"), 5)
         self.assertNotIn("http", md)
+
+    def test_contact_details_in_vendor_names_never_reach_any_renderer(self) -> None:
+        hostile = [
+            "Acme Data jane.doe@gmail.com 916-555-0142 100 Main St",
+            "jane.doe@gmail.com",
+            "+1 (916) 555-0142",
+            "Call 9165550142 now",
+        ]
+        base = self.report["listings"][0]
+        self.report["listings"] = [dict(base, id=200 + i, broker=name) for i, name in enumerate(hostile)]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        png, _ = rr.render_png(m, backend="stdlib")
+        png_info(png)
+        blobs = [rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        for blob in blobs:
+            for needle in ("@", "jane.doe", "gmail", "555", "0142", "9165550142"):
+                self.assertNotIn(needle, blob, needle)
+        names = {v["vendor"] for v in m["vendors"]}
+        self.assertIn("Unknown vendor", names)
+        self.assertIn("Acme Data Main St", names)
+        self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
+
+    def test_delimited_and_fullwidth_contact_details_are_redacted(self) -> None:
+        for raw in (
+            "916|555|0142", "916_555_0142", "916*555*0142", "916/555/0142", "916`555`0142",
+            "916\u00b7555\u00b70142", "\uff19\uff11\uff16\uff0d\uff15\uff15\uff15\uff0d\uff10\uff11\uff14\uff12",
+            "jane\uff20gmail.com", "jane . doe @ gmail . com", "jane.doe @ gmail.com", "jane@gmail.com",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), "Unknown vendor")
+        self.assertEqual(rr.clean("Acme 916_555_0142 Data"), "Acme Data")
+        self.assertEqual(rr.clean("Acme @ Home"), "Acme Home")
+
+    def test_slash_is_a_delimiter_only_when_it_hides_a_phone(self) -> None:
+        for raw, want in (
+            ("916/555/0142", "Unknown vendor"),
+            ("Acme 916/555/0142 Data", "Acme Data"),
+            ("Spokeo Inc./Acme", "Spokeo Inc./Acme"),
+            ("AT/T Data", "AT/T Data"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
+        self.assertEqual(rr.clean("Vendor 2026"), "Vendor 2026")
+
+    # (raw vendor name, expected clean() output). Every row hides a phone (7+ digits) or an
+    # email written with other separators or words; none of it may reach a renderer.
+    ADVERSARIAL_CONTACT = (
+        ("Acme 916\u2013555\u20130142", "Acme"),               # en dash
+        ("Acme 916\u2014555\u20140142", "Acme"),               # em dash
+        ("916\u2011555\u20110142", "Unknown vendor"),          # non-breaking hyphen
+        ("916\u2010555\u20100142", "Unknown vendor"),          # hyphen
+        ("916\u2012555\u20120142", "Unknown vendor"),          # figure dash
+        ("916\u2015555\u20150142", "Unknown vendor"),          # horizontal bar
+        ("Acme 916\u2212555\u22120142 Data", "Acme Data"),     # minus sign
+        ("916,555,0142", "Unknown vendor"),
+        ("Acme 916, 555, 0142", "Acme"),
+        ("916:555:0142", "Unknown vendor"),
+        ("Tel:916-555-0142", "Tel:"),
+        ("916~555~0142", "Unknown vendor"),
+        ("916 ~ 555 ~ 0142", "Unknown vendor"),
+        ("916#555#0142", "Unknown vendor"),
+        ("916;555;0142", "Unknown vendor"),
+        ("916'555'0142", "Unknown vendor"),
+        ("916+555+0142", "Unknown vendor"),
+        ("(916) 555\u20130142", "Unknown vendor"),
+        ("+1 916.555.0142", "Unknown vendor"),
+        ("916\u00a0555\u00a00142", "Unknown vendor"),
+        ("Tel9165550142", "Tel"),
+        ("jane [at] example [dot] com", "Unknown vendor"),
+        ("jane [ at ] example [ dot ] com", "Unknown vendor"),
+        ("jane (at) example (dot) com", "Unknown vendor"),
+        ("jane(at)example(dot)com", "Unknown vendor"),
+        ("jane (AT) example (DOT) com", "Unknown vendor"),
+        ("jane{at}example{dot}com", "Unknown vendor"),
+        ("jane<at>example<dot>com", "Unknown vendor"),
+        ("jane at example dot com", "Unknown vendor"),
+        ("jane AT example DOT com", "Unknown vendor"),
+        ("jane [at] example.com", "Unknown vendor"),
+        ("jane at example.com", "Unknown vendor"),
+        ("jane@example dot com", "Unknown vendor"),
+        ("jane.doe [at] example [dot] co [dot] uk", "Unknown vendor"),
+        ("jane dot doe at example dot com", "Unknown vendor"),
+        ("Acme jane [at] example [dot] com Data", "Acme Data"),
+        ("Acme jane (at) example (dot) com", "Acme"),
+        ("Acme jane at example dot com 916\u2013555\u20130142 Data", "Acme Data"),
+        ("jane\uff3bat\uff3dexample\uff3bdot\uff3dcom", "Unknown vendor"),  # fullwidth brackets
+        ("916\u2013555\u20130142 / jane [at] example [dot] com", "Unknown vendor"),
+    )
+
+    def test_adversarial_phone_and_word_email_separators_are_redacted(self) -> None:
+        self.assertEqual(len(self.ADVERSARIAL_CONTACT), 40)
+        for raw, want in self.ADVERSARIAL_CONTACT:
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
+        # Earlier follow-up cases stay as they were.
+        for raw, want in (
+            ("Spokeo Inc./Acme", "Spokeo Inc./Acme"), ("AT/T Data", "AT/T Data"), ("916/555/0142", "Unknown vendor"),
+            ("Acme @ Home", "Acme Home"), ("Vendor 2026", "Vendor 2026"), ("Data at Work Inc", "Data at Work Inc"),
+            ("Look at Spokeo", "Look at Spokeo"), ("Acme Hours 9-5", "Acme Hours 9-5"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), want)
+
+    def test_huge_vendor_name_is_capped_before_redaction(self) -> None:
+        # Uncapped, the redaction regexes take minutes on 200k characters.
+        self.assertEqual(rr.clean("a" * 200_000), "a" * 40)
+        self.assertEqual(rr.clean("916\u2013555\u20130142 " * 20_000), "Unknown vendor")
+
+    def test_adversarial_contact_never_reaches_md_text_json_or_png(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [
+            dict(base, id=500 + i, broker=raw) for i, (raw, _want) in enumerate(self.ADVERSARIAL_CONTACT)
+        ]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        png, _ = rr.render_png(m, backend="stdlib")
+        png_info(png)
+        names = " ".join(v["vendor"] for v in m["vendors"])
+        blobs = [names, rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        for blob in blobs:
+            for needle in ("555", "0142", "jane", "example", "[at]", "(at)", " dot "):
+                self.assertNotIn(needle, blob, needle)
+
+    def test_vendor_rolls_up_to_worst_listing_status(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [
+            dict(base, id=300, broker="Rollup Co", status="found"),
+            dict(base, id=301, broker="Rollup Co", status="gone"),
+        ]
+        self.report["open_clocks"] = []
+        m = rr.card_model(self.report, now=self.now)
+        self.assertEqual(len(m["vendors"]), 1)
+        self.assertEqual(m["vendors"][0]["status"], "found")
+        self.assertEqual(m["vendors"][0]["listings"], 2)
+
+    def test_overdue_boundary_is_due_at_or_before_now(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [dict(base, id=400, broker="Clock Co", status="filed")]
+        clock = dict(self.report["open_clocks"][0]) if self.report["open_clocks"] else {"id": 1, "kind": "x"}
+        now = datetime(2026, 11, 2, 12, 0, 0, tzinfo=timezone.utc)
+        for due, expect in (("2026-11-02T12:00:00Z", True), ("2026-11-02T12:00:01Z", False)):
+            self.report["open_clocks"] = [dict(clock, broker="Clock Co", due_at_utc=due)]
+            vendor = rr.card_model(self.report, now=now)["vendors"][0]
+            self.assertIs(vendor["overdue"], expect, due)
 
     def test_overflow_rows_are_summarised(self) -> None:
         base = self.report["listings"][0]
@@ -192,6 +338,126 @@ class CardTests(unittest.TestCase):
         self.run_cli("report", "--workspace", str(self.ws))
         self.assertEqual(before, self.db.stat().st_mtime_ns)
         self.assertEqual(wal_before, wal.stat().st_size if wal.exists() else 0)
+
+
+class RecordingCanvas(rr.StdCanvas):
+    """StdCanvas that remembers every (text, scale) drawn, so layout can be asserted."""
+
+    def __init__(self, *a: object, **k: object) -> None:
+        super().__init__(*a, **k)  # type: ignore[arg-type]
+        self.drawn: list[tuple[str, int]] = []
+
+    def text(self, x: int, y: int, s: str, scale: int, color: tuple[int, int, int], **_: object) -> None:
+        self.drawn.append((s, scale))
+        super().text(x, y, s, scale, color)
+
+
+class LayoutTests(unittest.TestCase):
+    """Card layout regressions on synthetic ledgers (no workspace needed)."""
+
+    NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    QUEUE = {"counts": {"needs_you": 5, "waiting": 3, "overdue": 1, "gone": 3}}
+
+    def model(self, counts: dict[str, int] | None = None, brokers: tuple[tuple[str, str], ...] = (),
+              clocks: tuple[tuple[str, str], ...] = ()) -> dict:
+        report = {
+            "listings": [{"id": i, "broker": b, "status": st, "updated_at_utc": "2026-11-01T00:00:00Z"}
+                         for i, (b, st) in enumerate(brokers, 1)],
+            "open_clocks": [{"id": i, "broker": b, "status": "open", "due_at_utc": d}
+                            for i, (b, d) in enumerate(clocks, 1)],
+            "counts": counts or {}, "log": [], "person": None, "settings": {}, "queue": self.QUEUE,
+        }
+        return rr.card_model(report, now=self.NOW)
+
+    def render(self, m: dict) -> tuple[bytes, RecordingCanvas]:
+        made: list[RecordingCanvas] = []
+
+        def factory(w: int, h: int, bg: tuple[int, int, int], backend: str = "auto") -> RecordingCanvas:
+            made.append(RecordingCanvas(w, h, bg))
+            return made[0]
+
+        with mock.patch.object(rr, "make_canvas", factory):
+            png, _ = rr.render_png(m, backend="stdlib")
+        return png, made[0]
+
+    def test_progress_bar_shows_every_status_inside_the_track(self) -> None:
+        counts = {"gone": 1000, "filed": 1, "pending_verify": 1, "pending_drop": 1,
+                  "found": 1, "leftover": 1, "blocked": 1}
+        png, _ = self.render(self.model(counts))
+        w, _, raw = png_info(png)
+        y = 40 + 70 + 28 + 24 + 14 + 11  # PAD + title + summary + next + gap, mid-bar
+        row = raw[y * (1 + w * 3) + 1:(y + 1) * (1 + w * 3)]
+        px = [tuple(row[i * 3:i * 3 + 3]) for i in range(w)]
+        for st in ("gone", "filed", "pending_verify", "found", "leftover", "blocked"):
+            self.assertIn(rr.STATUS_RGB[st], px, st)
+        bar = [i for i, c in enumerate(px) if c in rr.STATUS_RGB.values()]
+        self.assertEqual((min(bar), max(bar)), (40, w - 40 - 1))
+        self.assertEqual(px[w - 41], rr.STATUS_RGB["blocked"])
+
+    def test_realistic_card_text_is_not_ellipsized(self) -> None:
+        m = self.model({"gone": 3, "found": 2, "filed": 4, "leftover": 1, "blocked": 2, "pending_verify": 1})
+        _, c = self.render(m)
+        self.assertFalse([s for s, _ in c.drawn if s.endswith("...")], c.drawn)
+        shown = [s for s, _ in c.drawn]
+        # "1 OVERDUE" here, "1 OVERDUE CASES" after the wording PR: accept both
+        self.assertTrue(
+            any(re.fullmatch(r"WHAT'S NEXT: 5 NEED YOU, 3 WAITING ON A BROKER, 1 OVERDUE( CASES?)?, 3 CONFIRMED GONE\.", x)
+                for x in shown), shown)
+        # the next-sentence is drawn once (its own line), not also inside the summary
+        self.assertEqual(sum("WHAT'S NEXT" in s.upper() for s in shown), 1)
+
+    def test_long_text_is_truncated_with_ellipsis_that_fits(self) -> None:
+        brokers = (("Spokeo Public Records Inc", "found"), ("Spokeo Public Records LLC", "found"))
+        clocks = (("Spokeo Public Records Inc", "2000-01-01T00:00:00Z"),)
+        m = self.model({"found": 2}, brokers, clocks)
+        self.assertIn("overdue", m["vendors"][0]["due_in"])
+        _, c = self.render(m)
+        names = [s for s, _ in c.drawn if s.startswith("Spokeo")]
+        self.assertEqual(len(names), 2)
+        self.assertTrue(all(n.endswith("...") for n in names))
+        for s, sc in c.drawn:
+            self.assertLessEqual(c.text_width(s, sc), 960 - 40 + 1, s)
+
+    def test_overdue_days_label_is_not_clipped_mid_word(self) -> None:
+        m = self.model({"found": 1}, (("Acme", "found"),), (("Acme", "1990-01-01T00:00:00Z"),))
+        self.assertRegex(m["vendors"][0]["due_in"], r"^\d{5}d overdue$")
+        _, c = self.render(m)
+        self.assertIn(m["vendors"][0]["due_in"], [s for s, _ in c.drawn])
+
+    def test_fit_helper_appends_ellipsis_within_width(self) -> None:
+        c = rr.StdCanvas(10, 10, (0, 0, 0))
+        self.assertEqual(rr._fit(c, "short", 3, 500), "short")
+        out = rr._fit(c, "x" * 60, 3, 200)
+        self.assertTrue(out.endswith("..."))
+        self.assertLessEqual(c.text_width(out, 3), 200)
+
+    def test_brokers_sharing_a_40_char_prefix_stay_separate(self) -> None:
+        a, b = "x" * 45 + "A", "x" * 45 + "B"
+        m = self.model({"gone": 1, "filed": 1}, ((a, "gone"), (b, "filed")),
+                       ((b, "2026-12-01T00:00:00Z"),))
+        self.assertEqual(len(m["vendors"]), 2)
+        self.assertEqual(sorted(v["status"] for v in m["vendors"]), ["filed", "gone"])
+        self.assertEqual([v["listings"] for v in m["vendors"]], [1, 1])
+        due = [v for v in m["vendors"] if v["next_due"]]
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0]["status"], "filed")
+        self.assertTrue(all(len(v["vendor"]) <= 40 for v in m["vendors"]))
+
+    def test_text_render_is_ascii_and_aligned(self) -> None:
+        m = self.model({"gone": 1, "filed": 1},
+                       (("M\u00fcller Daten GmbH", "gone"), ("\u65e5\u672c\u30c7\u30fc\u30bf", "filed")))
+        text = rr.render_text(m)
+        self.assertTrue(text.isascii())
+        self.assertIn("Muller Daten GmbH", text)
+        lines = [ln for ln in text.splitlines() if ln.startswith("[")]
+        self.assertEqual(len({ln.index(LABEL) for ln in lines for LABEL in ("GONE", "FILED") if LABEL in ln}), 1)
+
+    def test_scheme_less_url_is_not_shown_as_a_vendor(self) -> None:
+        for raw in ("www.spokeo.com/john-smith/123", "spokeo.com/john-smith/123"):
+            self.assertEqual(rr.clean(raw), "")
+        m = self.model({"found": 1}, (("www.spokeo.com/john-smith/123", "found"),))
+        self.assertEqual(m["vendors"][0]["vendor"], "Unknown vendor")
+        self.assertEqual(rr.clean("Spokeo Inc./Acme"), "Spokeo Inc./Acme")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -59,9 +60,27 @@ TOP_KEYS = (
     "jurisdiction", "law", "verified_on", "review_by", "reviewer", "changelog", "sources",
     "applicability", "route", "rights", "deletion_scope", "clocks", "templates", "notes",
 )
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-VERSION_RE = re.compile(r"^\d{4}\.\d{2}\.\d{2}(?:\.\d+)?$")
+# ASCII digits and fullmatch only: ``\d`` accepts Unicode digits and ``$`` accepts a trailing newline.
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+VERSION_RE = re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?")
+ATTESTATIONS = ("residency",)
+TERRITORIES = {"PR": "Puerto Rico", "GU": "Guam", "VI": "U.S. Virgin Islands",
+               "AS": "American Samoa", "MP": "Northern Mariana Islands"}
+LAW_KEYS = ("name", "citation", "law_version", "effective_date", "effective_date_source")
+SOURCE_KEYS = ("id", "title", "url", "checked_on", "sha256", "supports")
+
+# Placeholders each render function supplies; a template may use any subset.
+UNIVERSAL_REQUEST_KEYS = frozenset({"controller", "rights_block", "sender_block", "name", "reply_to"})
+# "resident_line" is the placeholder the pack-honouring renderer (fix/laws-render-honors-pack) fills in.
+STATE_REQUEST_KEYS = frozenset({
+    "controller", "state", "law_name", "citation", "rights_label", "rights_block", "scope_block",
+    "timing_block", "appeal_block", "sender_block", "name", "reply_to", "resident_line",
+})
+APPEAL_KEYS = frozenset({
+    "controller", "state", "law_name", "citation", "received_on", "timing_block", "sender_block",
+    "name", "reply_to", "resident_line",
+})
 ACK_RIGHTS = ("access", "correct", "delete")
 
 RIGHT_LINES = {
@@ -70,6 +89,18 @@ RIGHT_LINES = {
     "delete": "- Delete the personal data you hold about me.",
     "portability": "- Give me a copy of my personal data in a portable format.",
     "opt_out": "- Opt me out of the sale of my personal data, targeted advertising, and profiling.",
+}
+# When an agent or parent sends the letter, "me" would be the sender, so every line names the
+# consumer instead: CONSUMER_WORDS in a state letter, PERSON_WORDS in the voluntary letter.
+ON_BEHALF_SENDERS = ("agent", "parent")
+CONSUMER_WORDS = {"who": "the consumer named below", "them": "the consumer", "whose": "the consumer's"}
+PERSON_WORDS = {"who": "the person named below", "them": "the person", "whose": "the person's"}
+RIGHT_LINES_ON_BEHALF = {
+    "access": "- Confirm whether you process the personal data of {who}, and give {them} access to it.",
+    "correct": "- Correct inaccurate personal data about {who}.",
+    "delete": "- Delete the personal data you hold about {who}.",
+    "portability": "- Give {who} a copy of {whose} personal data in a portable format.",
+    "opt_out": "- Opt {who} out of the sale of {whose} personal data, targeted advertising, and profiling.",
 }
 RIGHT_LABELS = {
     "access": "access", "correct": "correction", "delete": "deletion",
@@ -84,12 +115,43 @@ class LawError(ValueError):
 # ---------------------------------------------------------------- dates
 
 
+DATE_MIN = date(1900, 1, 1)
+DATE_MAX = date(2100, 12, 31)
+
+
 def parse_date(value: str | date) -> date:
     if isinstance(value, date):
-        return value
-    if not isinstance(value, str) or not DATE_RE.match(value):
+        d = value
+    elif not isinstance(value, str) or not DATE_RE.fullmatch(value):
         raise LawError(f"expected YYYY-MM-DD, got {value!r}")
-    return date.fromisoformat(value)
+    else:
+        try:
+            d = date.fromisoformat(value)
+        except ValueError:
+            raise LawError(f"not a real calendar date: {value!r}") from None
+    if not DATE_MIN <= d <= DATE_MAX:
+        raise LawError(f"date out of supported range ({DATE_MIN} to {DATE_MAX}): {d}")
+    return d
+
+
+def _date_or_none(value: Any) -> date | None:
+    try:
+        return parse_date(value) if isinstance(value, str) else None
+    except LawError:
+        return None
+
+
+def template_placeholders(text: str) -> tuple[set[str], list[str]]:
+    """(names used, invalid placeholders) in a ``string.Template`` body."""
+    names: set[str] = set()
+    bad: list[str] = []
+    for m in Template.pattern.finditer(text):
+        name = m.group("named") or m.group("braced")
+        if name:
+            names.add(name)
+        elif m.group("invalid") is not None:
+            bad.append(m.group(0))
+    return names, bad
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
@@ -118,7 +180,6 @@ def us_federal_holidays(year: int) -> set[date]:
         _nth_weekday(year, 1, 0, 3),   # Birthday of Martin Luther King, Jr.
         _nth_weekday(year, 2, 0, 3),   # Washington's Birthday
         _last_weekday(year, 5, 0),     # Memorial Day
-        _observed(date(year, 6, 19)),  # Juneteenth
         _observed(date(year, 7, 4)),
         _nth_weekday(year, 9, 0, 1),   # Labor Day
         _nth_weekday(year, 10, 0, 2),  # Columbus Day
@@ -126,6 +187,8 @@ def us_federal_holidays(year: int) -> set[date]:
         _nth_weekday(year, 11, 3, 4),  # Thanksgiving
         _observed(date(year, 12, 25)),
     }
+    if year >= 2021:  # Juneteenth became a federal holiday in 2021 (Pub. L. 117-17)
+        days.add(_observed(date(year, 6, 19)))
     nxt = date(year + 1, 1, 1)
     if nxt.weekday() == 5:  # observed on Dec 31 of this year
         days.add(date(year, 12, 31))
@@ -160,7 +223,12 @@ def load_pack_file(path: Path) -> dict[str, Any]:
 def load_packs(packs_dir: Path = PACKS_DIR) -> dict[str, dict[str, Any]]:
     packs: dict[str, dict[str, Any]] = {}
     for path in sorted(packs_dir.glob("*.json")):
-        pack = load_pack_file(path)
+        try:
+            pack = load_pack_file(path)
+        except (OSError, ValueError, RecursionError) as exc:  # unreadable, bad UTF-8, bad JSON, too deep
+            raise LawError(f"law pack {path.name} is unreadable: {exc}") from None
+        if not isinstance(pack, dict):
+            raise LawError(f"law pack {path.name} is not a JSON object; run law-validate")
         packs[str(pack.get("pack_id") or path.stem)] = pack
     return packs
 
@@ -200,19 +268,23 @@ def validate_pack(pack: Any, filename: str | None = None,
         errs.append("pack_id must look like us-xx, us-xx-<suffix> (a replacing law) or us-universal")
     if filename and Path(filename).stem != pid:
         errs.append(f"file name {filename} does not match pack_id {pid}")
-    if not isinstance(pack["pack_version"], str) or not VERSION_RE.match(pack["pack_version"]):
+    if not isinstance(pack["pack_version"], str) or not VERSION_RE.fullmatch(pack["pack_version"]):
         errs.append("pack_version must be YYYY.MM.DD[.n]")
     if pack["status"] not in STATUSES:
         errs.append(f"status must be one of {STATUSES}")
     if pack["status"] == "superseded" and not pack["superseded_by"]:
         errs.append("superseded pack must name superseded_by")
-    for key in ("verified_on", "review_by"):
-        if not isinstance(pack[key], str) or not DATE_RE.match(pack[key]):
-            errs.append(f"{key} must be YYYY-MM-DD")
-    if not errs and pack["review_by"] <= pack["verified_on"]:
+    verified = _date_or_none(pack["verified_on"])
+    review = _date_or_none(pack["review_by"])
+    for key, val in (("verified_on", verified), ("review_by", review)):
+        if val is None:
+            errs.append(f"{key} must be a real date, YYYY-MM-DD")
+    if verified and review and review <= verified:
         errs.append("review_by must be after verified_on")
     jur = pack["jurisdiction"]
     universal = pid == UNIVERSAL_ID
+    if isinstance(jur, dict) and not str(jur.get("name") or "").strip():
+        errs.append("jurisdiction.name is required")
     if not isinstance(jur, dict) or jur.get("country") != "US":
         errs.append("jurisdiction.country must be US")
     elif universal:
@@ -221,13 +293,25 @@ def validate_pack(pack: Any, filename: str | None = None,
     elif jur.get("region") not in US_REGIONS or pid.split("-")[1] != str(jur.get("region")).lower():
         errs.append("jurisdiction.region must be a US state code matching pack_id")
     rev = pack["reviewer"]
-    if not isinstance(rev, dict) or not rev.get("handle") or "legal_review" not in rev:
-        errs.append("reviewer needs handle and legal_review")
+    if (not isinstance(rev, dict) or not str(rev.get("handle") or "").strip()
+            or not str(rev.get("role") or "").strip() or not isinstance(rev.get("legal_review"), bool)):
+        errs.append("reviewer needs handle, role and legal_review (bool)")
     log = pack["changelog"]
     if not isinstance(log, list) or not log:
         errs.append("changelog must be a non-empty list")
-    elif not any(isinstance(e, dict) and e.get("version") == pack["pack_version"] for e in log):
-        errs.append("changelog needs an entry for pack_version")
+    else:
+        for i, e in enumerate(log):
+            if not isinstance(e, dict):
+                errs.append(f"changelog[{i}] must be an object")
+                continue
+            if not str(e.get("version") or "").strip():
+                errs.append(f"changelog[{i}].version is required")
+            if not str(e.get("change") or "").strip():
+                errs.append(f"changelog[{i}].change is required")
+            if _date_or_none(e.get("date")) is None:
+                errs.append(f"changelog[{i}].date must be a real date, YYYY-MM-DD")
+        if not any(isinstance(e, dict) and e.get("version") == pack["pack_version"] for e in log):
+            errs.append("changelog needs an entry for pack_version")
     sources = pack["sources"]
     source_ids: set[str] = set()
     if not isinstance(sources, list):
@@ -241,19 +325,31 @@ def validate_pack(pack: Any, filename: str | None = None,
         if not sid or sid in source_ids:
             errs.append(f"sources[{i}].id missing or duplicate")
         source_ids.add(str(sid))
-        if not str(s.get("url", "")).startswith("https://"):
-            errs.append(f"sources[{i}].url must be https")
-        if not DATE_RE.match(str(s.get("checked_on", ""))):
-            errs.append(f"sources[{i}].checked_on must be YYYY-MM-DD")
-        if not SHA_RE.match(str(s.get("sha256", ""))):
+        raw_url = str(s.get("url", ""))
+        if not raw_url.startswith("https://") or not urlsplit(raw_url).netloc \
+                or any(c.isspace() for c in raw_url):
+            errs.append(f"sources[{i}].url must be an https URL with a host")
+        checked = _date_or_none(s.get("checked_on"))
+        if checked is None:
+            errs.append(f"sources[{i}].checked_on must be a real date, YYYY-MM-DD")
+        elif verified and checked > verified:
+            errs.append(f"sources[{i}].checked_on must not be after verified_on")
+        if not isinstance(s.get("sha256"), str) or not SHA_RE.fullmatch(s["sha256"]):
             errs.append(f"sources[{i}].sha256 must be 64 lowercase hex")
         if not s.get("title"):
             errs.append(f"sources[{i}].title is required")
+        sup = s.get("supports")
+        if not isinstance(sup, list) or not all(isinstance(x, str) and x for x in sup):
+            errs.append(f"sources[{i}].supports must be a list of strings")
+        extra_s = sorted(set(s) - set(SOURCE_KEYS))
+        if extra_s:
+            errs.append(f"sources[{i}] has unknown keys: {', '.join(extra_s)}")
     app = pack["applicability"]
     if not isinstance(app, dict) or not isinstance(app.get("narrow"), bool) or not app.get("summary"):
         errs.append("applicability needs summary and narrow (bool)")
-    elif not isinstance(app.get("attestations_required"), list):
-        errs.append("applicability.attestations_required must be a list")
+    elif (not isinstance(app.get("attestations_required"), list)
+          or any(a not in ATTESTATIONS for a in app["attestations_required"])):
+        errs.append(f"applicability.attestations_required must be a list drawn from {ATTESTATIONS}")
     if pack["route"] not in (None, "drop_first"):
         errs.append("route must be null or drop_first")
     rights = pack["rights"]
@@ -303,11 +399,14 @@ def validate_pack(pack: Any, filename: str | None = None,
     elif not isinstance(law, dict):
         errs.append("law must be an object")
     else:
-        for k in ("name", "citation", "law_version", "effective_date", "effective_date_source"):
-            if not law.get(k):
+        for k in LAW_KEYS:
+            if not isinstance(law.get(k), str) or not law[k].strip():
                 errs.append(f"law.{k} is required")
-        if law.get("effective_date") and not DATE_RE.match(str(law["effective_date"])):
-            errs.append("law.effective_date must be YYYY-MM-DD")
+        extra_l = sorted(set(law) - set(LAW_KEYS))
+        if extra_l:
+            errs.append(f"law has unknown keys: {', '.join(extra_l)}")
+        if law.get("effective_date") and _date_or_none(law["effective_date"]) is None:
+            errs.append("law.effective_date must be a real date, YYYY-MM-DD")
         if law.get("effective_date_source") and law["effective_date_source"] not in source_ids:
             errs.append("law.effective_date_source must name a source id")
     tpl = pack["templates"]
@@ -318,6 +417,15 @@ def validate_pack(pack: Any, filename: str | None = None,
             tid = tpl.get(k)
             if tid and not (templates_dir / f"{tid}.txt").exists():
                 errs.append(f"templates.{k} {tid} has no file")
+            elif tid:
+                allowed = (APPEAL_KEYS if k == "appeal" else
+                           UNIVERSAL_REQUEST_KEYS if universal else STATE_REQUEST_KEYS)
+                used, bad = template_placeholders((templates_dir / f"{tid}.txt").read_text(encoding="utf-8"))
+                if used - allowed:
+                    errs.append(f"templates.{k} {tid} uses placeholders the renderer does not supply: "
+                                f"{', '.join(sorted(used - allowed))}")
+                if bad:
+                    errs.append(f"templates.{k} {tid} has invalid placeholders: {', '.join(bad)}")
         if not universal and isinstance(clocks, dict) and isinstance(clocks.get("appeal"), dict) \
                 and clocks["appeal"].get("available") and not tpl.get("appeal"):
             errs.append("templates.appeal is required when an appeal exists")
@@ -326,13 +434,27 @@ def validate_pack(pack: Any, filename: str | None = None,
     return errs
 
 
+def pack_warnings(pack: Any) -> list[str]:
+    """Consistency notes that need a human source check but do not make a pack unusable."""
+    out: list[str] = []
+    law = pack.get("law") if isinstance(pack, dict) else None
+    if not isinstance(law, dict):
+        return out
+    src = {s.get("id"): s for s in pack.get("sources", []) if isinstance(s, dict)}.get(
+        law.get("effective_date_source"))
+    if src is not None and "effective_date" not in (src.get("supports") or []):
+        out.append(f"law.effective_date_source {src['id']} does not list effective_date in its supports; "
+                   "re-read the source, then add it or name the source that states the date")
+    return out
+
+
 def validate_dir(packs_dir: Path = PACKS_DIR, templates_dir: Path = TEMPLATES_DIR) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     packs: dict[str, dict[str, Any]] = {}
     for path in sorted(packs_dir.glob("*.json")):
         try:
             pack = load_pack_file(path)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:  # ValueError covers bad UTF-8 and JSON
             out[path.name] = [f"unreadable: {exc}"]
             continue
         out[path.name] = validate_pack(pack, path.name, templates_dir)
@@ -367,6 +489,13 @@ def is_stale(pack: dict[str, Any], today: date) -> bool:
     return today > parse_date(pack["review_by"])
 
 
+def normalize_region(value: Any) -> str:
+    """Strip and upper-case a US region code. Non-ASCII input is left as typed so it
+    is rejected (str.upper() would fold 'ın' to 'IN' and 'ſc' to 'SC')."""
+    text = str(value or "").strip()
+    return text.upper() if text.isascii() else text
+
+
 def select_pack(
     packs: dict[str, dict[str, Any]],
     region: str,
@@ -378,7 +507,10 @@ def select_pack(
     force_universal: bool = False,
 ) -> Selection:
     """Pick the state pack, or fall back to universal wording with a reason."""
-    region = (region or "").upper()
+    region = normalize_region(region)
+    if region in TERRITORIES:
+        raise LawError(f"{region} ({TERRITORIES[region]}) is a US territory; there is no law pack "
+                       "for US territories yet")
     if region not in US_REGIONS:
         raise LawError(f"{region or '(none)'} is not a US state or DC; use the non-US path")
     universal = packs.get(UNIVERSAL_ID)
@@ -421,14 +553,16 @@ def select_pack(
 
 
 def _clock(name: str, start: date, clk: dict[str, Any], pack: dict[str, Any], *,
-           extra_days: int = 0) -> dict[str, Any]:
+           extra_days: int = 0, extra_type: str = "calendar") -> dict[str, Any]:
     due = add_days(start, clk["days"], clk["day_type"])
     if extra_days:
-        due = add_days(due, extra_days, "calendar")
+        due = add_days(due, extra_days, extra_type)
     src = {s["id"]: s for s in pack["sources"]}.get(clk["source"], {})
+    day_type = clk["day_type"] if not extra_days or extra_type == clk["day_type"] \
+        else f"{clk['day_type']}+{extra_type}"
     return {
         "name": name, "start": start.isoformat(), "due": due.isoformat(),
-        "days": clk["days"] + extra_days, "day_type": clk["day_type"],
+        "days": clk["days"] + extra_days, "day_type": day_type,
         "cite": clk["cite"], "source_url": src.get("url"),
     }
 
@@ -449,7 +583,8 @@ def compute_clocks(pack: dict[str, Any], received_on: date | str,
     if resp_rights:
         if extended:
             ext = c["extension"]
-            row = _clock("extended_response", received, c["response"], pack, extra_days=ext["days"])
+            row = _clock("extended_response", received, c["response"], pack, extra_days=ext["days"],
+                         extra_type=ext["day_type"])
             row["cite"] = f"{c['response']['cite']}; extension {ext['cite']}"
             out.append(row)
         else:
@@ -462,6 +597,9 @@ def extension_allowed(pack: dict[str, Any], received_on: date | str, notice_on: 
     resp = pack["clocks"]["response"]
     if resp is None:
         return False
+    ext = pack["clocks"].get("extension") or {}
+    if ext.get("notice_within_initial_period") is False:
+        return True  # the pack says notice may come after the first period
     initial_due = add_days(parse_date(received_on), resp["days"], resp["day_type"])
     return parse_date(notice_on) <= initial_due
 
@@ -475,7 +613,8 @@ def appeal_clock(pack: dict[str, Any], appeal_received_on: date | str, *,
     if extended:
         if not ap.get("extension"):
             raise LawError(f"{pack['pack_id']} appeal has no extension")
-        row = _clock("appeal_extended", start, ap["response"], pack, extra_days=ap["extension"]["days"])
+        row = _clock("appeal_extended", start, ap["response"], pack, extra_days=ap["extension"]["days"],
+                     extra_type=ap["extension"]["day_type"])
         return row
     return _clock("appeal", start, ap["response"], pack)
 
@@ -490,6 +629,13 @@ def agent_check(pack: dict[str, Any], rights: list[str], sender: str) -> tuple[l
     blocked = [r for r in rights if pack["rights"][r]["authorized_agent"] is False]
     unknown = [r for r in rights if pack["rights"][r]["authorized_agent"] is None]
     return blocked, unknown
+
+
+def unavailable_rights(pack: dict[str, Any], rights: list[str]) -> list[str]:
+    """Rights the pack says the law does not give (``rights.<r>.available`` is false)."""
+    if pack["pack_id"] == UNIVERSAL_ID:
+        return []
+    return [r for r in rights if not pack["rights"][r]["available"]]
 
 
 def check_filing(*, mode: str, self_filer: bool) -> list[str]:
@@ -535,29 +681,56 @@ def _sender_block(sender: str, universal: bool) -> str:
     return "I am sending this request myself."
 
 
-def _scope_block(pack: dict[str, Any], rights: list[str]) -> str:
+def _resident_line(sender: str, state: str) -> str:
+    """Residency statement in the right voice: first person only when the person sends it."""
+    if sender in ("agent", "parent"):
+        return f"The consumer is a resident of {state}."
+    return f"I am a resident of {state}."
+
+
+def _on_behalf(sender: str) -> bool:
+    """True when the sender is not the person the data is about (agent or parent)."""
+    return sender in ON_BEHALF_SENDERS
+
+
+def _right_lines(rights: list[str], sender: str, words: dict[str, str]) -> str:
+    if _on_behalf(sender):
+        return "\n".join(RIGHT_LINES_ON_BEHALF[r].format(**words) for r in rights)
+    return "\n".join(RIGHT_LINES[r] for r in rights)
+
+
+def _scope_block(pack: dict[str, Any], rights: list[str], sender: str = "self") -> str:
     if "delete" not in rights:
         return ""
     scope = pack["deletion_scope"]["value"]
+    if _on_behalf(sender):
+        provided, collected, about = "the consumer provided to you", "you collected from the consumer", "the consumer"
+        their = "the consumer's"
+    else:
+        provided, collected, about, their = "I provided to you", "you collected from me", "me", "my"
     if scope in ("provided_by_consumer", "collected_from_consumer"):
-        what = "I provided to you" if scope == "provided_by_consumer" else "you collected from me"
+        what = provided if scope == "provided_by_consumer" else collected
         return (f"\nThe deletion right in that law may cover only personal data {what}. I also ask "
-                "you, voluntarily, to delete personal data about me that you obtained from other "
-                "sources, and to opt me out of any sale or sharing of it.\n")
+                f"you, voluntarily, to delete personal data about {about} that you obtained from other "
+                f"sources, and to opt {about} out of any sale or sharing of it.\n")
     if pack["jurisdiction"]["region"] == "OR":
-        return ("\nIf you obtained my data from another source and keep a minimal record instead "
-                "of deleting it, please also opt me out of any processing of it beyond that record.\n")
+        return (f"\nIf you obtained {their} data from another source and keep a minimal record instead "
+                f"of deleting it, please also opt {about} out of any processing of it beyond that record.\n")
     return ""
 
 
-def _timing_block(pack: dict[str, Any], rights: list[str]) -> str:
+def _timing_block(pack: dict[str, Any], rights: list[str], sender: str = "self") -> str:
     c = pack["clocks"]
     resp, ext = c["response"], c["extension"]
     unit = "business days" if resp["day_type"] == "business" else "days"
+    ext_unit = "business days" if ext["day_type"] == "business" else "days"
+    told = "the consumer" if _on_behalf(sender) else "me"
+    notice = (f", if it tells {told} within the first {resp['days']} {unit}"
+              if ext.get("notice_within_initial_period", True) else "")
     lines = [
         f"\nAs I read that law, a controller responds within {resp['days']} {unit} of receiving "
-        f"a request and may extend that once by up to {ext['days']} more days when reasonably "
-        f"necessary, if it tells me within the first {resp['days']} {unit}."
+        f"a request and may extend that once by up to {ext['days']} more {ext_unit} when reasonably "
+        f"necessary{notice}."
     ]
     if c.get("acknowledgement") and any(r in ACK_RIGHTS for r in rights):
         a = c["acknowledgement"]
@@ -579,6 +752,8 @@ def _tidy(text: str) -> str:
 
 
 REPLY_PLACEHOLDER = "[contact address the person chose for this request]"
+# Voluntary wording for an agent or parent: the same placeholders, about "the person named below".
+UNIVERSAL_ON_BEHALF_TEMPLATE = "us-universal-request-on-behalf-v1"
 
 
 def render_request(sel: Selection, *, controller: str, name: str, rights: list[str],
@@ -589,14 +764,23 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
         raise LawError(f"sender must be one of {SENDERS}")
     pack = sel.pack
     tid = pack["templates"]["request"]
-    rights_block = "\n".join(RIGHT_LINES[r] for r in rights)
     if sel.universal:
+        if _on_behalf(sender):
+            # The voluntary template speaks as the person ("about me"); an agent or parent is not.
+            tid = UNIVERSAL_ON_BEHALF_TEMPLATE
+        rights_block = _right_lines(rights, sender, PERSON_WORDS)
         text = _template(tid, templates_dir).substitute(
             controller=controller, rights_block="Specifically:\n" + rights_block,
             sender_block=_sender_block(sender, True), name=name,
             reply_to=reply_to or REPLY_PLACEHOLDER,
         )
         return tid, _tidy(text)
+    unavailable = unavailable_rights(pack, rights)
+    if unavailable:
+        raise LawError(
+            f"{pack['law']['name']} does not give a right to: {', '.join(unavailable)}. "
+            "Drop them with --rights, or use --universal for a voluntary request."
+        )
     blocked, _unknown = agent_check(pack, rights, sender)
     if blocked:
         raise LawError(
@@ -605,10 +789,12 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
         )
     text = _template(tid, templates_dir).substitute(
         controller=controller, state=US_REGIONS[sel.region], law_name=pack["law"]["name"],
+        resident_line=_resident_line(sender, US_REGIONS[sel.region]),
         citation=pack["law"]["citation"],
         rights_label=", ".join(RIGHT_LABELS[r] for r in rights),
-        rights_block=rights_block, scope_block=_scope_block(pack, rights),
-        timing_block=_timing_block(pack, rights), appeal_block=_appeal_block(pack),
+        rights_block=_right_lines(rights, sender, CONSUMER_WORDS),
+        scope_block=_scope_block(pack, rights, sender),
+        timing_block=_timing_block(pack, rights, sender), appeal_block=_appeal_block(pack),
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,
     )
@@ -623,13 +809,16 @@ def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: s
         raise LawError(f"{pack['pack_id']} has no statutory appeal")
     tid = pack["templates"]["appeal"]
     r = ap["response"]
-    timing = (f"As I read that law, a controller tells me in writing what it did in response to an "
+    told = "the consumer" if _on_behalf(sender) else "me"
+    timing = (f"As I read that law, a controller tells {told} in writing what it did in response to an "
               f"appeal within {r['days']} days of receiving it")
     if ap.get("extension"):
-        timing += f", and may extend that by up to {ap['extension']['days']} more days when reasonably necessary"
+        ext_unit = "business days" if ap["extension"]["day_type"] == "business" else "days"
+        timing += f", and may extend that by up to {ap['extension']['days']} more {ext_unit} when reasonably necessary"
     timing += ".\n"
     text = _template(tid, templates_dir).substitute(
         controller=controller, state=US_REGIONS[region], law_name=pack["law"]["name"],
+        resident_line=_resident_line(sender, US_REGIONS[region]),
         citation=pack["law"]["citation"], received_on=received_on, timing_block=timing,
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,

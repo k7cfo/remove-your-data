@@ -61,7 +61,7 @@ Search first, then file only with sites that actually list you. This project doe
 
 - Use a spare email alias for filings, not your daily inbox.
 - Give each form only the fields it requires, ideally details the listing already shows.
-- Never send a government ID, a Social Security number, or payment information. If a broker asks for ID, the skill explains safer alternatives and does not request it.
+- Never send a government ID, a Social Security number, or payment information unless you decide to. If a broker asks for ID, the skill explains safer alternatives and does not request it.
 
 ## How it compares
 
@@ -150,13 +150,14 @@ python3 scripts/ryd.py init      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recap     --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown" --image   # PNG card
 python3 scripts/ryd.py report    --workspace "$HOME/privacy-takedown"           # markdown (also --text, --json)
-python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --file "$HOME/privacy-takedown/evidence/reply.txt"
+python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --person-id 1 --broker "Example Broker" --received 2026-01-05 --filed
+python3 scripts/ryd.py reply     --workspace "$HOME/privacy-takedown" --case-id 1 --file "$HOME/privacy-takedown/evidence/reply.txt"
 python3 scripts/ryd.py next      --workspace "$HOME/privacy-takedown"
 python3 scripts/ryd.py recheck   --workspace "$HOME/privacy-takedown" --case-id 1 --outcome missing
 python3 scripts/ryd.py mark-sent --workspace "$HOME/privacy-takedown" --case-id 1
 ```
 
-`reply` classifies a pasted or saved broker email. `recheck` records a fresh check; `missing` is the only path to gone. `mark-sent` records that you sent a draft. Nothing is sent automatically.
+`reply --filed` records a filing for person 1 (the primary from intake) and opens case 1; `reply --case-id` then classifies a pasted or saved broker email on that case. `recheck` records a fresh check; `missing` is the only path to gone. `mark-sent` records that you sent a draft. Nothing is sent automatically.
 
 Cards and recaps contain vendor names, statuses, counts, and relative due dates only: no addresses, phones, emails, URLs, or request ids. The PNG renderer needs no dependencies (Pillow is used automatically if installed; `RYD_NO_PIL=1` forces the built-in renderer).
 
@@ -169,7 +170,7 @@ This skill files the person's own opt-outs and has no telemetry. What leaves you
 This repo **is** the skill.
 
 1. Read [`AGENTS.md`](AGENTS.md) (boot), then [`SKILL.md`](SKILL.md) (playbook).
-2. Run `ryd.py recap` first, every session. Then §0 (tools this host has) and §1 intake, one question at a time.
+2. Once a workspace exists, run `ryd.py recap --workspace "$WORKSPACE"` first, every session (a first session has no workspace yet: do §0 (capabilities) then §1 intake). Then §0 (tools this host has) and §1 intake, one question at a time.
 3. Keep the workspace (`takedown.db` or paper log, evidence) **outside** this clone. No Python is fine: coach or paper log (`SKILL.md` §0).
 
 ## Optional: read-only dashboard

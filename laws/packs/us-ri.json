@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-ri",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -13,12 +13,12 @@
   "law": {
     "name": "Rhode Island Data Transparency and Privacy Protection Act",
     "citation": "R.I. Gen. Laws 6-48.1",
-    "law_version": "as read 2026-10-29",
+    "law_version": "as read 2026-11-30",
     "effective_date": "2026-01-01",
-    "effective_date_source": "RI-act"
+    "effective_date_source": "RI-stat6"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,22 +29,37 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Re-pointed the source from the H 7787A Substitute A bill text to the enacted statute pages 6-48.1-6 and 6-48.1-5 (History: P.L. 2024, ch. 430, sec. 2 and ch. 453, sec. 2, effective January 1, 2026). Cites now name the statute subsections: response and extension 6-48.1-6(b)(1), appeal answer 6-48.1-6(b)(6), delete scope 6-48.1-5(e)(2). Clock values (45/45/60), opt-out-only agent rule and effective date 2026-01-01 re-read and unchanged."
     }
   ],
   "sources": [
     {
-      "id": "RI-act",
-      "title": "Rhode Island H 7787A (2024)",
-      "url": "https://webserver.rilegislature.gov/BillText24/HouseText24/H7787A.htm",
-      "checked_on": "2026-10-29",
-      "sha256": "8687c303941ad5b74e320ff77ae58d32ae70ea1f6a00cbdc725fff6cd698e105",
+      "id": "RI-stat6",
+      "title": "R.I. Gen. Laws 6-48.1-6 (Exercising customer rights), enacted statute",
+      "url": "https://webserver.rilegislature.gov/Statutes/TITLE6/6-48.1/6-48.1-6.htm",
+      "checked_on": "2026-11-30",
+      "sha256": "528c1bd915c61378ea4cc4b99028b86575b6542cb8292e1377356351eb16a27d",
       "supports": [
         "response",
         "extension",
         "appeal",
-        "delete_scope",
         "authorized_agent",
         "effective_date"
+      ]
+    },
+    {
+      "id": "RI-stat5",
+      "title": "R.I. Gen. Laws 6-48.1-5 (Customer rights), enacted statute",
+      "url": "https://webserver.rilegislature.gov/Statutes/TITLE6/6-48.1/6-48.1-5.htm",
+      "checked_on": "2026-11-30",
+      "sha256": "0dbe7256d277bf629721f899c2acb1a0b115de4dfe70629eea92af68cb0028f6",
+      "supports": [
+        "delete_scope",
+        "authorized_agent"
       ]
     }
   ],
@@ -60,46 +75,46 @@
     "access": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "Authorized agent provision covers opt-out only."
+      "agent_note": "Authorized agent provision covers opt-out only (6-48.1-6(b)(7); 6-48.1-5(f))."
     },
     "correct": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "Authorized agent provision covers opt-out only."
+      "agent_note": "Authorized agent provision covers opt-out only (6-48.1-6(b)(7); 6-48.1-5(f))."
     },
     "delete": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "Authorized agent provision covers opt-out only."
+      "agent_note": "Authorized agent provision covers opt-out only (6-48.1-6(b)(7); 6-48.1-5(f))."
     },
     "portability": {
       "available": true,
       "authorized_agent": false,
-      "agent_note": "Authorized agent provision covers opt-out only."
+      "agent_note": "Authorized agent provision covers opt-out only (6-48.1-6(b)(7); 6-48.1-5(f))."
     },
     "opt_out": {
       "available": true,
       "authorized_agent": true,
-      "agent_note": "Statute lets an authorized agent submit opt-out requests only."
+      "agent_note": "Statute lets an authorized agent submit opt-out requests only (6-48.1-6(b)(7); 6-48.1-5(f))."
     }
   },
   "deletion_scope": {
     "value": "all_personal_data",
-    "source": "RI-act",
-    "cite": "6-48.1"
+    "source": "RI-stat5",
+    "cite": "6-48.1-5(e)(2)"
   },
   "clocks": {
     "response": {
       "days": 45,
       "day_type": "calendar",
-      "source": "RI-act",
-      "cite": "6-48.1-6"
+      "source": "RI-stat6",
+      "cite": "6-48.1-6(b)(1)"
     },
     "extension": {
       "days": 45,
       "day_type": "calendar",
-      "source": "RI-act",
-      "cite": "6-48.1-6",
+      "source": "RI-stat6",
+      "cite": "6-48.1-6(b)(1)",
       "notice_within_initial_period": true
     },
     "acknowledgement": null,
@@ -109,8 +124,8 @@
       "response": {
         "days": 60,
         "day_type": "calendar",
-        "source": "RI-act",
-        "cite": "6-48.1-6"
+        "source": "RI-stat6",
+        "cite": "6-48.1-6(b)(6)"
       },
       "consumer_filing_window": "reasonable period (no fixed number; do not compute a deadline)"
     }

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Nick Newsom (@k7cfo) — https://github.com/k7cfo/remove-your-data
 from __future__ import annotations
 
 import argparse
@@ -7,6 +9,7 @@ import http.client
 import importlib.util
 import io
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -83,6 +86,19 @@ class UnitTests(unittest.TestCase):
         for value in ("javascript:alert(1)", "data:text/html,x", "file:///tmp/x", "httpjavascript://x", "https://"):
             self.assertFalse(ryd.safe_http_url(value))
 
+    def test_load_dead_urls_strips_markdown(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ryd-dead-") as tmp:
+            path = Path(tmp) / "dead-urls.md"
+            path.write_text(
+                "| URL | How |\n| --- | --- |\n"
+                "| `https://x.test/a` | 404 |\n"
+                "| MyLife Jotform paths that return **410** | note |\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(ryd, "DEAD_URLS", path):
+                keys = [key for key, _how in ryd.load_dead_urls()]
+        self.assertEqual(keys, ["https://x.test/a", "MyLife Jotform paths that return 410"])
+
     def test_scan_pack_excludes_paused_keep_and_dead_host(self) -> None:
         rows = [
             {"kind": "name", "value": "Jane Public", "scan": 1},
@@ -93,6 +109,7 @@ class UnitTests(unittest.TestCase):
         self.assertIn('"Jane Public" site:spokeo.com', pack)
         self.assertFalse(any("linkedin.com" in q for q in pack))
         self.assertFalse(any("opendatausa.com" in q for q in pack))
+        self.assertFalse(any("peekyou.com" in q for q in pack))
         self.assertFalse(any("9165550142" in q for q in pack))
 
     def test_unsafe_listing_url_is_not_clickable(self) -> None:
@@ -114,12 +131,15 @@ class WorkspaceTests(WorkspaceCase):
 
     def test_workspace_inside_clone_is_refused(self) -> None:
         target = REPO / "privacy-takedown-test"
+        self.addCleanup(shutil.rmtree, target, ignore_errors=True)
         with self.assertRaisesRegex(ValueError, "outside this git clone"):
             ryd.init_workspace(target)
         self.assertFalse(target.exists())
 
     def test_real_workspace_cannot_preview_off_loopback(self) -> None:
-        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False):
+        # If the guard regresses, serve() must not bind and block CI in serve_forever.
+        with mock.patch.dict(os.environ, {"RYD_PREVIEW": "1"}, clear=False), \
+                mock.patch.object(ryd, "ThreadingHTTPServer", side_effect=AssertionError("must not bind")):
             with self.assertRaises(SystemExit) as raised:
                 ryd.serve(self.db, "0.0.0.0", 0, allow_preview=True)
         self.assertEqual(raised.exception.code, 2)
@@ -292,10 +312,146 @@ class HttpTests(WorkspaceCase):
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"], "/settings?ok=Saved.")
 
+    def test_huge_row_ids_redirect_with_an_error(self) -> None:
+        host = f"127.0.0.1:{self.port}"
+        huge = "99999999999999999999"
+        for fields in (
+            {"action": "add_ident", "person_id": huge, "kind": "alias", "value": "x"},
+            {"action": "toggle_scan", "ident_id": huge},
+            {"action": "delete_ident", "ident_id": huge},
+            {"action": "set_consent", "person_id": huge, "consent_basis": "authorized_agent"},
+        ):
+            with self.subTest(action=fields["action"]):
+                status, headers, _ = self.request(
+                    "POST",
+                    "/roster",
+                    urlencode(fields),
+                    {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/x-www-form-urlencoded"},
+                )
+                self.assertEqual(status, 303)
+                self.assertIn("/roster?err=", headers["location"])
+
     def test_dns_rebinding_host_is_refused(self) -> None:
         status, _, payload = self.request("GET", "/", headers={"Host": "evil.example"})
         self.assertEqual(status, 403)
         self.assertIn(b"untrusted Host", payload)
+
+
+class AddListingTests(WorkspaceCase):
+    """add-listing is the one verb that writes a found listing, so agents need not open sqlite3 for it."""
+
+    def person(self, **kwargs: object) -> int:
+        with self.connect() as con:
+            pid = add_primary(con, **kwargs)  # type: ignore[arg-type]
+            con.commit()
+        return pid
+
+    def add(self, pid: int, url: str = "https://www.whitepages.com/name/jane", broker: str = "Whitepages", **kwargs: object) -> int:
+        with self.connect() as con:
+            listing_id = ryd.add_listing(con, pid, broker, url, **kwargs)  # type: ignore[arg-type]
+            con.commit()
+        return listing_id
+
+    def test_records_the_listing_and_its_status_history(self) -> None:
+        pid = self.person()
+        listing_id = self.add(pid, found_via="  Google   search ", pii_shown="name, city")
+        with self.connect(readonly=True) as con:
+            row = con.execute(
+                "SELECT l.status, l.url, l.found_via, l.pii_shown, b.name FROM listing l "
+                "JOIN broker b ON b.id = l.broker_id WHERE l.id = ?",
+                (listing_id,),
+            ).fetchone()
+            events = [r[0] for r in con.execute(
+                "SELECT status FROM listing_status_event WHERE listing_id = ?", (listing_id,)
+            )]
+        self.assertEqual(
+            tuple(row),
+            ("found", "https://www.whitepages.com/name/jane", "Google search", "name, city", "Whitepages"),
+        )
+        self.assertEqual(events, ["found"])
+
+    def test_address_is_normalized_so_a_retyped_one_is_a_duplicate(self) -> None:
+        pid = self.person()
+        listing_id = self.add(pid, "HTTPS://WWW.WhitePages.com/name/jane#top")
+        with self.connect(readonly=True) as con:
+            stored = con.execute("SELECT url FROM listing WHERE id = ?", (listing_id,)).fetchone()[0]
+        self.assertEqual(stored, "https://www.whitepages.com/name/jane")
+        with self.assertRaisesRegex(ValueError, "already recorded"):
+            self.add(pid, "https://www.whitepages.com/name/jane")
+
+    def test_one_broker_row_per_name_ignoring_case(self) -> None:
+        pid = self.person()
+        self.add(pid, "https://www.whitepages.com/a", broker="Whitepages")
+        self.add(pid, "https://www.whitepages.com/b", broker="  whitepages ")
+        with self.connect(readonly=True) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM broker").fetchone()[0], 1)
+
+    def test_refuses_addresses_that_are_not_plain_web_addresses(self) -> None:
+        pid = self.person()
+        for bad in (
+            "javascript:alert(1)", "file:///etc/passwd", "ftp://example.com/a", "//example.com/a",
+            "https://", "https://user:pw@example.com/a", "https://example.com/a b",
+            "https://example.com:99999/a", "https://example.com/\u202etxt", "not a url", "",
+            "https://example.com/" + "a" * ryd.LISTING_URL_MAX,
+        ):
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                self.add(pid, bad, broker="Newsite")
+        with self.connect(readonly=True) as con:
+            # A refused address must not leave a half-made vendor row behind.
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM broker").fetchone()[0], 0)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM listing").fetchone()[0], 0)
+
+    def test_refuses_a_person_who_is_not_ready(self) -> None:
+        with self.assertRaisesRegex(ValueError, "No such person"):
+            self.add(99)
+        unfinished = self.person(name="Unfinished Intake", intake_complete=0)
+        with self.assertRaisesRegex(ValueError, "Finish intake"):
+            self.add(unfinished)
+        ready = self.person(name="Paused Person")
+        with self.connect() as con:
+            con.execute("UPDATE person SET active = 0 WHERE id = ?", (ready,))
+            con.commit()
+        with self.assertRaisesRegex(ValueError, "Finish intake"):
+            self.add(ready)
+        unconfirmed = self.person(name="Unconfirmed Consent")
+        with self.connect() as con:
+            con.execute("UPDATE person SET consent_basis = 'unconfirmed' WHERE id = ?", (unconfirmed,))
+            con.commit()
+        with self.assertRaisesRegex(ValueError, "Finish intake"):
+            self.add(unconfirmed)
+
+    def test_status_must_be_one_a_hand_recorded_listing_can_have(self) -> None:
+        pid = self.person()
+        self.assertEqual(self.add(pid, "https://a.example.com/x", status="filed"), 1)
+        for bad in ("pending_drop", "removed", ""):
+            with self.subTest(status=bad), self.assertRaisesRegex(ValueError, "Status must be one of"):
+                self.add(pid, "https://b.example.com/x", status=bad)
+
+    def test_cli_prints_only_the_id_and_the_recap_never_shows_the_address(self) -> None:
+        script = str(REPO / "scripts" / "ryd.py")
+
+        def run(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, script, *args, "--workspace", str(self.workspace)],
+                cwd=REPO, text=True, capture_output=True, check=False,
+            )
+
+        self.assertEqual(run("add-primary", "--name", "Dolores Quimby", "--region", "GA").returncode, 0)
+        self.assertEqual(run("intake-complete", "--person-id", "1").returncode, 0)
+        added = run("add-listing", "--person-id", "1", "--broker", "Whitepages",
+                    "--url", "https://www.whitepages.com/name/Dolores-Quimby/Savannah-GA")
+        self.assertEqual((added.returncode, added.stdout, added.stderr), (0, "1\n", ""))
+        refused = run("add-listing", "--person-id", "1", "--broker", "Whitepages", "--url", "javascript:alert(1)")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("http://", refused.stderr)
+        recap = run("recap")
+        self.assertEqual(recap.returncode, 0, recap.stderr)
+        self.assertIn("1 found", recap.stdout)
+        self.assertNotIn("whitepages.com/name", recap.stdout)
+        card = run("report", "--json")
+        self.assertEqual(card.returncode, 0, card.stderr)
+        self.assertIn('"vendor": "Whitepages"', card.stdout)
+        self.assertNotIn("Dolores-Quimby", card.stdout)
 
 
 class CliSmokeTests(unittest.TestCase):

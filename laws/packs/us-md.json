@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pack_id": "us-md",
-  "pack_version": "2026.10.29",
+  "pack_version": "2026.11.30",
   "status": "current",
   "supersedes": null,
   "superseded_by": null,
@@ -13,12 +13,12 @@
   "law": {
     "name": "Maryland Online Data Privacy Act",
     "citation": "Md. Code, Com. Law 14-4601 et seq.",
-    "law_version": "as read 2026-10-29",
+    "law_version": "as read 2026-11-30",
     "effective_date": "2025-10-01",
     "effective_date_source": "MD-act"
   },
-  "verified_on": "2026-10-29",
-  "review_by": "2027-04-29",
+  "verified_on": "2026-11-30",
+  "review_by": "2027-05-30",
   "reviewer": {
     "handle": "k7cfo",
     "role": "maintainer source check",
@@ -29,6 +29,11 @@
       "version": "2026.10.29",
       "date": "2026-10-29",
       "change": "Initial pack from issue #6 matrix, re-read against primary sources."
+    },
+    {
+      "version": "2026.11.30",
+      "date": "2026-11-30",
+      "change": "Added applicability note: Ch. 454 sec. 2 applies 14-4612 only prospectively, not to personal data processing activities before April 1, 2026 (the year 2025 is struck and 2026 inserted in the chapter PDF). effective_date 2025-10-01 unchanged. Added source MD-ch."
     }
   ],
   "sources": [
@@ -36,7 +41,7 @@
       "id": "MD-act",
       "title": "Maryland HB 567 (2024) enrolled",
       "url": "https://mgaleg.maryland.gov/2024RS/bills/hb/hb0567e.pdf",
-      "checked_on": "2026-10-29",
+      "checked_on": "2026-11-30",
       "sha256": "0ee0e11e7791c9a3251c3d761998cea6886c4b4be3738c31de93ace603f1c32c",
       "supports": [
         "response",
@@ -45,6 +50,16 @@
         "delete_scope",
         "effective_date",
         "authorized_agent"
+      ]
+    },
+    {
+      "id": "MD-ch",
+      "title": "Maryland Laws of 2024, Chapter 454 (HB 567), chapter version with strike and insert marks",
+      "url": "https://mgaleg.maryland.gov/2024RS/Chapters_noln/CH_454_hb0567e.pdf",
+      "checked_on": "2026-11-30",
+      "sha256": "ff1fde99f721f10717fd6f0664227c4e1331b9b2b22a3fd752766d3d07e6c8f2",
+      "supports": [
+        "effective_date_note"
       ]
     }
   ],
@@ -119,5 +134,7 @@
     "request": "us-state-request-v1",
     "appeal": "us-state-appeal-v1"
   },
-  "notes": []
+  "notes": [
+    "Effective 2025-10-01 (Ch. 454 sec. 4). Section 2 of the act says new Com. Law 14-4612 'shall be construed to apply only prospectively and may not be applied or interpreted to have any effect on or application to any personal data processing activities before April 1, 2026.' Sec. 2 limits only section 14-4612 (the exemptions section) to prospective application from 2026-04-01; it does not limit the 14-4605 consumer rights."
+  ]
 }

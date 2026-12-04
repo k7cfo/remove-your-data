@@ -35,4 +35,4 @@ Regards,
 [name as listed]
 ```
 
-Log the send time (UTC + local), destination address, and message-id. Start a `legal_response` clock.
+Log the send time (UTC + local), destination address, and message-id. Start the `legal_response` clock from the controller's confirmed receipt date, not the send time (`references/jurisdictions.md`, Safeguards: "A clock is legal only with residency attestation, receipt date, pack version and recorded assumptions"); with no confirmation, label it a working-default clock, not a statutory deadline.
