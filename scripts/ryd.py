@@ -431,6 +431,51 @@ def parse_cadence(raw: str) -> int:
     raise ValueError("Cadence must be like 7d, 24h, or an hour count.")
 
 
+TIMEZONE_ALIASES = {
+    "eastern": "America/New_York",
+    "eastern time": "America/New_York",
+    "est": "America/New_York",
+    "edt": "America/New_York",
+    "et": "America/New_York",
+    "us/eastern": "America/New_York",
+    "central": "America/Chicago",
+    "central time": "America/Chicago",
+    "cst": "America/Chicago",
+    "cdt": "America/Chicago",
+    "ct": "America/Chicago",
+    "us/central": "America/Chicago",
+    "mountain": "America/Denver",
+    "mountain time": "America/Denver",
+    "mst": "America/Denver",
+    "mdt": "America/Denver",
+    "mt": "America/Denver",
+    "us/mountain": "America/Denver",
+    "arizona": "America/Phoenix",
+    "pacific": "America/Los_Angeles",
+    "pacific time": "America/Los_Angeles",
+    "pst": "America/Los_Angeles",
+    "pdt": "America/Los_Angeles",
+    "pt": "America/Los_Angeles",
+    "us/pacific": "America/Los_Angeles",
+    "alaska": "America/Anchorage",
+    "akst": "America/Anchorage",
+    "akdt": "America/Anchorage",
+    "hawaii": "Pacific/Honolulu",
+    "hst": "Pacific/Honolulu",
+    "uk": "Europe/London",
+    "gmt": "Europe/London",
+    "bst": "Europe/London",
+    "utc": "UTC",
+}
+
+
+def normalize_timezone(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return "UTC"
+    return TIMEZONE_ALIASES.get(text.lower(), text)
+
+
 def valid_timezone(name: str) -> bool:
     """True for an IANA zone name. Accepts anything if this host ships no tz database."""
     try:
@@ -447,13 +492,18 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     anonymity = fields.get("anonymity_mode") or "dedicated"
     if anonymity not in ("dedicated", "personal", "max"):
         raise ValueError("Anonymity must be dedicated, personal, or max.")
-    timezone_name = (fields.get("timezone") or "UTC").strip() or "UTC"
-    if len(timezone_name) > 64:
+    raw_tz = (fields.get("timezone") or "UTC").strip() or "UTC"
+    if len(raw_tz) > 64:
         raise ValueError("Timezone too long.")
     # Validate only a new value: a stored legacy name (US/Eastern is valid on many hosts but not
     # in Debian 13's tz database) must not block pausing or any other unrelated save.
-    if timezone_name != get_settings(con)["timezone"] and not valid_timezone(timezone_name):
-        raise ValueError(f"Unknown timezone {timezone_name!r}. Use an IANA name such as America/New_York.")
+    stored_tz = get_settings(con)["timezone"]
+    if raw_tz == stored_tz:
+        timezone_name = raw_tz
+    else:
+        timezone_name = normalize_timezone(raw_tz)
+        if not valid_timezone(timezone_name):
+            raise ValueError(f"Unknown timezone {raw_tz!r}. Use an IANA name such as America/New_York (or Eastern/Central/Mountain/Pacific).")
     refresh = int(fields.get("refresh_seconds") or "30")
     if refresh not in (0, 15, 30, 60, 120):
         raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.")
@@ -1366,10 +1416,13 @@ def load_report(
             next_due = due
     idents = list_idents(con, pid) if pid else []
     settings = get_settings(con)
+    today = local_today()
+    household = _household_summary(con, people, pid, now, today)
     return {
         "generated_at": utc_iso(now),
         "person": person,
         "people": people,
+        "household": household,
         "identifiers": idents,
         "pack": scan_pack(idents) if person and search_eligible(person) else [],
         "settings": settings,
@@ -1386,7 +1439,7 @@ def load_report(
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": unhandled_mail,
         # The person's calendar day, the same one `next` plans with, not the UTC date.
-        "queue": _safe_queue(con, pid, local_today()),
+        "queue": _safe_queue(con, pid, today),
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
             not in (None, "0", "")
@@ -1398,6 +1451,60 @@ def load_report(
         + counts["leftover"]
         + counts["blocked"],
     }
+
+
+def _household_summary(
+    con: sqlite3.Connection,
+    people: list[dict[str, Any]],
+    focus_id: int | None,
+    now: datetime,
+    today: date,
+) -> list[dict[str, Any]]:
+    """Privacy-safe per-person status counters for other roster members (no names/PII)."""
+    out: list[dict[str, Any]] = []
+    for p in people:
+        other_id = int(p["id"])
+        if other_id == focus_id:
+            continue
+        l_counts = {status: 0 for status in STATUSES}
+        for row in con.execute(
+            "SELECT status, COUNT(*) AS n FROM listing WHERE person_id = ? GROUP BY status",
+            (other_id,),
+        ):
+            if row["status"] in l_counts:
+                l_counts[row["status"]] = int(row["n"])
+        overdue_clocks = 0
+        for row in con.execute(
+            "SELECT status, due_at_utc FROM clock WHERE person_id = ? AND status IN ('open', 'overdue')",
+            (other_id,),
+        ):
+            due = parse_utc(row["due_at_utc"])
+            if (due is not None and due <= now) or (row["status"] == "overdue" and due is None):
+                overdue_clocks += 1
+        unhandled = int(
+            con.execute(
+                "SELECT COUNT(*) FROM email_event WHERE person_id = ? AND handled = 0",
+                (other_id,),
+            ).fetchone()[0]
+        )
+        q_counts = (_safe_queue(con, other_id, today) or {}).get("counts") or {}
+        out.append({
+            "id": other_id,
+            "relationship": p.get("relationship") or "other",
+            "active": bool(p.get("active", 1)),
+            "consent_ok": consent_ok(p.get("consent_basis")),
+            "intake_complete": bool(p.get("intake_complete", 0)),
+            "needs_drop": bool((p.get("residency_region") or "").upper() == "CA" and not p.get("drop_filed")),
+            "listings_total": sum(l_counts.values()),
+            "listings_gone": l_counts["gone"],
+            "listings_blocked": l_counts["blocked"] + l_counts["leftover"],
+            "overdue_clocks": overdue_clocks,
+            "needs_you": int(q_counts.get("needs_you", 0)),
+            "overdue_cases": int(q_counts.get("overdue", 0)),
+            "waiting_cases": int(q_counts.get("waiting", 0)),
+            "unhandled_mail": unhandled,
+        })
+    return out
 
 
 def _reply_module():
@@ -1634,11 +1741,13 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         if report.get("sample") and not hero
         else ""
     )
-    drop_tag = (
-        '<span class="tag drop">DROP filed</span>'
-        if report["drop_filed"]
-        else '<span class="tag">DROP not filed</span>'
-    )
+    is_ca = bool(person and (person.get("residency_region") or "").upper() == "CA")
+    if report["drop_filed"]:
+        drop_tag = '<span class="tag drop">DROP filed</span>'
+    elif is_ca:
+        drop_tag = '<span class="tag">DROP not filed</span>'
+    else:
+        drop_tag = ""
     empty_tag = ""
     if not person:
         empty_tag = '<span class="tag">awaiting intake</span>'
@@ -1904,8 +2013,22 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
             (person_id,),
         ).fetchone()
     )
+    has_guardian_inbox = False
+    if not has_email and person["consent_basis"] == "parent_of_minor":
+        auth = con.execute(
+            "SELECT inbox FROM filing_authority WHERE person_id = ? AND mode = 'guardian' "
+            "AND revoked_at_utc IS NULL ORDER BY id DESC LIMIT 1",
+            (person_id,),
+        ).fetchone()
+        if auth is not None:
+            has_guardian_inbox = bool((auth[0] or "").strip()) or bool(
+                con.execute(
+                    "SELECT 1 FROM identifier i JOIN person p ON p.id = i.person_id "
+                    "WHERE p.relationship = 'self' AND i.kind = 'email' LIMIT 1"
+                ).fetchone()
+            )
     complete = int(
-        has_email
+        (has_email or has_guardian_inbox)
         and person["consent_basis"] in ("parent_of_minor", "authorized_agent")
     )
     con.execute(
@@ -2081,9 +2204,31 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     primary = con.execute(
         "SELECT * FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
     ).fetchone()
-    country = (primary["residency_country"] if primary else "US") or "US"
-    region = primary["residency_region"] if primary else None
-    tz = primary["timezone"] if primary else "UTC"
+    raw_country = (fields.get("residency_country") or "").strip()
+    raw_region = (fields.get("residency_region") or "").strip()
+    raw_tz = (fields.get("timezone") or "").strip()
+    if raw_country:
+        country = raw_country.upper()
+        if not (len(country) == 2 and country.isascii() and country.isalpha()):
+            raise ValueError("Country must be a two-letter code such as US.")
+    else:
+        country = (primary["residency_country"] if primary else "US") or "US"
+    if raw_region:
+        region: str | None = raw_region.upper()
+        if country == "US" and region not in _laws_module().US_REGIONS:
+            raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    elif raw_country and country != (primary["residency_country"] if primary else "US"):
+        if country == "US":
+            raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
+        region = None
+    else:
+        region = primary["residency_region"] if primary else None
+    if raw_tz:
+        tz = normalize_timezone(raw_tz)
+        if len(tz) > 64 or not valid_timezone(tz):
+            raise ValueError(f"Unknown timezone {raw_tz!r}. Use an IANA name such as America/New_York.")
+    else:
+        tz = primary["timezone"] if primary else "UTC"
     cadence = primary["cadence_hours"] if primary else 168
     anon = primary["anonymity_mode"] if primary else "dedicated"
     con.execute(
@@ -2977,6 +3122,89 @@ def cmd_export_csv(args: argparse.Namespace) -> int:
     return 0
 
 
+def update_person(
+    con: sqlite3.Connection,
+    person_id: int,
+    *,
+    name: str | None = None,
+    country: str | None = None,
+    region: str | None = None,
+    timezone_name: str | None = None,
+    consent: str | None = None,
+    active: int | None = None,
+    drop_filed: int | None = None,
+) -> None:
+    """Update a single roster person without clobbering other household members."""
+    begin_write(con)
+    row = con.execute("SELECT * FROM person WHERE id = ?", (person_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"No such person {person_id}.")
+    person = dict(row)
+    updates: dict[str, Any] = {}
+    if name is not None:
+        clean_nm = check_text(" ".join(name.split()), "Name", 128)
+        if not clean_nm:
+            raise ValueError("Name required.")
+        updates["legal_name"] = clean_nm
+    new_country = person["residency_country"]
+    if country is not None:
+        c = country.strip().upper()
+        if not (len(c) == 2 and c.isascii() and c.isalpha()):
+            raise ValueError("Country must be a two-letter code such as US.")
+        new_country = c
+        updates["residency_country"] = c
+    if region is not None:
+        r = region.strip().upper() or None
+        if new_country == "US":
+            if not r or r not in _laws_module().US_REGIONS:
+                raise ValueError(f"Region {r or '(none)'} is not a US state code or DC (for example GA).")
+        updates["residency_region"] = r
+    elif country is not None and new_country == "US":
+        existing_r = (person.get("residency_region") or "").strip().upper()
+        if existing_r not in _laws_module().US_REGIONS:
+            raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
+    if timezone_name is not None:
+        tz = normalize_timezone(timezone_name)
+        if len(tz) > 64 or not valid_timezone(tz):
+            raise ValueError(f"Unknown timezone {timezone_name!r}. Use an IANA name such as America/New_York.")
+        updates["timezone"] = tz
+    if consent is not None:
+        if consent not in CONSENT:
+            raise ValueError(f"Consent must be one of: {', '.join(CONSENT)}.")
+        if person["relationship"] == "self" and consent != "self":
+            raise ValueError("Primary subject must use self consent.")
+        if person["relationship"] != "self":
+            if consent == "self":
+                raise ValueError("Only the primary subject uses self-consent. Use authorized_agent or parent_of_minor.")
+            check_consent_fits(person["relationship"], consent)
+        updates["consent_basis"] = consent
+    if active is not None:
+        updates["active"] = 1 if active else 0
+    if drop_filed is not None:
+        updates["drop_filed"] = 1 if drop_filed else 0
+    if not updates:
+        raise ValueError("Nothing to update; pass at least one field flag.")
+    cols = ", ".join(f"{k} = ?" for k in updates)
+    con.execute(f"UPDATE person SET {cols} WHERE id = ?", (*updates.values(), person_id))
+    clear_sample(con)
+    if "legal_name" in updates:
+        norm_nm = normalize_ident("name", updates["legal_name"])
+        if norm_nm and not con.execute(
+            "SELECT 1 FROM identifier WHERE person_id = ? AND kind = 'name' AND normalized = ?",
+            (person_id, norm_nm),
+        ).fetchone():
+            n_idents = con.execute(
+                "SELECT COUNT(*) FROM identifier WHERE person_id = ?", (person_id,)
+            ).fetchone()[0]
+            if n_idents < MAX_IDENTS:
+                con.execute(
+                    "INSERT INTO identifier (person_id, kind, value, normalized, scan) VALUES (?, 'name', ?, ?, 1)",
+                    (person_id, updates["legal_name"], norm_nm),
+                )
+    if "consent_basis" in updates:
+        refresh_family_intake(con, person_id)
+
+
 def cmd_add_person(args: argparse.Namespace) -> int:
     db = args.workspace / "takedown.db"
     if not db.exists():
@@ -2990,6 +3218,9 @@ def cmd_add_person(args: argparse.Namespace) -> int:
                     "legal_name": args.name,
                     "relationship": args.relationship,
                     "consent_basis": args.consent,
+                    "residency_country": args.country or "",
+                    "residency_region": args.region or "",
+                    "timezone": args.timezone or "",
                 },
             )
             clear_sample(con)
@@ -2998,6 +3229,29 @@ def cmd_add_person(args: argparse.Namespace) -> int:
         print(exc, file=sys.stderr)
         return 1
     print(pid)
+    return 0
+
+
+def cmd_update_person(args: argparse.Namespace) -> int:
+    db = args.workspace / "takedown.db"
+    try:
+        with connect(db, readonly=False) as con:
+            update_person(
+                con,
+                args.person_id,
+                name=args.name,
+                country=args.country,
+                region=args.region,
+                timezone_name=args.timezone,
+                consent=args.consent,
+                active=int(args.active) if args.active is not None else None,
+                drop_filed=int(args.drop_filed) if args.drop_filed is not None else None,
+            )
+            con.commit()
+    except (ValueError, sqlite3.Error) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("ok")
     return 0
 
 
@@ -3279,7 +3533,9 @@ def record_filer(
         (person_id, mode, (filer or "").strip() or ("self" if is_self else "household"),
          relationship, basis, (note or "").strip() or None, (inbox or "").strip() or None, now),
     )
-    return int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    fid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    refresh_family_intake(con, person_id)
+    return fid
 
 
 def current_filer(con: sqlite3.Connection, person_id: int) -> dict[str, Any] | None:
@@ -3305,6 +3561,14 @@ def resolve_filing(con: sqlite3.Connection, person: dict[str, Any]) -> dict[str,
         return out
     if out["mode"] == "household_inbox" and not out["inbox"]:
         out["inbox"] = person_inbox(con, person["id"])
+    elif out["mode"] == "guardian" and not out["inbox"]:
+        out["inbox"] = person_inbox(con, person["id"])
+        if not out["inbox"]:
+            prow = con.execute(
+                "SELECT id FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
+            ).fetchone()
+            if prow:
+                out["inbox"] = person_inbox(con, int(prow["id"]))
     out["sender"] = laws.MODE_TO_SENDER[out["mode"]]
     if out["mode"] in ("guardian", "authorized_agent") and person.get("relationship") in FAMILY:
         out["tips"].append(HOUSEHOLD_TIP)
@@ -3971,12 +4235,27 @@ def build_parser() -> argparse.ArgumentParser:
     csv_p.add_argument("--out", type=Path)
     csv_p.set_defaults(func=cmd_export_csv)
 
-    ap = sub.add_parser("add-person", help="add a family member to the roster")
+    ap = sub.add_parser("add-person", help="add a family member or friend to the roster")
     ap.add_argument("--workspace", type=Path, required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--relationship", default="other", choices=[r for r in RELATIONSHIPS if r != "self"])
     ap.add_argument("--consent", default="unconfirmed", choices=[c for c in CONSENT if c != "self"])
+    ap.add_argument("--country", help="two-letter country code if different from the primary person")
+    ap.add_argument("--region", help="state or province code if different from the primary person, e.g. CA")
+    ap.add_argument("--timezone", help="timezone if different from the primary person, e.g. America/Los_Angeles or Pacific")
     ap.set_defaults(func=cmd_add_person)
+
+    up = sub.add_parser("update-person", help="update one person's name, residency, timezone, consent, active or DROP status")
+    up.add_argument("--workspace", type=Path, required=True)
+    up.add_argument("--person-id", type=_row_id, required=True)
+    up.add_argument("--name")
+    up.add_argument("--country", help="two-letter country code, e.g. US")
+    up.add_argument("--region", help="state or province code, e.g. CA")
+    up.add_argument("--timezone", help="IANA timezone or US zone name, e.g. America/New_York or Eastern")
+    up.add_argument("--consent", choices=CONSENT)
+    up.add_argument("--active", choices=("0", "1"))
+    up.add_argument("--drop-filed", choices=("0", "1"))
+    up.set_defaults(func=cmd_update_person)
 
     apr = sub.add_parser("add-primary", help="create the primary person (SKILL.md section 1, intake)")
     apr.add_argument("--workspace", type=Path, required=True)
