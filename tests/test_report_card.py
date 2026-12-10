@@ -36,6 +36,12 @@ PII_STRINGS = ("Jane Q. Public", "Alex", "100 Demo Street", "demo@example.com", 
                "demo-not-real", "optout_demo_1", "wp_demo", "https://", "http://")
 
 
+def strip_digest(blob: str, digest: str) -> str:
+    """Mask only the ledger digest token so random 8-hex hashes never collide with phone needles."""
+    blob = blob.replace(f"#{digest}", "#<digest>")
+    return re.sub(rf'"digest"\s*:\s*"{re.escape(digest)}"', '"digest": "<digest>"', blob)
+
+
 def png_info(data: bytes) -> tuple[int, int, bytes]:
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     pos, idat, w, h = 8, b"", 0, 0
@@ -113,7 +119,10 @@ class CardTests(unittest.TestCase):
         m = rr.card_model(self.report, now=self.now)
         png, _ = rr.render_png(m, backend="stdlib")
         png_info(png)
-        blobs = [rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        blobs = [
+            strip_digest(b, m["digest"])
+            for b in (rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m))
+        ]
         for blob in blobs:
             for needle in ("@", "jane.doe", "gmail", "555", "0142", "9165550142"):
                 self.assertNotIn(needle, blob, needle)
@@ -218,10 +227,32 @@ class CardTests(unittest.TestCase):
         png, _ = rr.render_png(m, backend="stdlib")
         png_info(png)
         names = " ".join(v["vendor"] for v in m["vendors"])
-        blobs = [names, rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)]
+        blobs = [
+            names,
+            *(
+                strip_digest(b, m["digest"])
+                for b in (rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m))
+            ),
+        ]
         for blob in blobs:
             for needle in ("555", "0142", "jane", "example", "[at]", "(at)", " dot "):
                 self.assertNotIn(needle, blob, needle)
+
+    def test_contact_redaction_check_ignores_hex_collisions_in_ledger_digest(self) -> None:
+        base = self.report["listings"][0]
+        self.report["listings"] = [dict(base, id=200, broker="Acme Data 916-555-0142")]
+        self.report["open_clocks"] = []
+        for colliding_digest in ("6f0142a7", "be665555"):
+            with self.subTest(digest=colliding_digest):
+                with mock.patch.object(rr, "ledger_digest", return_value=colliding_digest):
+                    m = rr.card_model(self.report, now=self.now)
+                self.assertEqual(m["digest"], colliding_digest)
+                for blob in (rr.render_md(m), rr.render_text(m), rr.render_json(m), rr.render_recap(self.report, m)):
+                    cleaned = strip_digest(blob, m["digest"])
+                    self.assertNotIn("555", cleaned)
+                    self.assertNotIn("0142", cleaned)
+                    self.assertIn("0142", strip_digest(blob + " leaked 0142", m["digest"]))
+                    self.assertIn("555", strip_digest(blob + " leaked 555", m["digest"]))
 
     def test_vendor_rolls_up_to_worst_listing_status(self) -> None:
         base = self.report["listings"][0]
