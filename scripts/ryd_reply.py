@@ -591,22 +591,34 @@ def _html_to_text(markup: str) -> tuple[str, list[str]]:
     return html.unescape(text), links
 
 
+_NON_EMAIL_CHARSETS = frozenset({
+    "idna", "punycode", "unicode_escape", "raw_unicode_escape", "undefined",
+})
+
+
 def _part_text(part: Any) -> str:
-    """Decode one text part. An unknown charset decodes the payload alone, never the whole raw message."""
-    try:
-        payload = part.get_content()
-    except Exception:
-        payload = None
-    if isinstance(payload, str):
-        return payload
+    """Decode one text part. An unknown or broken charset decodes the payload alone, never the whole raw message."""
+    raw_charset = part.get_content_charset() or "utf-8"
+    norm_charset = raw_charset.strip().lower().replace("-", "_")
+    safe_charset = bool(norm_charset) and norm_charset not in _NON_EMAIL_CHARSETS and "\x00" not in raw_charset
+    if safe_charset:
+        try:
+            payload = part.get_content()
+        except Exception:
+            payload = None
+        if isinstance(payload, str):
+            return payload
     data = part.get_payload(decode=True)
     if not isinstance(data, bytes):
         return ""
-    charset = part.get_content_charset() or "utf-8"
-    try:
-        return data.decode(charset, errors="replace")
-    except LookupError:
-        return data.decode("utf-8", errors="replace")
+    if safe_charset:
+        try:
+            decoded = data.decode(raw_charset, errors="replace")
+            if isinstance(decoded, str):
+                return decoded
+        except (LookupError, UnicodeError, ValueError, TypeError):
+            pass
+    return data.decode("utf-8", errors="replace")
 
 
 def _with_links(text: str, links: list[str]) -> str:
@@ -617,6 +629,51 @@ def _with_links(text: str, links: list[str]) -> str:
 MAX_REPLY_BYTES = 2_000_000
 # Linear: a scan only starts at "<" and stops at the next "<" or ">", so many "<" cannot go quadratic.
 _TAG_RE = re.compile(r"<[^<>]*>")
+_EML_LEAD_HEADERS = (
+    "from:",
+    "return-path:",
+    "subject:",
+    "received:",
+    "delivered-to:",
+    "arc-seal:",
+    "dkim-signature:",
+    "mime-version:",
+    "message-id:",
+    "x-received:",
+)
+
+
+def _strip_eml_bom(raw: bytes) -> bytes:
+    """Normalize a leading UTF-32/UTF-16/UTF-8 BOM before RFC 5322 parsing."""
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32", errors="replace").encode("utf-8")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace").encode("utf-8")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw[3:]
+    return raw
+
+
+def _iter_body_text_parts(msg: Any) -> list[Any]:
+    """Walk MIME body parts without descending into attachments or embedded message/* parts."""
+    out: list[Any] = []
+    stack = [msg]
+    while stack:
+        part = stack.pop()
+        disp = (part.get_content_disposition() or "").lower()
+        if disp == "attachment":
+            continue
+        maintype = (part.get_content_maintype() or "").lower()
+        if maintype == "message":
+            continue
+        if part.is_multipart():
+            children = part.get_payload()
+            if isinstance(children, list):
+                stack.extend(reversed(children))
+            continue
+        if maintype == "text":
+            out.append(part)
+    return out
 
 
 def parse_eml(raw: bytes) -> tuple[str, str]:
@@ -627,7 +684,7 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
 
 
 def _parse_eml(raw: bytes) -> tuple[str, str]:
-    msg = email.message_from_bytes(raw, policy=policy.default)
+    msg = email.message_from_bytes(_strip_eml_bom(raw), policy=policy.default)
     subject = str(msg.get("subject") or "")
     from_domain = ""
     sender = str(msg.get("from") or "")
@@ -637,9 +694,7 @@ def _parse_eml(raw: bytes) -> tuple[str, str]:
     dsn = ctype.startswith("multipart/report")
     plain: list[str] = []
     markup: list[str] = []
-    for part in (msg.walk() if msg.is_multipart() else [msg]):
-        if part.is_multipart() or part.get_content_maintype() != "text":
-            continue
+    for part in _iter_body_text_parts(msg):
         kind = part.get_content_type()
         if kind == "text/plain":
             plain.append(_part_text(part))
@@ -666,6 +721,43 @@ def _parse_eml(raw: bytes) -> tuple[str, str]:
     return "\n".join(chunks), from_domain
 
 
+def _decode_bytes(raw: bytes) -> tuple[str, bytes]:
+    """Decode a message file saved by any common tool.
+
+    UTF-32 / UTF-16 with a BOM (PowerShell redirection, Notepad "Unicode") and
+    UTF-8 with a BOM are recognised; otherwise strict UTF-8, then cp1252
+    (Outlook, Notepad "ANSI"). Returns the text and the bytes to hand to the
+    .eml parser (UTF-8 re-encoded for UTF-16/UTF-32 input, BOM stripped).
+    """
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        text = raw.decode("utf-32", errors="replace")
+        return text, text.encode("utf-8")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+        return text, text.encode("utf-8")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    try:
+        return raw.decode("utf-8"), raw
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace"), raw
+
+
+def _looks_like_eml(name: str, text: str) -> bool:
+    if name.endswith(".eml"):
+        return True
+    head = text[:2048].lstrip().lower()
+    if head.startswith(_EML_LEAD_HEADERS):
+        return True
+    if head.startswith("date:"):
+        header_block = head.replace("\r\n", "\n").split("\n\n", 1)[0]
+        return any(
+            line.startswith(("from:", "subject:", "to:", "mime-version:", "message-id:"))
+            for line in header_block.splitlines()[1:]
+        )
+    return False
+
+
 def read_message(path: Path) -> tuple[str, str]:
     if not path.is_file():
         raise ValueError(f"reply file not found: {path}")
@@ -673,12 +765,10 @@ def read_message(path: Path) -> tuple[str, str]:
         raw = handle.read(MAX_REPLY_BYTES + 1)
     if len(raw) > MAX_REPLY_BYTES:
         raise ValueError("reply file larger than 2 MB; paste the relevant text instead")
-    name = path.name.lower()
-    head = raw[:800].lstrip()
-    looks_eml = name.endswith(".eml") or head.lower().startswith((b"from:", b"return-path:", b"subject:", b"received:"))
-    if looks_eml:
-        return parse_eml(raw)
-    return raw.decode("utf-8", errors="replace"), ""
+    text, eml_bytes = _decode_bytes(raw)
+    if _looks_like_eml(path.name.lower(), text):
+        return parse_eml(eml_bytes)
+    return text, ""
 
 
 def _host(url: str) -> str:
