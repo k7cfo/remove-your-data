@@ -208,10 +208,11 @@ def add_days(start: date, days: int, day_type: str) -> date:
     if day_type != "business":
         raise LawError(f"unknown day_type {day_type!r}")
     d, left = start, days
-    while left > 0:
-        d += timedelta(days=1)
+    step = 1 if left >= 0 else -1
+    while left != 0:
+        d += timedelta(days=step)
         if is_business_day(d):
-            left -= 1
+            left -= step
     return d
 
 
@@ -231,7 +232,10 @@ def load_packs(packs_dir: Path = PACKS_DIR) -> dict[str, dict[str, Any]]:
             raise LawError(f"law pack {path.name} is unreadable: {exc}") from None
         if not isinstance(pack, dict):
             raise LawError(f"law pack {path.name} is not a JSON object; run law-validate")
-        packs[str(pack.get("pack_id") or path.stem)] = pack
+        pid = str(pack.get("pack_id") or path.stem)
+        if pid in packs:
+            raise LawError(f"duplicate law pack_id {pid!r} in {path.name}")
+        packs[pid] = pack
     return packs
 
 
@@ -448,6 +452,8 @@ def validate_pack(pack: Any, filename: str | None = None,
     if not isinstance(tpl, dict) or not tpl.get("request"):
         errs.append("templates.request is required")
     else:
+        if "appeal" not in tpl:
+            errs.append("templates.appeal key is required (use null if no appeal)")
         for k in ("request", "appeal"):
             tid = tpl.get(k)
             if tid is None:
@@ -468,6 +474,22 @@ def validate_pack(pack: Any, filename: str | None = None,
                                 f"{', '.join(sorted(used - allowed))}")
                 if bad:
                     errs.append(f"templates.{k} {tid} has invalid placeholders: {', '.join(bad)}")
+        if universal:
+            try:
+                ob_path = _safe_template_path(UNIVERSAL_ON_BEHALF_TEMPLATE, templates_dir)
+            except LawError as exc:
+                errs.append(f"templates.on_behalf: {exc}")
+            else:
+                if not ob_path.is_file():
+                    errs.append(f"templates.on_behalf {UNIVERSAL_ON_BEHALF_TEMPLATE} has no file")
+                else:
+                    used, bad = template_placeholders(ob_path.read_text(encoding="utf-8"))
+                    if used - UNIVERSAL_REQUEST_KEYS:
+                        errs.append(f"templates.on_behalf {UNIVERSAL_ON_BEHALF_TEMPLATE} uses placeholders "
+                                    f"the renderer does not supply: {', '.join(sorted(used - UNIVERSAL_REQUEST_KEYS))}")
+                    if bad:
+                        errs.append(f"templates.on_behalf {UNIVERSAL_ON_BEHALF_TEMPLATE} has invalid placeholders: "
+                                    f"{', '.join(bad)}")
         if not universal and isinstance(clocks, dict) and isinstance(clocks.get("appeal"), dict) \
                 and clocks["appeal"].get("available") and not tpl.get("appeal"):
             errs.append("templates.appeal is required when an appeal exists")
@@ -881,6 +903,12 @@ def render_request(sel: Selection, *, controller: str, name: str, rights: list[s
 def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: str,
                   received_on: str, sender: str, reply_to: str | None = None,
                   templates_dir: Path = TEMPLATES_DIR) -> tuple[str, str]:
+    if sender not in SENDERS:
+        raise LawError(f"sender must be one of {SENDERS}")
+    region = normalize_region(region)
+    if region not in US_REGIONS:
+        raise LawError(f"region {region!r} is not a US state or DC")
+    received_iso = parse_date(received_on).isoformat()
     ap = pack["clocks"]["appeal"]
     if not ap.get("available"):
         raise LawError(f"{pack['pack_id']} has no statutory appeal")
@@ -901,7 +929,7 @@ def render_appeal(pack: dict[str, Any], region: str, *, controller: str, name: s
         controller=controller, state=US_REGIONS[region], law_name=pack["law"]["name"],
         resident_line=_resident_line(sender, US_REGIONS[region]),
         subject_request=subject_req, body_request=body_req, appeal_verb=appeal_verb,
-        citation=pack["law"]["citation"], received_on=received_on, timing_block=timing,
+        citation=pack["law"]["citation"], received_on=received_iso, timing_block=timing,
         sender_block=_sender_block(sender, False), name=name,
         reply_to=reply_to or REPLY_PLACEHOLDER,
     )
@@ -923,6 +951,11 @@ def assumptions(sel: Selection, *, sender: str, controller_covered: bool) -> lis
                "User asserted the controller is subject to the law; not independently checked.")
     out.append("Clocks count from the date the controller received the request, as recorded by the user.")
     days = {c["day_type"] for c in p["clocks"].values() if isinstance(c, dict) and "day_type" in c}
+    ap = p["clocks"].get("appeal")
+    if isinstance(ap, dict) and ap.get("available"):
+        for sub in (ap.get("response"), ap.get("extension")):
+            if isinstance(sub, dict) and "day_type" in sub:
+                days.add(sub["day_type"])
     if "business" in days:
         out.append("Business days skip weekends and US federal holidays; state holidays are not modeled.")
     if sender == "agent":

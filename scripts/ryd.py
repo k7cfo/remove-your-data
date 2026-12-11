@@ -12,10 +12,15 @@ import io
 import json
 import os
 import re
+import secrets
 import socket
 import sqlite3
 import stat
 import sys
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
 from contextlib import closing
 import unicodedata
 import zoneinfo
@@ -178,8 +183,12 @@ def connect(db: Path, readonly: bool) -> sqlite3.Connection:
         con = sqlite3.connect(uri, uri=True, factory=ClosingConnection)
     else:
         con = sqlite3.connect(db, factory=ClosingConnection)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
+    try:
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+    except Exception:
+        con.close()
+        raise
     return con
 
 
@@ -215,8 +224,16 @@ def schema_create_table(sql: str, name: str) -> str:
     raise RuntimeError(f"unclosed CREATE TABLE {name}")
 
 
+def schema_table_indexes(sql: str, name: str) -> list[str]:
+    pat = re.compile(
+        rf"CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+\w+\s+ON\s+{re.escape(name)}\b[^;]*;",
+        re.IGNORECASE,
+    )
+    return [m.group(0) for m in pat.finditer(sql)]
+
+
 def rebuild_table(con: sqlite3.Connection, sql: str, name: str) -> None:
-    """Recreate ``name`` from schema.sql, keeping rows and child foreign keys.
+    """Recreate ``name`` from schema.sql, keeping rows, indexes, and child foreign keys.
 
     ``ALTER TABLE x RENAME`` rewrites foreign keys in child tables to follow
     the renamed table, so renaming the old table out of the way leaves the
@@ -224,19 +241,32 @@ def rebuild_table(con: sqlite3.Connection, sql: str, name: str) -> None:
     under a temporary name and rename it into place instead.
     """
     cols = ", ".join(sorted(table_cols(con, name)))
+    tmp = f"{name}_new"
     con.commit()
     con.execute("PRAGMA foreign_keys = OFF")
     con.execute("PRAGMA legacy_alter_table = ON")
     try:
-        tmp = f"{name}_new"
         con.execute(f"DROP TABLE IF EXISTS {tmp}")
         stmt = schema_create_table(sql, name)
         con.execute(stmt.replace(f"CREATE TABLE {name}", f"CREATE TABLE {tmp}", 1))
         con.execute(f"INSERT INTO {tmp} ({cols}) SELECT {cols} FROM {name}")
         con.execute(f"DROP TABLE {name}")
         con.execute(f"ALTER TABLE {tmp} RENAME TO {name}")
+        for idx_stmt in schema_table_indexes(sql, name):
+            con.execute(idx_stmt)
         con.commit()
+    except Exception:
+        if con.in_transaction:
+            con.rollback()
+        try:
+            con.execute(f"DROP TABLE IF EXISTS {tmp}")
+            con.commit()
+        except sqlite3.Error:
+            pass
+        raise
     finally:
+        if con.in_transaction:
+            con.rollback()
         con.execute("PRAGMA legacy_alter_table = OFF")
         con.execute("PRAGMA foreign_keys = ON")
 
@@ -367,6 +397,10 @@ def migrate(con: sqlite3.Connection) -> None:
     )
     # Marks a case whose appeal the person sent, kept through later replies.
     ensure_column(con, "broker_case", "appeal_sent_on", "TEXT")
+    if "privacy_request" in tables:
+        ensure_column(con, "privacy_request", "filing_mode", "TEXT")
+        ensure_column(con, "privacy_request", "filing_authority_id", "INTEGER REFERENCES filing_authority(id)")
+        ensure_column(con, "privacy_request", "inbox", "TEXT")
     # Old snapshots do not tell us when previous transitions happened.
     con.execute(
         """
@@ -383,11 +417,14 @@ def migrate(con: sqlite3.Connection) -> None:
     row = con.execute(
         "SELECT value FROM config WHERE key = 'drop_filed'"
     ).fetchone()
-    if row and row[0] not in ("0", "", None):
-        con.execute(
-            "UPDATE person SET drop_filed = 1 "
-            "WHERE COALESCE(relationship, 'self') = 'self' AND drop_filed = 0"
-        )
+    if row is not None:
+        if row[0] not in ("0", "", None):
+            con.execute(
+                "UPDATE person SET drop_filed = 1 "
+                "WHERE COALESCE(relationship, 'self') = 'self' AND drop_filed = 0"
+            )
+        # One-time backfill from legacy config; clearing prevents reverting update-person --drop-filed 0.
+        con.execute("DELETE FROM config WHERE key = 'drop_filed'")
     con.commit()
 
 
@@ -402,6 +439,16 @@ def get_settings(con: sqlite3.Connection) -> dict[str, str]:
             out[key] = str(rows[key])
     if out["refresh_seconds"] not in ("0", "15", "30", "60", "120"):
         out["refresh_seconds"] = SETTINGS_DEFAULTS["refresh_seconds"]
+    try:
+        hours = int(out["cadence_hours"])
+        if not 1 <= hours <= 24 * 365:
+            out["cadence_hours"] = SETTINGS_DEFAULTS["cadence_hours"]
+        else:
+            out["cadence_hours"] = str(hours)
+    except ValueError:
+        out["cadence_hours"] = SETTINGS_DEFAULTS["cadence_hours"]
+    if out["anonymity_mode"] not in ("dedicated", "personal", "max"):
+        out["anonymity_mode"] = SETTINGS_DEFAULTS["anonymity_mode"]
     return out
 
 
@@ -420,11 +467,11 @@ def parse_cadence(raw: str) -> int:
     if text in aliases:
         return aliases[text]
     hours: int | None = None
-    if text.endswith("d") and text[:-1].isdigit():
+    if text.endswith("d") and text[:-1].isascii() and text[:-1].isdigit():
         hours = int(text[:-1]) * 24
-    elif text.endswith("h") and text[:-1].isdigit():
+    elif text.endswith("h") and text[:-1].isascii() and text[:-1].isdigit():
         hours = int(text[:-1])
-    elif text.isdigit():
+    elif text.isascii() and text.isdigit():
         hours = int(text)
     if hours is not None and 1 <= hours <= 24 * 365:
         return hours
@@ -463,7 +510,7 @@ TIMEZONE_ALIASES = {
     "hawaii": "Pacific/Honolulu",
     "hst": "Pacific/Honolulu",
     "uk": "Europe/London",
-    "gmt": "Europe/London",
+    "gmt": "UTC",
     "bst": "Europe/London",
     "utc": "UTC",
 }
@@ -477,7 +524,13 @@ def normalize_timezone(raw: str) -> str:
 
 
 def valid_timezone(name: str) -> bool:
-    """True for an IANA zone name. Accepts anything if this host ships no tz database."""
+    """True for an IANA zone name. Rejects control chars/whitespace even if this host ships no tz database."""
+    if not name or len(name) > 64 or any(ch.isspace() for ch in name):
+        return False
+    try:
+        check_text(name, "Timezone", 64)
+    except ValueError:
+        return False
     try:
         zoneinfo.ZoneInfo(name)
         return True
@@ -488,6 +541,7 @@ def valid_timezone(name: str) -> bool:
 
 
 def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
+    begin_write(con)
     cadence = parse_cadence(fields.get("cadence_hours") or fields.get("cadence") or "168")
     anonymity = fields.get("anonymity_mode") or "dedicated"
     if anonymity not in ("dedicated", "personal", "max"):
@@ -536,12 +590,12 @@ def init_workspace(workspace: Path) -> Path:
     if resolved == REPO or REPO in resolved.parents:
         raise ValueError("Workspace must be outside this git clone.")
     created = not workspace.exists()
-    workspace.mkdir(parents=True, exist_ok=True)
+    mkdir_private(workspace)
     # Only tighten a directory this call made, an empty one, or one holding only
     # entries this skill puts there (the SerpApi budget and the paper-log files
     # SKILL.md says to run init on); never chmod a folder that holds other files.
-    ours = {"evidence", "exports", SERPAPI_USAGE_FILE, "roster.md", "action-log.csv",
-            "leftovers.md", "clocks.md", "serp-hosts.txt"}
+    ours = {"evidence", "exports", SERPAPI_USAGE_FILE, f".{SERPAPI_USAGE_FILE}.lock",
+            "roster.md", "action-log.csv", "leftovers.md", "clocks.md", "serp-hosts.txt"}
     owned = all(
         p.name in ours or p.name.startswith("takedown.db") for p in workspace.iterdir()
     )
@@ -559,7 +613,7 @@ def init_workspace(workspace: Path) -> Path:
             raise ValueError(f"Workspace subdirectory escapes workspace: {sub}")
         fresh = not sub.exists()
         sub.mkdir(exist_ok=True)
-        if (created or owned) and (fresh or not any(sub.iterdir())):
+        if fresh or ((created or owned) and not any(sub.iterdir())):
             os.chmod(sub, stat.S_IRWXU)
     db = workspace / "takedown.db"
     for suffix in ("", "-wal", "-shm", "-journal"):
@@ -876,10 +930,7 @@ def seed_demo(con: sqlite3.Connection) -> None:
         ),
     )
     con.execute(
-        "INSERT INTO config (key, value) VALUES ('drop_filed', '1')"
-    )
-    con.execute(
-        "INSERT INTO config (key, value) VALUES ('sample', '1')"
+        "INSERT OR REPLACE INTO config (key, value) VALUES ('sample', '1')"
     )
     con.commit()
 
@@ -904,15 +955,16 @@ def normalize_ident(kind: str, value: str) -> str:
         return text.casefold()
     if kind in KEEP_KINDS:
         raw = text.casefold()
+        has_scheme = bool(re.match(r"^[a-z][a-z0-9+.-]*://", raw))
         if kind == "keep_url":
             try:
-                parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+                parsed = urlparse(raw if has_scheme else f"https://{raw}")
             except ValueError:
                 return raw.rstrip("/")  # unparseable (e.g. "["): keep the typed text as before
-            return (parsed.geturl() if "://" in raw else raw).rstrip("/")
+            return (parsed.geturl() if (has_scheme or parsed.hostname) else raw).rstrip("/")
         # keep_host: reduce any URL, host:port or user@host form to a bare host.
         try:
-            host = (urlparse(raw if "://" in raw else f"//{raw}").hostname or "").rstrip(".")
+            host = (urlparse(raw if has_scheme else f"//{raw}").hostname or "").rstrip(".")
         except ValueError:
             host = raw.rstrip(".")  # unparseable (e.g. "["): keep the typed text as before
         if host.startswith("www."):
@@ -982,7 +1034,7 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             streets.append(value)
         elif kind == "phone":
             digits = normalize_ident("phone", value)
-            if digits:
+            if len(digits) >= 7:
                 phones.append(digits)
                 if len(digits) == 10:
                     phones.append(f"{digits[:3]}-{digits[3:6]}-{digits[6:]}")
@@ -1091,6 +1143,32 @@ def _load_used(path: Path, month: str) -> int | None:
     return used
 
 
+def _atomic_write_private_text(path: Path, content: str) -> None:
+    """Atomically replace a 0600 file via a sibling temp file, refusing symlinks."""
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, f"refusing to write through a symlink: {path}")
+    mkdir_private(path.parent)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            if hasattr(os, "fchmod"):
+                os.fchmod(stream.fileno(), stat.S_IRUSR | stat.S_IWUSR)
+            else:
+                os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
+            stream.write(content.encode("utf-8"))
+        if path.is_symlink():
+            raise OSError(errno.ELOOP, f"refusing to write through a symlink: {path}")
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
 class SerpBudget:
     """Hard monthly search budget persisted in the workspace (never in the repo)."""
 
@@ -1100,10 +1178,10 @@ class SerpBudget:
         self.month = month or utcnow().strftime("%Y-%m")
         self.used = 0
         self.remote_left = remote_left
-        if path and path.exists():
-            used = _load_used(path, self.month)
+        if path and (path.is_symlink() or path.exists()):
+            used = None if path.is_symlink() else _load_used(path, self.month)
             if used is None:
-                # Fail closed: a corrupt file must not re-enable paid spend.
+                # Fail closed: a corrupt or symlinked file must not re-enable paid spend.
                 print("serpapi-usage.json unreadable; assuming the monthly cap is spent (delete it to reset)",
                       file=sys.stderr)
                 used = cap
@@ -1116,12 +1194,56 @@ class SerpBudget:
             left = min(left, max(0, self.remote_left))
         return left
 
+    def _locked_step(self, *, check_cap: bool) -> bool:
+        if not self.path:
+            if check_cap and self.left <= 0:
+                return False
+            self.used += 1
+            if self.remote_left is not None:
+                self.remote_left -= 1
+            return True
+        if self.path.is_symlink():
+            raise OSError(errno.ELOOP, f"refusing to write through a symlink: {self.path}")
+        mkdir_private(self.path.parent)
+        lock_path = self.path.with_name(f".{self.path.name}.lock")
+        if lock_path.is_symlink():
+            raise OSError(errno.ELOOP, f"refusing symlink lock file: {lock_path}")
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        lfd = os.open(lock_path, flags, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(lfd, fcntl.LOCK_EX)
+            disk_used = 0
+            if self.path.is_symlink():
+                raise OSError(errno.ELOOP, f"refusing to write through a symlink: {self.path}")
+            if self.path.exists():
+                loaded = _load_used(self.path, self.month)
+                if loaded is None:
+                    self.used = self.cap
+                    return False
+                disk_used = loaded
+            current = max(self.used, disk_used)
+            if check_cap and (current >= self.cap or (self.remote_left is not None and self.remote_left <= 0)):
+                self.used = current
+                return False
+            self.used = current + 1
+            if self.remote_left is not None:
+                self.remote_left -= 1
+            _atomic_write_private_text(self.path, json.dumps({"month": self.month, "used": self.used}))
+            return True
+        finally:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(lfd, fcntl.LOCK_UN)
+            finally:
+                os.close(lfd)
+
+    def reserve(self) -> bool:
+        """Atomically check cap and reserve one search across concurrent processes."""
+        return self._locked_step(check_cap=True)
+
     def spend(self) -> None:
-        self.used += 1
-        if self.remote_left is not None:
-            self.remote_left -= 1
-        if self.path:
-            write_private_text(self.path, json.dumps({"month": self.month, "used": self.used}))
+        self._locked_step(check_cap=False)
 
 
 def serpapi_monthly_cap(raw: str | None = None) -> int:
@@ -1160,7 +1282,7 @@ def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30
     with (opener or urlopen)(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     if data.get("error"):
-        raise RuntimeError(str(data["error"]))
+        raise RuntimeError(display_safe(data["error"]))
     out = []
     for row in data.get("organic_results") or []:
         link = row.get("link") or ""
@@ -1172,6 +1294,21 @@ def serpapi_search(query: str, engine: str, api_key: str, *, timeout: float = 30
     return out
 
 
+def _keep_url_matches(url: str, keep_urls: set[str], keep_url_schemeless: set[str]) -> bool:
+    norm = normalize_ident("keep_url", url)
+    if norm in keep_urls:
+        return True
+    if keep_url_schemeless:
+        stripped = re.sub(r"^https?://", "", norm)
+        if stripped in keep_url_schemeless:
+            return True
+    return False
+
+
+def _keep_host_matches(host: str, keep_hosts: set[str]) -> bool:
+    return bool(host) and (host in keep_hosts or any(host.endswith("." + kh) for kh in keep_hosts))
+
+
 def serpapi_check(idents: list[dict[str, Any]], engines: list[str], *,
                   api_key: str | None = None, opener: Any = None,
                   budget: SerpBudget | None = None) -> list[dict[str, str]]:
@@ -1179,26 +1316,46 @@ def serpapi_check(idents: list[dict[str, Any]], engines: list[str], *,
     api_key = api_key if api_key is not None else os.environ.get("SERPAPI_API_KEY", "").strip()
     if not api_key:
         return []
-    keep = {normalize_ident(r["kind"], r["value"]) for r in idents if r["kind"] in KEEP_KINDS}
+    keep_hosts: set[str] = set()
+    keep_urls: set[str] = set()
+    keep_url_schemeless: set[str] = set()
+    for r in idents:
+        if r["kind"] == "keep_host":
+            h = normalize_ident("keep_host", r["value"])
+            if h:
+                keep_hosts.add(h)
+        elif r["kind"] == "keep_url":
+            raw_val = (r.get("value") or "").strip()
+            ku = normalize_ident("keep_url", raw_val)
+            if ku:
+                keep_urls.add(ku)
+                if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", raw_val):
+                    keep_url_schemeless.add(re.sub(r"^https?://", "", ku))
     results: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for query in serp_queries(idents):
         for engine in engines:
-            if budget is not None and budget.left <= 0:
-                print(f"# serpapi monthly cap reached ({budget.used}/{budget.cap} used in "
-                      f"{budget.month}); stopping. Raise RYD_SERPAPI_MONTHLY_CAP or wait "
-                      "for next month.", file=sys.stderr)
-                return results
+            if budget is not None:
+                try:
+                    allowed = budget.reserve()
+                except OSError as exc:
+                    print(f"# serpapi budget error: {display_safe(exc)}", file=sys.stderr)
+                    return results
+                if not allowed:
+                    print(f"# serpapi monthly cap reached ({budget.used}/{budget.cap} used in "
+                          f"{budget.month}); stopping. Raise RYD_SERPAPI_MONTHLY_CAP or wait "
+                          "for next month.", file=sys.stderr)
+                    return results
             try:
-                if budget is not None:
-                    budget.spend()  # count before the call: SerpApi may bill it
                 rows = serpapi_search(query, engine, api_key, opener=opener)
             except Exception as exc:  # network/API errors must not break the loop
-                print(f"# serpapi {engine} error: {exc}", file=sys.stderr)
+                print(f"# serpapi {engine} error: {display_safe(exc)}", file=sys.stderr)
                 continue
             for row in rows:
                 host = normalize_ident("keep_host", row["url"])
-                if host in keep or row["url"].rstrip("/").lower() in keep:
+                if _keep_host_matches(host, keep_hosts) or _keep_url_matches(
+                    row["url"], keep_urls, keep_url_schemeless
+                ):
                     continue
                 key = (row["engine"], row["url"])
                 if key not in seen:
@@ -1228,21 +1385,31 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
             print("# serp-check: primary intake is not finished yet; run intake-complete first",
                   file=sys.stderr)
             return 1
-        engines = serpapi_engines(args.engines)
-        api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
-        budget = SerpBudget(args.workspace / SERPAPI_USAGE_FILE, serpapi_monthly_cap(),
-                            remote_left=serpapi_account_left(api_key))
-        print(f"# serpapi budget: {budget.left} left this month (cap {budget.cap}, "
-              f"used {budget.used})", file=sys.stderr)
-        for person in people:
-            if args.person_id and person["id"] != args.person_id:
-                continue
+        if args.person_id is not None:
+            targets = [p for p in people if p["id"] == args.person_id]
+            if not targets:
+                print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+                return 1
+        else:
+            targets = people
+        runnable: list[dict[str, Any]] = []
+        for person in targets:
             if not search_eligible(person):
                 continue
             if person.get("anonymity_mode") == "max" and not args.allow_max:
                 print(f"# skip person #{person['id']} (anonymity_mode=max: not sending "
                       "names to SerpApi; pass --allow-max only if they said yes)", file=sys.stderr)
                 continue
+            runnable.append(person)
+        if not runnable:
+            return 0
+        engines = serpapi_engines(args.engines)
+        api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
+        budget = SerpBudget(args.workspace / SERPAPI_USAGE_FILE, serpapi_monthly_cap(),
+                            remote_left=serpapi_account_left(api_key))
+        print(f"# serpapi budget: {budget.left} left this month (cap {budget.cap}, "
+              f"used {budget.used})", file=sys.stderr)
+        for person in runnable:
             for row in serpapi_check(list_idents(con, person["id"]), engines, api_key=api_key, budget=budget):
                 row["person_id"] = person["id"]
                 print(json.dumps(row, ensure_ascii=False))
@@ -1338,7 +1505,7 @@ def load_report(
     """
     clocks_sql += " WHERE c.person_id = ?"
     clock_args: tuple[Any, ...] = (pid,)
-    clocks_sql += " ORDER BY c.due_at_utc ASC"
+    clocks_sql += " ORDER BY COALESCE(julianday(c.due_at_utc), 1e18) ASC, c.due_at_utc ASC"
     clocks = [dict(row) for row in con.execute(clocks_sql, clock_args)]
     open_clocks = []
     overdue = []
@@ -1353,6 +1520,9 @@ def load_report(
             open_clocks.append(clock)
             if clock["overdue"]:
                 overdue.append(clock)
+    _max_dt = datetime.max.replace(tzinfo=timezone.utc)
+    open_clocks.sort(key=lambda c: (parse_utc(c["due_at_utc"]) is None, parse_utc(c["due_at_utc"]) or _max_dt))
+    overdue.sort(key=lambda c: (parse_utc(c["due_at_utc"]) is None, parse_utc(c["due_at_utc"]) or _max_dt))
     listings: list[dict[str, Any]] = []
     leftovers: list[dict[str, Any]] = []
     emails: list[dict[str, Any]] = []
@@ -2045,11 +2215,16 @@ def render_evidence_csv(con: sqlite3.Connection, person_id: int | None = None) -
 
 def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
     person = con.execute(
-        "SELECT relationship, consent_basis FROM person WHERE id = ?",
+        "SELECT relationship, consent_basis, residency_country, residency_region FROM person WHERE id = ?",
         (person_id,),
     ).fetchone()
     if not person or person["relationship"] == "self":
         return
+    country = (person["residency_country"] or "US").upper()
+    raw_reg = (person["residency_region"] or "").strip()
+    reg_ok = True
+    if country == "US" and raw_reg:
+        reg_ok = _laws_module().normalize_region(raw_reg) in _laws_module().US_REGIONS
     has_email = bool(
         con.execute(
             "SELECT 1 FROM identifier WHERE person_id = ? AND kind = 'email' LIMIT 1",
@@ -2071,7 +2246,8 @@ def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
                 ).fetchone()
             )
     complete = int(
-        (has_email or has_guardian_inbox)
+        reg_ok
+        and (has_email or has_guardian_inbox)
         and person["consent_basis"] in ("parent_of_minor", "authorized_agent")
     )
     con.execute(
@@ -2122,6 +2298,8 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
     if kind == "email":
         if not EMAIL_RE.fullmatch(norm):
             raise ValueError("That does not look like an email address.")
+        # Store NFKC-folded value so fullwidth "@" or spaces never reach Reply-to lines.
+        value = " ".join(unicodedata.normalize("NFKC", value).strip().split())
         key = email_dedupe_key(norm)
         taken = next(
             (r for r in con.execute("SELECT person_id, normalized FROM identifier WHERE kind = 'email'")
@@ -2143,7 +2321,14 @@ def add_identifier(con: sqlite3.Connection, person_id: int, kind: str, value: st
         raise ValueError("Already on this person.") from exc
     clear_sample(con)
     if kind == "email":
-        refresh_family_intake(con, person_id)
+        rel_row = con.execute(
+            "SELECT relationship FROM person WHERE id = ?", (person_id,)
+        ).fetchone()
+        if rel_row and rel_row["relationship"] == "self":
+            for other in con.execute("SELECT id FROM person WHERE relationship != 'self'"):
+                refresh_family_intake(con, int(other["id"]))
+        else:
+            refresh_family_intake(con, person_id)
 
 
 def normalize_listing_url(value: str) -> str:
@@ -2152,8 +2337,9 @@ def normalize_listing_url(value: str) -> str:
     if not text or any(ch.isspace() for ch in text):
         raise ValueError("Listing URL must be one web address with no spaces.")
     parts = urlsplit(text)
+    scheme = parts.scheme.lower()
     host = (parts.hostname or "").rstrip(".")
-    if parts.scheme.lower() not in ("http", "https") or not host:
+    if scheme not in ("http", "https") or not host:
         raise ValueError("Listing URL must start with http:// or https://.")
     if parts.username is not None or parts.password is not None:
         raise ValueError("Listing URL must not contain a username or password.")
@@ -2162,9 +2348,12 @@ def normalize_listing_url(value: str) -> str:
         port = parts.port
     except ValueError as exc:
         raise ValueError("Listing URL has an invalid port.") from exc
-    if port:
-        netloc += f":{port}"
-    return urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query, ""))
+    if port is not None:
+        if port == 0:
+            raise ValueError("Listing URL has an invalid port.")
+        if not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+            netloc += f":{port}"
+    return urlunsplit((scheme, netloc, parts.path, parts.query, ""))
 
 
 def add_listing(
@@ -2257,13 +2446,25 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     else:
         country = (primary["residency_country"] if primary else "US") or "US"
     if raw_region:
-        region: str | None = raw_region.upper()
-        if country == "US" and region not in _laws_module().US_REGIONS:
-            raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
-    elif raw_country and country != (primary["residency_country"] if primary else "US"):
+        clean_region = check_text(raw_region, "Region", 64)
         if country == "US":
-            raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
-        region = None
+            region: str | None = _laws_module().normalize_region(clean_region)
+            if region not in _laws_module().US_REGIONS:
+                raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+        else:
+            region = clean_region.upper()
+    elif raw_country:
+        if country == "US":
+            inherited = (
+                _laws_module().normalize_region(primary["residency_region"])
+                if primary and (primary["residency_country"] or "").upper() == "US"
+                else ""
+            )
+            if inherited not in _laws_module().US_REGIONS:
+                raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
+            region = inherited
+        else:
+            region = None
     else:
         region = primary["residency_region"] if primary else None
     if raw_tz:
@@ -2312,14 +2513,18 @@ def add_primary_person(
     if not name:
         raise ValueError("Name required.")
     country = (country or "US").strip().upper()
-    region = (region or "").strip().upper() or None
+    raw_reg = check_text((region or "").strip(), "Region", 64)
     if not (len(country) == 2 and country.isascii() and country.isalpha()):
         raise ValueError("Country must be a two-letter code such as US.")
-    if country == "US" and not region:
-        # No other command sets residency_region later, and nothing may be searched before it is known.
-        raise ValueError("A US primary needs their state: pass --region with the state code or DC (for example GA).")
-    if country == "US" and region not in _laws_module().US_REGIONS:
-        raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    if country == "US":
+        region = _laws_module().normalize_region(raw_reg) or None
+        if not region:
+            # No other command sets residency_region later, and nothing may be searched before it is known.
+            raise ValueError("A US primary needs their state: pass --region with the state code or DC (for example GA).")
+        if region not in _laws_module().US_REGIONS:
+            raise ValueError(f"Region {region} is not a US state code or DC (for example GA).")
+    else:
+        region = raw_reg.upper() or None
     # Take the write lock before the checks, so two writers cannot both see "no primary yet".
     if not con.in_transaction:
         con.execute("BEGIN IMMEDIATE")
@@ -2350,6 +2555,7 @@ def add_primary_person(
 
 def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
     """Mark the primary's intake finished (SKILL.md: only after intake questions)."""
+    begin_write(con)
     row = con.execute(
         "SELECT relationship, residency_country, residency_region FROM person WHERE id = ?", (person_id,)
     ).fetchone()
@@ -2361,11 +2567,13 @@ def complete_intake(con: sqlite3.Connection, person_id: int) -> None:
             "automatically once they have confirmed consent and their own email "
             "(or record-filer --mode guardian for a minor)."
         )
-    if (row["residency_country"] or "").upper() == "US" and not (row["residency_region"] or "").strip():
-        raise ValueError(
-            "add the state first: pass --region on ryd.py add-primary (or run "
-            "ryd.py update-person --person-id 1 --region GA). Nothing is searched until residency is known."
-        )
+    if (row["residency_country"] or "").upper() == "US":
+        norm_reg = _laws_module().normalize_region(row["residency_region"])
+        if norm_reg not in _laws_module().US_REGIONS:
+            raise ValueError(
+                "add the state first: pass --region on ryd.py add-primary (or run "
+                "ryd.py update-person --person-id 1 --region GA). Nothing is searched until residency is known."
+            )
     con.execute("UPDATE person SET intake_complete = 1 WHERE id = ?", (person_id,))
 
 
@@ -2376,6 +2584,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         add_identifier(con, pid, fields.get("kind", "alias"), fields.get("value", ""))
         return f"/roster?p={pid}"
     if action == "delete_ident":
+        begin_write(con)
         iid = row_id(fields.get("ident_id"))
         row = con.execute(
             "SELECT i.person_id, i.kind, p.relationship FROM identifier i "
@@ -2391,6 +2600,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
                     refresh_family_intake(con, int(other["id"]))
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "toggle_scan":
+        begin_write(con)
         iid = row_id(fields.get("ident_id"))
         con.execute(
             "UPDATE identifier SET scan = CASE scan WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
@@ -2404,6 +2614,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         pid = add_family_member(con, fields)
         return f"/roster?p={pid}"
     if action == "set_consent":
+        begin_write(con)
         pid = row_id(fields.get("person_id"))
         consent = fields.get("consent_basis", "unconfirmed")
         if consent not in CONSENT:
@@ -3240,17 +3451,20 @@ def update_person(
         new_country = c
         updates["residency_country"] = c
     if region is not None:
-        r = region.strip().upper() or None
+        clean_r = check_text(region.strip(), "Region", 64)
         if new_country == "US":
+            r: str | None = _laws_module().normalize_region(clean_r) or None
             if not r or r not in _laws_module().US_REGIONS:
                 raise ValueError(f"Region {r or '(none)'} is not a US state code or DC (for example GA).")
+        else:
+            r = clean_r.upper() or None
         updates["residency_region"] = r
     elif country is not None and new_country != person["residency_country"]:
         if new_country == "US":
             raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
         updates["residency_region"] = None
     elif country is not None and new_country == "US":
-        existing_r = (person.get("residency_region") or "").strip().upper()
+        existing_r = _laws_module().normalize_region(person.get("residency_region"))
         if existing_r not in _laws_module().US_REGIONS:
             raise ValueError("A US person needs their state: pass --region with the state code or DC (for example GA).")
     if timezone_name is not None:
@@ -3298,6 +3512,17 @@ def update_person(
                 "WHERE person_id = ? AND mode = 'guardian' AND revoked_at_utc IS NULL",
                 (utc_iso(), person_id),
             )
+        refresh_family_intake(con, person_id)
+    residency_changed = (
+        ("residency_country" in updates and updates["residency_country"] != person["residency_country"])
+        or ("residency_region" in updates and (updates["residency_region"] or "") != (person.get("residency_region") or ""))
+    )
+    if residency_changed:
+        con.execute(
+            "UPDATE residency_attestation SET revoked_at_utc = ? "
+            "WHERE person_id = ? AND revoked_at_utc IS NULL",
+            (utc_iso(), person_id),
+        )
         refresh_family_intake(con, person_id)
 
 
@@ -3519,6 +3744,7 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
 
 def record_attestation(con: sqlite3.Connection, person_id: int, region: str,
                        attested_on: str | None = None) -> int:
+    begin_write(con)
     laws = _laws_module()
     region = laws.normalize_region(region)
     if region not in laws.US_REGIONS:
@@ -3605,6 +3831,7 @@ def record_filer(
 
     Nothing requires it: without one, family members file in household-inbox mode.
     """
+    begin_write(con)
     laws = _laws_module()
     person = law_person(con, person_id, filing=False)
     if not consent_ok(person.get("consent_basis")):  # junk or NULL consent fails closed, like every other gate
@@ -3631,7 +3858,7 @@ def record_filer(
         norm_inbox = normalize_ident("email", raw_inbox)
         if not norm_inbox or not EMAIL_RE.fullmatch(norm_inbox):
             raise ValueError("Inbox must be a valid email address.")
-        clean_inbox = raw_inbox
+        clean_inbox = " ".join(unicodedata.normalize("NFKC", raw_inbox).strip().split())
     clean_filer = check_text((filer or "").strip(), "Filer", 128) if (filer or "").strip() else ("self" if is_self else "household")
     clean_note = check_text((note or "").strip(), "Note", 512) if (note or "").strip() else None
     now = utc_iso()
@@ -3807,6 +4034,7 @@ def create_law_request(
     received_on: str | None = None,
     packs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    begin_write(con)
     laws = _laws_module()
     # The name goes into the letter and the ledger: no ESC/OSC, bidi or line breaks.
     controller = check_text((controller or "").strip(), "Controller name")
@@ -3868,6 +4096,7 @@ def _tracking_pack(con: sqlite3.Connection, req: dict[str, Any],
 
 def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: str,
                       packs: dict[str, Any] | None = None) -> dict[str, Any]:
+    begin_write(con)
     laws = _laws_module()
     packs = packs if packs is not None else laws.load_packs()
     day = laws.parse_date(on).isoformat()
@@ -3881,9 +4110,15 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
     if event == "received":
         if req["received_on"]:
             raise ValueError(f"request {request_id} already has a receipt date {req['received_on']}")
+        pack, why = _tracking_pack(con, req, packs)
+        if pack is not None and isinstance(pack.get("law"), dict):
+            eff = pack["law"].get("effective_date")
+            if isinstance(eff, str) and day < eff:
+                raise ValueError(
+                    f"receipt date {day} is before {pack['law']['name']} took effect on {eff}"
+                )
         con.execute("UPDATE privacy_request SET received_on = ? WHERE id = ?", (day, request_id))
         req["received_on"] = day
-        pack, why = _tracking_pack(con, req, packs)
         if pack is None:
             result["note"] = why
             return result
@@ -3948,6 +4183,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
 
 def create_law_appeal(con: sqlite3.Connection, request_id: int,
                       packs: dict[str, Any] | None = None) -> dict[str, Any]:
+    begin_write(con)
     laws = _laws_module()
     packs = packs if packs is not None else laws.load_packs()
     req = get_law_request(con, request_id)
@@ -4141,9 +4377,11 @@ def cmd_law_event(args: argparse.Namespace) -> int:
     if db is None:
         return 1
     try:
-        if args.event == "received" and args.date:
-            _reply_module().check_not_future(
-                laws.parse_date(args.date), "receipt date", local_today())
+        if args.date:
+            parsed_event_date = laws.parse_date(args.date)
+            if args.event in ("received", "extended", "closed"):
+                label = {"received": "receipt date", "extended": "extension notice date", "closed": "close date"}[args.event]
+                _reply_module().check_not_future(parsed_event_date, label, local_today())
         with connect(db, readonly=False) as con:
             if args.event == "appeal":
                 out = create_law_appeal(con, args.request_id)

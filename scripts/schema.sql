@@ -331,11 +331,15 @@ SELECT
   c.person_id,
   c.listing_id,
   c.started_at_utc,
-  -- julianday() reads Z and +/-HH:MM offsets as instants, and a malformed date gives NULL, shown as 0.
-  COALESCE(julianday(c.due_at_utc) <= julianday('now'), 0) AS is_overdue
+  -- julianday() reads Z and +/-HH:MM offsets as instants, and an explicit overdue status stays overdue even on an unparseable date.
+  CASE
+    WHEN julianday(c.due_at_utc) IS NOT NULL THEN (julianday(c.due_at_utc) <= julianday('now'))
+    WHEN c.status = 'overdue' THEN 1
+    ELSE 0
+  END AS is_overdue
 FROM clock c
 JOIN person p ON p.id = c.person_id
 LEFT JOIN listing l ON l.id = c.listing_id
-LEFT JOIN broker b ON b.id = c.broker_id
+LEFT JOIN broker b ON b.id = COALESCE(c.broker_id, l.broker_id)
 WHERE c.status IN ('open', 'overdue')
-ORDER BY c.due_at_utc ASC;
+ORDER BY COALESCE(julianday(c.due_at_utc), 1e18) ASC, c.due_at_utc ASC;
