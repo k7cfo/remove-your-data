@@ -53,6 +53,14 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertFalse("only-include" in wheel and "force-include" in wheel)
         self.assertNotIn("force-include", wheel)
 
+    def test_sdist_and_gitignore_exclude_local_tooling_state(self) -> None:
+        sdist_excl = set(self.cfg["tool"]["hatch"]["build"]["targets"]["sdist"].get("exclude", []))
+        for item in (".wrangler", "uv.lock"):
+            self.assertIn(item, sdist_excl)
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(".wrangler/", gitignore)
+        self.assertIn("uv.lock", gitignore)
+
 
 if __name__ == "__main__":
     unittest.main()
