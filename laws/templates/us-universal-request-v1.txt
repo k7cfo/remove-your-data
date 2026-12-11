@@ -1,8 +1,8 @@
-Subject: Request to delete my personal information
+Subject: Personal information request
 
 To $controller:
 
-I am asking you to delete the personal information you hold about me, to stop selling or sharing it, and to remove any profile or listing about me that you publish.
+I am submitting a voluntary request regarding the personal information you hold about me.
 
 $rights_block
 
