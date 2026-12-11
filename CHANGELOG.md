@@ -47,6 +47,7 @@ First public drop. Agent-first skill + localhost app.
 
 ### Fixed
 
+- **Law-pack validation, template confinement & California CCPA clocks (`scripts/ryd_laws.py`):** Confined template IDs to plain identifiers strictly inside `laws/templates/` (blocking path traversal and symlinks), enforced strict bool/int/string/URL checks in `validate_pack()` / `pack_warnings()`, blocked `superseded_by` targeting `us-universal` or another state in `validate_dir()` and `select_pack()`, added `portability` to California's 10-business-day acknowledgement clock, omitted the 45+45 day timing line on California `opt_out`-only letters, rejected `datetime` objects in `parse_date()`, and rejected extension notices dated before receipt.
 - **Report-card & recap redaction hardening (`scripts/ryd_report.py`):** Hardened PII, email, URL, DROP-ID, and timestamp sanitization across Markdown, text, JSON, recap, and PNG outputs (handling delimited/NFKC-obfuscated roster values, underscored emails, bare URLs with ports/queries/fragments, multi-segment DROP IDs, leading whitespace padding, fractional-second ISO timestamps, control characters in initials, and non-broker recap columns).
 - **War Room legal & reply-loop fixes:**
   - Florida `--controller-covered` linked cases now propagate `controller_covered=True` into `ryd_reply` (`open_filed`, `_context_from_case`, `_context_from_request`) so Florida's 45-day statutory deadline and 60-day appeal rights stay active instead of dropping back to universal voluntary wording.

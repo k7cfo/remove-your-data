@@ -1212,5 +1212,71 @@ class CheckFilingTests(unittest.TestCase):
         self.assertEqual(laws.agent_check(pack("CO"), ["delete"], "household"), ([], []))
 
 
+class LawHardeningTests(unittest.TestCase):
+    def test_template_id_traversal_rejected_in_validator_and_renderer(self) -> None:
+        p = copy.deepcopy(pack("CA"))
+        p["templates"]["request"] = "../../laws/templates/us-state-request-v1"
+        errs = laws.validate_pack(p)
+        self.assertTrue(any("invalid template id" in e for e in errs), errs)
+        with self.assertRaises(laws.LawError):
+            laws._template("../../laws/templates/us-state-request-v1", laws.TEMPLATES_DIR)
+        with self.assertRaises(laws.LawError):
+            laws._template("/etc/passwd", laws.TEMPLATES_DIR)
+
+    def test_validate_pack_rejects_int_agent_bool_schema_missing_key_unhashable_and_bad_ipv6(self) -> None:
+        base = pack("CA")
+        p_zero = copy.deepcopy(base)
+        p_zero["rights"]["delete"]["authorized_agent"] = 0
+        self.assertTrue(any("authorized_agent" in e for e in laws.validate_pack(p_zero)))
+
+        p_miss = copy.deepcopy(base)
+        del p_miss["rights"]["delete"]["authorized_agent"]
+        self.assertTrue(any("authorized_agent" in e for e in laws.validate_pack(p_miss)))
+
+        p_sv = copy.deepcopy(base)
+        p_sv["schema_version"] = True
+        self.assertTrue(any("schema_version" in e for e in laws.validate_pack(p_sv)))
+
+        p_nl = copy.deepcopy(base)
+        p_nl["pack_id"] = "us-ca\n"
+        self.assertTrue(any("pack_id" in e for e in laws.validate_pack(p_nl)))
+
+        p_unhash = copy.deepcopy(base)
+        p_unhash["sources"][0]["id"] = ["bad"]
+        p_unhash["deletion_scope"]["source"] = ["bad"]
+        self.assertTrue(laws.validate_pack(p_unhash))
+        self.assertEqual(laws.pack_warnings({"law": {"effective_date_source": "s1"}, "sources": None}), [])
+
+        p_ipv6 = copy.deepcopy(base)
+        p_ipv6["sources"][0]["url"] = "https://[::1"
+        self.assertTrue(any("url" in e for e in laws.validate_pack(p_ipv6)))
+
+    def test_superseded_by_cannot_target_universal_or_another_state(self) -> None:
+        for bad_target in ("us-universal", "us-tx"):
+            with self.subTest(bad_target=bad_target):
+                packs = copy.deepcopy(PACKS)
+                packs["us-ca"]["status"] = "superseded"
+                packs["us-ca"]["superseded_by"] = bad_target
+                sel = laws.select_pack(packs, "CA", on=TODAY, today=TODAY, attested=True)
+                self.assertTrue(sel.universal)
+                self.assertEqual(sel.reason, "superseded")
+
+    def test_california_portability_gets_ack_and_opt_out_only_omits_45_day_window(self) -> None:
+        clocks = laws.compute_clocks(pack("CA"), "2026-12-01", ["portability"])
+        self.assertIn("acknowledgement", [c["name"] for c in clocks])
+        sel = select("CA")
+        _, text = laws.render_request(
+            sel, controller="Acme Data", name="Demo Person", rights=["opt_out"], sender="self"
+        )
+        self.assertIn("15 business days", text)
+        self.assertNotIn("45 days", text)
+
+    def test_parse_date_rejects_datetime_and_extension_rejects_notice_before_receipt(self) -> None:
+        from datetime import datetime
+        with self.assertRaises(laws.LawError):
+            laws.parse_date(datetime(2026, 12, 11, 10, 0))  # type: ignore[arg-type]
+        self.assertFalse(laws.extension_allowed(pack("CA"), "2026-12-10", "2026-12-01"))
+
+
 if __name__ == "__main__":
     unittest.main()
