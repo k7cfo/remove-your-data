@@ -59,7 +59,8 @@ REPLY_CLASSES = (
 _FORM_ASKS = ("please visit", "please go to", "please use", "please submit", "please complete", "please fill out", "you must use", "kindly use")
 _FORM_DETS = ("our", "the", "this")
 _FORM_NOUNS = (
-    "opt-out form", "opt out form", "online form", "web form", "privacy request form",
+    "opt-out form", "opt out form", "online opt-out form", "online opt out form",
+    "online form", "web form", "privacy request form",
     "suppression form", "form",
 )
 # The form nouns master matched on their own still count as an ask ("please complete our online
@@ -101,7 +102,13 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "this is a permanent error",
         "could not be delivered",
         "user unknown",
-        "does not exist",
+        "address does not exist",
+        "account does not exist",
+        "mailbox does not exist",
+        "user does not exist",
+        "recipient does not exist",
+        "email does not exist",
+        "domain does not exist",
         "550 5.1.1",
         "[dsn] multipart/report",
     )),
@@ -138,6 +145,10 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "no listing found",
         "could not find a listing",
         "not found in our",
+        "does not exist in our",
+        "profile does not exist",
+        "listing does not exist",
+        "record does not exist",
     )),
     ("refused", (
         "request is denied",
@@ -170,12 +181,19 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "successfully removed",
         "we have removed",
         "we removed your",
+        "we've removed",
         "has been deleted",
         "we have deleted",
+        "we've deleted",
         "successfully deleted",
         "opt-out is complete",
         "opt out is complete",
         "suppression is complete",
+        "deletion is complete",
+        "removal is complete",
+        "have suppressed your",
+        "has been suppressed",
+        "opted you out",
         "profile has been removed",
         "information has been deleted",
         "request has been completed",
@@ -388,8 +406,25 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_SUBJECT_LINE_RE = re.compile(r"(?im)^(subject:[ \t]*[^\n]*?)(?:\n|$)")
+
+
 def normalize(text: str) -> str:
+    text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("\u2014", " ").replace("\u2013", " ").replace("\u2019", "'")
+    # Terminate a leading Subject: header and blank-line paragraph breaks with a sentence stop
+    # so headers and HTML block headings do not bleed negation/condition cues into the next sentence.
+    lines = text.split("\n")
+    if lines and lines[0].lower().startswith("subject:"):
+        head = lines[0].rstrip()
+        if head and head[-1] not in ".!?;":
+            lines[0] = head + "."
+    text = "\n".join(lines)
+    text = re.sub(
+        r"([^\s.!?;])[ \t]*\n[ \t]*\n+",
+        r"\1. ",
+        text,
+    )
     text = text.lower()
     return re.sub(r"\s+", " ", text).strip()
 
@@ -411,32 +446,89 @@ _QUOTE_CUTS = (
 # Words that make a removal claim a promise or a condition rather than a fact.
 _FUTURE_CUE = re.compile(
     r"\b(?:once|when|until|if|as soon as|will be|will notify|will let you know|"
-    r"will confirm|will send|so that)\b"
+    r"will confirm|will send|will receive|so that)\b"
 )
-# Any of these in the sentence makes "your data is deleted" a promise, a condition or a limit.
+# Any of these in the sentence makes a removal claim a promise, a condition or a limit.
 _REMOVAL_CONDITION = re.compile(
-    r"\b(?:within|only after|once|until|cannot be|can't be|will be|after you|if you|when you|unless|may be)\b"
+    r"\b(?:within|only after|once|until|cannot be|can't be|will be|will receive|"
+    r"after (?:you|your (?:listing|profile|record|information|data|page)|it (?:is|has been))|"
+    r"before (?:you|your|we)|if|when|unless|may be|pending verification)\b"
+)
+_QUEUE_REMOVAL = re.compile(
+    r"\b(?:request|ticket|case|inquiry)\s+(?:has been|was|is)\s+removed\s+from\s+(?:our\s+|the\s+)?queue\b"
 )
 # A form sentence that acknowledges a form already sent is not an ask to use one.
 _FORM_ACK = re.compile(
     r"\b(?:received|submission|thank you for submitting|"
     r"(?:you|was|were|been|have|has|already|you've) submitted)\b"
 )
-_NEGATED_ID = re.compile(r"\b(?:never|not|no need|don't|do not|won't|will not|nor)\b")
+_FORM_ASK_BEFORE = re.compile(
+    r"\b(?:please\s+(?:visit|go to|use|submit|complete|fill out)|you must use|kindly use)\b"
+)
+_ID_NEGATION_CTX = re.compile(
+    r"\b(?:do not|don't|never|no need(?: to| for)?|not required to|not need to|won't|will not)\s+"
+    r"(?:need\s+to\s+|have\s+to\s+)?(?:ask|request|require|send|upload|provide|email|submit|attach|share|collect)\b"
+    r"|\bwithout\s+(?:needing|requiring)\b"
+    r"|\bno\s+(?:government|photo|valid|state[- ]issued)?\s*id\s+(?:is\s+)?(?:needed|required)\b"
+)
+_ID_POSITIVE_ASK = re.compile(
+    r"\b(?:please\s+(?:send|upload|provide|attach|submit)|must\s+(?:send|upload|provide|attach|submit)|"
+    r"without\s+(?:a\s+|your\s+)?(?:copy\s+of\s+)?(?:your\s+)?)\b"
+)
+_SOFT_REFUSAL = frozenset({
+    "we are unable to delete",
+    "cannot delete",
+    "unable to delete",
+    "unable to remove",
+    "not able to remove",
+    "not able to delete",
+    "cannot remove",
+    "can't remove",
+    "could not remove",
+    "cannot comply",
+    "unable to comply",
+    "unable to fulfill",
+    "cannot fulfill",
+})
+_CACHE_DISCLAIMER = re.compile(
+    r"\b(?:cached|cache|google|bing|yahoo|search engine|search results|third[- ]party)\b"
+)
+_REFUSAL_REDIRECT = re.compile(
+    r"\b(?:until you|before you|unless you|via email|by email|through email|over email|"
+    r"without (?:more |additional )?(?:details|information|verification|confirming|"
+    r"(?:a\s+|your\s+)?(?:copy\s+of\s+)?(?:your\s+)?(?:photo |government[- ]issued |valid )?(?:id|driver|passport)))\b"
+)
 _SENTENCE_END = re.compile(r"[.!?;](?:\s|$)")
 WINDOW = 40
 
 
 def strip_quoted(text: str) -> str:
     """Drop quoted original text: ``>`` lines and anything after an original-message marker."""
-    text = text or ""
+    text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    # Preserve leading Subject: / [dsn] headers added by parse_eml so they do not fool the
+    # bottom-post guard into thinking an "On ... wrote:" line has top-posted text above it.
+    prefix_lines: list[str] = []
+    body = text
+    while body:
+        head, sep, rest = body.partition("\n")
+        low_head = head.lower()
+        if (not prefix_lines and low_head.startswith("subject:")) or (
+            prefix_lines and head == "[dsn] multipart/report"
+        ):
+            prefix_lines.append(head)
+            body = rest if sep else ""
+        else:
+            break
     for rx in _QUOTE_CUTS:
-        match = rx.search(text)
+        match = rx.search(body)
         # An "On ... wrote:" line with nothing above it means a bottom-posted reply: keep the text.
-        if match and (rx is _QUOTE_CUTS[0] or text[:match.start()].strip()):
-            text = text[:match.start()]
-    kept = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
-    return kept if kept.strip() else (text if text.strip() else "")
+        if match and (rx is _QUOTE_CUTS[0] or body[:match.start()].strip()):
+            body = body[:match.start()]
+    kept = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith(">"))
+    final_body = kept if kept.strip() else (body if body.strip() else "")
+    if prefix_lines:
+        return ("\n".join(prefix_lines) + ("\n" + final_body if final_body else "")).strip()
+    return final_body
 
 
 @lru_cache(maxsize=None)
@@ -483,19 +575,37 @@ def _hit_ok(
     index: tuple[list[int], list[int]] | None = None,
 ) -> bool:
     """False when this occurrence is negated, conditional, or a promise about the future."""
-    if cls not in ("removed", "needs_id", "use_form"):
+    if cls not in ("removed", "needs_id", "use_form", "refused"):
         return True
     left, right = _sentence_bounds(low, start, end, index)
+    sent = low[left:right]
     before = low[max(left, start - WINDOW):start]
+    if cls == "refused":
+        if phrase in _SOFT_REFUSAL:
+            if _CACHE_DISCLAIMER.search(sent) or _REFUSAL_REDIRECT.search(sent):
+                return False
+        return True
     if cls == "use_form":
-        return _FORM_ACK.search(low[left:right]) is None
+        if _FORM_ASK_BEFORE.search(low[left:end]) is not None:
+            return True
+        if phrase in ("please use our form", "use the form", "submit the form"):
+            return True
+        return _FORM_ACK.search(sent) is None
     if cls == "removed":
-        if any(block in low[left:right] for block in REMOVED_BLOCK):
+        if _QUEUE_REMOVAL.search(sent):
             return False
-        if _REMOVAL_CONDITION.search(low[left:right]):
+        if any(block in sent for block in REMOVED_BLOCK):
+            return False
+        if _REMOVAL_CONDITION.search(sent):
             return False
         return _FUTURE_CUE.search(before) is None
-    return _NEGATED_ID.search(low[left:start]) is None
+    prefix = low[left:start]
+    if _ID_NEGATION_CTX.search(prefix):
+        last_neg = max(m.end() for m in _ID_NEGATION_CTX.finditer(prefix))
+        if _ID_POSITIVE_ASK.search(prefix[last_neg:]):
+            return True
+        return False
+    return True
 
 
 def classify(text: str) -> dict[str, Any]:
@@ -644,11 +754,63 @@ def _skip_hidden_html(markup: str) -> str:
     return "".join(out)
 
 
+_BLOCK_BREAK_RE = re.compile(
+    r"</?(?:p|div|h[1-6]|li|tr|hr|blockquote|section|article)(?:[\s/][^<>]*)?>",
+    re.IGNORECASE,
+)
+_BR_TAG_RE = re.compile(r"<br(?:[\s/][^<>]*)?>", re.IGNORECASE)
+
+
+def _strip_html_blockquotes(markup: str) -> str:
+    """Drop <blockquote>...</blockquote> quoted email blocks in linear time."""
+    lower = markup.translate(_ASCII_LOWER)
+    out: list[str] = []
+    i = 0
+    depth = 0
+    while True:
+        j = lower.find("<", i)
+        if j < 0:
+            if depth == 0:
+                out.append(markup[i:])
+            break
+        if depth == 0:
+            out.append(markup[i:j])
+        if lower.startswith("<blockquote", j):
+            after = j + 11
+            if after < len(lower) and not (lower[after].isalnum() or lower[after] == "_"):
+                gt = lower.find(">", after)
+                if gt < 0:
+                    if depth == 0:
+                        out.append(markup[j:])
+                    break
+                depth += 1
+                i = gt + 1
+                continue
+        elif lower.startswith("</blockquote", j):
+            after = j + 12
+            if after < len(lower) and not (lower[after].isalnum() or lower[after] == "_"):
+                gt = lower.find(">", after)
+                if gt < 0:
+                    break
+                if depth > 0:
+                    depth -= 1
+                i = gt + 1
+                continue
+        if depth == 0:
+            out.append("<")
+        i = j + 1
+    return "".join(out)
+
+
 def _html_to_text(markup: str) -> tuple[str, list[str]]:
     """Visible text with entities decoded, plus the http(s) href values the tags would have hidden."""
     links: list[str] = []
     seen: set[str] = set()
     markup = _skip_hidden_html(markup)  # comments, scripts and styles are not visible links
+    stripped_bq = _strip_html_blockquotes(markup)
+    # Keep stripped version only when visible non-quoted text remains (mirrors strip_quoted fallback).
+    if _TAG_RE.sub(" ", stripped_bq).strip():
+        markup = stripped_bq
     for match in _HREF_RE.finditer(markup):
         url = html.unescape(next(g for g in match.groups() if g is not None))
         url = _URL_STRIP_RE.sub("", url).strip()
@@ -657,7 +819,9 @@ def _html_to_text(markup: str) -> tuple[str, list[str]]:
             if url not in seen:
                 seen.add(url)
                 links.append(url)
-    text = _TAG_RE.sub(" ", markup)
+    text = _BLOCK_BREAK_RE.sub("\n\n", markup)
+    text = _BR_TAG_RE.sub("\n", text)
+    text = _TAG_RE.sub(" ", text)
     return html.unescape(text), links
 
 
@@ -807,7 +971,7 @@ def _parse_eml(raw: bytes) -> tuple[str, str]:
     if not body:
         body = html_text.strip()
     elif markup and (len(body) < STUB_PLAIN_CHARS or classify(body)["reply_class"] == "unknown"):
-        body = body + "\n" + html_text.strip()
+        body = strip_quoted(body).strip() + "\n\n" + strip_quoted(html_text).strip()
     body = _with_links(body, links).strip() if (body or links) else ""
     # A message with no body is empty, whatever its subject says.
     if not body and not dsn:
