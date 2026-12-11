@@ -41,6 +41,8 @@ __pycache__/
 .venv/
 venv/
 
-# Agent worktrees / local Claude state
+# Agent worktrees / local tooling state
 .claude/
+.wrangler/
+uv.lock
 dist/

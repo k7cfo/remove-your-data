@@ -28,7 +28,7 @@ Issues = "https://github.com/k7cfo/remove-your-data/issues"
 ryd = "scripts.ryd:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 # The code finds schema.sql, dashboard.css, laws/, templates/ and references/
@@ -39,4 +39,4 @@ build-backend = "hatchling.build"
 only-include = ["scripts", "laws/packs", "laws/templates", "laws/schema.json", "templates", "references", "STATUS.md"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["docs/assets", ".claude", ".github"]
+exclude = ["docs/assets", ".claude", ".github", ".wrangler", "uv.lock", "GHOST-CATALOG.md"]
