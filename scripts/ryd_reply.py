@@ -14,21 +14,25 @@ Anything the packs do not support is labeled unverified.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import email
 import email.errors
+import email.utils
 import hashlib
 import html
+import ipaddress
 import json
 import os
 import re
 import stat
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from email import policy
 from functools import lru_cache
 from pathlib import Path
 from string import Template
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates"
@@ -440,7 +444,29 @@ def _phrase_rx(phrase: str) -> re.Pattern[str]:
     return re.compile(r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])")
 
 
-def _sentence_bounds(low: str, start: int, end: int) -> tuple[int, int]:
+def _sentence_index(low: str) -> tuple[list[int], list[int]]:
+    """Precompute sentence boundary positions in O(N) once per classify()."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for m in _SENTENCE_END.finditer(low):
+        starts.append(m.start())
+        ends.append(m.end())
+    return starts, ends
+
+
+def _sentence_bounds(
+    low: str,
+    start: int,
+    end: int,
+    index: tuple[list[int], list[int]] | None = None,
+) -> tuple[int, int]:
+    if index is not None:
+        m_starts, m_ends = index
+        left_i = bisect_right(m_ends, start) - 1
+        left = m_ends[left_i] if left_i >= 0 else 0
+        right_i = bisect_left(m_starts, end)
+        right = m_starts[right_i] + 1 if right_i < len(m_starts) else len(low)
+        return left, right
     left = 0
     for m in _SENTENCE_END.finditer(low, 0, start):
         left = m.end()
@@ -448,11 +474,18 @@ def _sentence_bounds(low: str, start: int, end: int) -> tuple[int, int]:
     return left, (nxt.start() + 1 if nxt else len(low))
 
 
-def _hit_ok(cls: str, low: str, start: int, end: int, phrase: str = "") -> bool:
+def _hit_ok(
+    cls: str,
+    low: str,
+    start: int,
+    end: int,
+    phrase: str = "",
+    index: tuple[list[int], list[int]] | None = None,
+) -> bool:
     """False when this occurrence is negated, conditional, or a promise about the future."""
     if cls not in ("removed", "needs_id", "use_form"):
         return True
-    left, right = _sentence_bounds(low, start, end)
+    left, right = _sentence_bounds(low, start, end, index)
     before = low[max(left, start - WINDOW):start]
     if cls == "use_form":
         return _FORM_ACK.search(low[left:right]) is None
@@ -468,10 +501,14 @@ def _hit_ok(cls: str, low: str, start: int, end: int, phrase: str = "") -> bool:
 def classify(text: str) -> dict[str, Any]:
     """Return the winning class, the phrases that fired, and any other hits."""
     low = normalize(strip_quoted(text or ""))
+    sent_index = _sentence_index(low)
     hits: list[tuple[str, str]] = []
     for cls, phrases in RULES:
         for phrase in phrases:
-            if any(_hit_ok(cls, low, m.start(), m.end(), phrase) for m in _phrase_rx(phrase).finditer(low)):
+            if any(
+                _hit_ok(cls, low, m.start(), m.end(), phrase, sent_index)
+                for m in _phrase_rx(phrase).finditer(low)
+            ):
                 hits.append((cls, phrase))
     if not hits:
         return {
@@ -483,13 +520,13 @@ def classify(text: str) -> dict[str, Any]:
     winner = hits[0][0]
     id_shares_removal = False
     if winner == "needs_id":
-        spans = {"needs_id": [], "removed": []}
+        spans: dict[str, set[tuple[int, int]]] = {"needs_id": set(), "removed": set()}
         for cls, phrase in hits:
             if cls in spans:
                 for m in _phrase_rx(phrase).finditer(low):
-                    if _hit_ok(cls, low, m.start(), m.end(), phrase):
-                        spans[cls].append(_sentence_bounds(low, m.start(), m.end()))
-        id_shares_removal = any(b in spans["removed"] for b in spans["needs_id"])
+                    if _hit_ok(cls, low, m.start(), m.end(), phrase, sent_index):
+                        spans[cls].add(_sentence_bounds(low, m.start(), m.end(), sent_index))
+        id_shares_removal = bool(spans["needs_id"] & spans["removed"])
     matched = [phrase for cls, phrase in hits if cls == winner]
     also: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -535,12 +572,36 @@ _URL_STRIP_RE = re.compile(r"[\t\n\r]")
 STUB_PLAIN_CHARS = 200
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_ASCII_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_BAD_HOST_CATS = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs"})
+_HREF_ENCODE_CHARS = frozenset(" '\"<>")
+
+
+def _encode_href(url: str) -> str:
+    """Percent-encode characters that URL_RE stops on so href targets are never split before '@'."""
+    out: list[str] = []
+    for ch in url:
+        if (
+            ch in _HREF_ENCODE_CHARS
+            or ch.isspace()
+            or not ch.isprintable()
+            or unicodedata.category(ch) in _BAD_HOST_CATS
+        ):
+            out.append(quote(ch, safe=""))
+        else:
+            out.append(ch)
+    return "".join(out).replace("](", "%5D(")
+
+
 def _skip_hidden_html(markup: str) -> str:
     """Drop <!-- -->, <script> and <style> blocks in one forward pass (linear time).
 
-    An unclosed one hides everything to the end of the text.
+    An unclosed one hides everything to the end of the text. Uses ASCII-only
+    case folding so index offsets stay 1:1 with ``markup`` even for characters
+    like U+0130 whose Unicode lowercase expands in length.
     """
-    lower = markup.lower()
+    lower = markup.translate(_ASCII_LOWER)
 
     def name_ends(at: int) -> bool:  # like the regex \b after a tag name
         return not (at < len(lower) and (lower[at].isalnum() or lower[at] == "_"))
@@ -554,8 +615,13 @@ def _skip_hidden_html(markup: str) -> str:
             break
         end = -1
         if lower.startswith("<!--", j):
-            close = lower.find("-->", j + 4)
-            end = len(markup) if close < 0 else close + 3
+            if lower.startswith("<!-->", j):
+                end = j + 5
+            elif lower.startswith("<!--->", j):
+                end = j + 6
+            else:
+                close = lower.find("-->", j + 4)
+                end = len(markup) if close < 0 else close + 3
         else:
             for name in ("script", "style"):
                 after = j + 1 + len(name)
@@ -580,13 +646,17 @@ def _skip_hidden_html(markup: str) -> str:
 
 def _html_to_text(markup: str) -> tuple[str, list[str]]:
     """Visible text with entities decoded, plus the http(s) href values the tags would have hidden."""
-    links = []
+    links: list[str] = []
+    seen: set[str] = set()
     markup = _skip_hidden_html(markup)  # comments, scripts and styles are not visible links
     for match in _HREF_RE.finditer(markup):
         url = html.unescape(next(g for g in match.groups() if g is not None))
         url = _URL_STRIP_RE.sub("", url).strip()
-        if url.lower().startswith(("http://", "https://")) and url not in links:
-            links.append(url)
+        if url.lower().startswith(("http://", "https://")):
+            url = _encode_href(url)
+            if url not in seen:
+                seen.add(url)
+                links.append(url)
     text = _TAG_RE.sub(" ", markup)
     return html.unescape(text), links
 
@@ -622,7 +692,10 @@ def _part_text(part: Any) -> str:
 
 
 def _with_links(text: str, links: list[str]) -> str:
-    missing = [url for url in links if url not in text]
+    if not links:
+        return text
+    existing = set(extract_urls(text))
+    missing = [url for url in links if url not in existing]
     return text + ("\n" + "\n".join(missing) if missing else "")
 
 
@@ -683,13 +756,33 @@ def parse_eml(raw: bytes) -> tuple[str, str]:
         raise ValueError("cannot parse message") from exc
 
 
+def _clean_domain(domain: str) -> str:
+    raw = (domain or "").strip().strip(".").lower()
+    if raw.startswith("www."):
+        raw = raw[4:]
+    return raw if _valid_host(raw) else ""
+
+
+def _extract_from_domain(msg: Any) -> str:
+    """Extract one validated sender domain from RFC 5322 From headers; empty on conflict or invalid host."""
+    raw_headers = [str(val) for val in (msg.get_all("from") or []) if val]
+    if not raw_headers:
+        return ""
+    domains: set[str] = set()
+    for _name, addr in email.utils.getaddresses(raw_headers):
+        if "@" not in addr:
+            continue
+        dom = _clean_domain(addr.rsplit("@", 1)[-1])
+        if not dom:
+            return ""
+        domains.add(dom)
+    return next(iter(domains)) if len(domains) == 1 else ""
+
+
 def _parse_eml(raw: bytes) -> tuple[str, str]:
     msg = email.message_from_bytes(_strip_eml_bom(raw), policy=policy.default)
     subject = str(msg.get("subject") or "")
-    from_domain = ""
-    sender = str(msg.get("from") or "")
-    if "@" in sender:
-        from_domain = sender.rsplit("@", 1)[-1].strip().strip(">").lower()
+    from_domain = _extract_from_domain(msg)
     ctype = (msg.get_content_type() or "").lower()
     dsn = ctype.startswith("multipart/report")
     plain: list[str] = []
@@ -700,11 +793,16 @@ def _parse_eml(raw: bytes) -> tuple[str, str]:
             plain.append(_part_text(part))
         elif kind == "text/html":
             markup.append(_part_text(part))
-    html_text, links = "", []
+    html_text = ""
+    links: list[str] = []
+    seen_links: set[str] = set()
     for chunk in markup:
         text, found = _html_to_text(chunk)
         html_text += "\n" + text
-        links.extend(url for url in found if url not in links)
+        for url in found:
+            if url not in seen_links:
+                seen_links.add(url)
+                links.append(url)
     body = "\n".join(plain).strip()
     if not body:
         body = html_text.strip()
@@ -771,6 +869,35 @@ def read_message(path: Path) -> tuple[str, str]:
     return text, ""
 
 
+def _valid_host(raw_host: str) -> bool:
+    """True only for a syntactically valid hostname or IPv6 literal with no invisible/fullwidth chars."""
+    if not raw_host or len(raw_host) > 253:
+        return False
+    for ch in raw_host:
+        if (
+            not ch.isprintable()
+            or ch.isspace()
+            or unicodedata.category(ch) in _BAD_HOST_CATS
+            or ch in "\\\uff3c/@"
+            or "\uff00" <= ch <= "\uffef"
+        ):
+            return False
+    if ":" in raw_host:
+        try:
+            ipaddress.ip_address(raw_host)
+            return True
+        except ValueError:
+            return False
+    try:
+        ascii_host = raw_host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return False
+    if not ascii_host or len(ascii_host) > 253 or ascii_host.startswith(".") or ascii_host.endswith("."):
+        return False
+    labels = ascii_host.split(".")
+    return all(_ASCII_LABEL_RE.fullmatch(label) is not None for label in labels)
+
+
 def _host(url: str) -> str:
     try:
         # Browsers treat a backslash as a slash in http(s) URLs; urlparse does not.
@@ -792,73 +919,140 @@ def registrable(host: str) -> str:
     return host
 
 
-def _url_matches(text: str) -> list[tuple[str, bool]]:
-    """(url, cut) pairs. cut is True when URL_RE stopped at its length cap, so the
-    host it parsed may not be the host a browser would open."""
-    out: list[tuple[str, bool]] = []
+_SUSPICIOUS_TAIL_CATS = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+
+
+def _has_suspicious_tail(tail: str) -> bool:
+    """True when URL_RE stopped at an invisible/control char or delimiter before '@'."""
+    if not tail:
+        return False
+    ch0 = tail[0]
+    if ch0 not in " \t\r\n" and (not ch0.isprintable() or unicodedata.category(ch0) in _SUSPICIOUS_TAIL_CATS):
+        # Stop at control/bidi/zero-width char inside a non-whitespace token (e.g. \u200b@evil or \u200b.evil).
+        rest = tail.lstrip(ch0)
+        return bool(rest) and not rest[0].isspace()
+    if ch0 in "'\"<>" or tail.startswith("]("):
+        tok = tail.split(None, 1)[0]
+        if tok.lower().startswith(("](http://", "](https://")):
+            return False
+        if tok.startswith("]("):
+            tok = tok[2:]
+        tok = tok.lstrip("'\"<>")
+        if "@" in tok.split("/", 1)[0]:
+            return True
+    return False
+
+
+def _url_tokens(text: str) -> list[tuple[str, bool, bool]]:
+    """(url, cut, suspicious_tail) tuples from text."""
+    src = text or ""
+    out: list[tuple[str, bool, bool]] = []
     seen: dict[str, int] = {}
-    for match in URL_RE.finditer(text or ""):
+    for match in URL_RE.finditer(src):
         raw = match.group(0)
         body = raw.split("://", 1)[1] if "://" in raw else raw
         cut = len(body) >= URL_MAX
+        suspicious = _has_suspicious_tail(src[match.end():match.end() + 256])
         url = raw.rstrip(").,;]>")
         if url in seen:
-            if cut:
-                out[seen[url]] = (url, True)
+            idx = seen[url]
+            prev_url, prev_cut, prev_susp = out[idx]
+            out[idx] = (prev_url, prev_cut or cut, prev_susp or suspicious)
             continue
         seen[url] = len(out)
-        out.append((url, cut))
+        out.append((url, cut, suspicious))
     return out
 
 
+def _url_matches(text: str) -> list[tuple[str, bool]]:
+    """(url, cut) pairs. cut is True when URL_RE stopped at its length cap, so the
+    host it parsed may not be the host a browser would open."""
+    return [(url, cut) for url, cut, _susp in _url_tokens(text)]
+
+
 def extract_urls(text: str) -> list[str]:
-    return [url for url, _cut in _url_matches(text)]
+    return [url for url, _cut, _susp in _url_tokens(text)]
 
 
 def check_links(text: str, allowed_urls: list[str]) -> list[dict[str, Any]]:
-    """Say which links an agent may open. Official broker hosts only."""
+    """Say which links an agent may open. Official HTTPS broker hosts only."""
     # Full hosts, not the last two labels: the stdlib has no public-suffix list, so a two-label
     # root such as co.uk or herokuapp.com would otherwise match every unrelated site beneath it.
-    allowed = {_host(url) for url in allowed_urls if _host(url)}
+    allowed = {h for url in allowed_urls if (h := _host(url)) and _valid_host(h)}
     allowed.discard("")
     rows = []
-    for url, cut in _url_matches(text):
-        raw_host = _host(url)
-        reg = registrable(raw_host)
-        host = display_safe(raw_host)
+    for url, cut, suspicious in _url_tokens(text):
         # Keep the whole link (URL_RE caps it at 2000): a long verify token must not come back cut.
         full = display_safe(url, URL_MAX)
         truncated = cut or (full.endswith("...") and len(" ".join(url.split())) > URL_MAX)
-        url = full
         if truncated:
             # The real host may lie past the cut (after an '@', say), so never compare it.
-            rows.append({"url": url, "truncated": True, "host": "", "ok_to_open": False,
+            rows.append({"url": full, "truncated": True, "host": "", "ok_to_open": False,
                          "reason": "link too long to check; do not open"})
             continue
-        if not host:
-            rows.append({"url": url, "truncated": truncated, "host": "", "ok_to_open": False,
+        if suspicious:
+            rows.append({"url": full, "truncated": False, "host": "", "ok_to_open": False,
+                         "reason": "ambiguous URL boundary; do not open"})
+            continue
+        try:
+            raw_parsed = urlparse(url)
+            browser_parsed = urlparse(url.replace("\\", "/"))
+        except ValueError:
+            rows.append({"url": full, "truncated": False, "host": "", "ok_to_open": False,
                          "reason": "unparsed host"})
             continue
-        if reg in SHORTENERS or host in SHORTENERS:
+        raw_host = _host(url)
+        if not raw_host or not _valid_host(raw_host):
+            rows.append({"url": full, "truncated": False, "host": "", "ok_to_open": False,
+                         "reason": "unparsed host"})
+            continue
+        reg = registrable(raw_host)
+        host = display_safe(raw_host)
+        after_scheme = url.split("://", 1)[1] if "://" in url else ""
+        raw_auth = re.split(r"[/?#]", after_scheme, maxsplit=1)[0]
+        if "\\" in raw_auth or "\uff3c" in raw_auth:
             rows.append({
-                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
+                "reason": "ambiguous URL with backslash in host; do not open",
+            })
+            continue
+        if (
+            "@" in (raw_parsed.netloc or "")
+            or "@" in (browser_parsed.netloc or "")
+            or browser_parsed.username is not None
+            or browser_parsed.password is not None
+        ):
+            rows.append({
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
+                "reason": "link contains embedded credentials (@); do not open",
+            })
+            continue
+        if (browser_parsed.scheme or "").lower() != "https":
+            rows.append({
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
+                "reason": "unencrypted http link; do not open",
+            })
+            continue
+        if reg in SHORTENERS or raw_host in SHORTENERS:
+            rows.append({
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
                 "reason": "shortener; do not open",
             })
             continue
         if not allowed:
             rows.append({
-                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
                 "reason": "broker domain unverified; do not open until it is checked against the broker's official site",
             })
             continue
-        if any(host == known or host.endswith("." + known) for known in allowed):
+        if any(raw_host == known or raw_host.endswith("." + known) for known in allowed):
             rows.append({
-                "url": url, "truncated": truncated, "host": host, "ok_to_open": True,
+                "url": full, "truncated": False, "host": host, "ok_to_open": True,
                 "reason": "host matches the broker domain on the case",
             })
         else:
             rows.append({
-                "url": url, "truncated": truncated, "host": host, "ok_to_open": False,
+                "url": full, "truncated": False, "host": host, "ok_to_open": False,
                 "reason": "host does not match the broker domain on the case",
             })
     return rows
@@ -874,7 +1068,7 @@ def guidance_for(result: dict[str, Any], links: list[dict[str, Any]], appeal: bo
         lines.extend(VERIFY_GUIDANCE)
         for link in links:
             flag = "open only if you re-check the host" if link["ok_to_open"] else "do not open"
-            shown = display_safe(link["host"] or link["url"], 120 if link.get("truncated") else 200)
+            shown = display_safe(link["host"], 80) if link.get("host") else "(host omitted)"
             lines.append(f"{flag}: {shown} ({link['reason']})")
     if cls == "unknown":
         lines.extend(UNKNOWN_GUIDANCE)
@@ -1328,26 +1522,57 @@ def _attested_region(con: Any, person_id: int) -> str | None:
 
 
 def _inbox(con: Any, person_id: int) -> str | None:
+    """Resolve reply-to inbox with the same precedence as ryd.resolve_filing()."""
+    auth = None
+    if _table(con, "filing_authority"):
+        auth = con.execute(
+            "SELECT mode, inbox FROM filing_authority WHERE person_id = ? AND revoked_at_utc IS NULL "
+            "ORDER BY id DESC LIMIT 1",
+            (person_id,),
+        ).fetchone()
+    if auth and (auth[1] or "").strip():
+        return str(auth[1]).strip()
+    mode = str(auth[0]) if auth and auth[0] else None
+    if mode is None:
+        prow = con.execute(
+            "SELECT relationship, consent_basis FROM person WHERE id = ?", (person_id,)
+        ).fetchone()
+        if prow is not None:
+            rel = prow[0] or "self"
+            consent = prow[1] or ""
+            if consent == "self" or rel == "self":
+                mode = "self"
+            elif consent == "authorized_agent" and rel not in _FAMILY:
+                mode = "authorized_agent"
+            else:
+                mode = "household_inbox"
+    if mode == "authorized_agent":
+        return None
     row = con.execute(
         "SELECT value FROM identifier WHERE person_id = ? AND kind = 'email' ORDER BY id LIMIT 1",
         (person_id,),
     ).fetchone()
-    if row:
-        return row[0]
-    auth = con.execute(
-        "SELECT mode, inbox FROM filing_authority WHERE person_id = ? AND revoked_at_utc IS NULL ORDER BY id DESC LIMIT 1",
-        (person_id,),
-    ).fetchone()
-    if auth:
-        if auth[1]:
-            return auth[1]
-        if auth[0] == "guardian":
+    if row and (row[0] or "").strip():
+        return str(row[0]).strip()
+    if mode == "guardian":
+        primary = con.execute(
+            "SELECT id FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
+        ).fetchone()
+        if primary:
+            if _table(con, "filing_authority"):
+                pauth = con.execute(
+                    "SELECT inbox FROM filing_authority WHERE person_id = ? AND revoked_at_utc IS NULL "
+                    "ORDER BY id DESC LIMIT 1",
+                    (int(primary[0]),),
+                ).fetchone()
+                if pauth and (pauth[0] or "").strip():
+                    return str(pauth[0]).strip()
             prow = con.execute(
-                "SELECT i.value FROM identifier i JOIN person p ON p.id = i.person_id "
-                "WHERE p.relationship = 'self' AND i.kind = 'email' ORDER BY i.id LIMIT 1"
+                "SELECT value FROM identifier WHERE person_id = ? AND kind = 'email' ORDER BY id LIMIT 1",
+                (int(primary[0]),),
             ).fetchone()
-            if prow:
-                return prow[0]
+            if prow and (prow[0] or "").strip():
+                return str(prow[0]).strip()
     return None
 
 
@@ -1747,7 +1972,7 @@ def open_filed(
         "name": person["legal_name"],
         "country": (person.get("residency_country") or "US").upper(),
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
-        "inbox": _inbox(con, person_id),
+        "inbox": (req.get("inbox") if req else None) or _inbox(con, person_id),
         "reply_class": None,
         "status": "waiting",
         "silence_rung": 0,
@@ -1922,10 +2147,26 @@ def record_reply(
         req = _request(con, int(existing["privacy_request_id"]))
     result = classify(text)
     status = status_for(result)
-    links = check_links(text, [broker.get("optout_url") or "", (listing or {}).get("url") or ""])
-    guide_links = links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
-        row["reply_class"] == "verify_link" for row in result["also_matched"]
-    ) else []
+    allowed_urls = [broker.get("optout_url") or "", (listing or {}).get("url") or ""]
+    links = check_links(text, allowed_urls)
+    clean_from = _clean_domain(from_domain)
+    allowed_hosts = {h for u in allowed_urls if (h := _host(u)) and _valid_host(h)}
+    sender_mismatch = bool(
+        clean_from
+        and allowed_hosts
+        and result["reply_class"] != "bounced"
+        and not any(clean_from == known or clean_from.endswith("." + known) for known in allowed_hosts)
+    )
+    sender_warn = (
+        f"Sender domain ({display_safe(clean_from, 80)}) does not match the broker domain on the case; "
+        "verify the sender before acting or opening links."
+        if sender_mismatch
+        else ""
+    )
+    region = (req.get("region") if req else None) or person.get("residency_region") or ""
+    attested_region = _attested_region(con, person_id)
+    country = (person.get("residency_country") or "US").upper()
+    covered = bool(req and not req.get("universal") and req.get("selection_reason") == "state_pack")
     if existing:
         # Only the latest reply can be repeated, and only while the case still holds the state
         # that reply produced. After a recheck, re-file or another reply, the same template is news.
@@ -1945,6 +2186,15 @@ def record_reply(
             # Same message again: nothing new to record, so no new rows and no
             # rewritten evidence file. An explicit, different received_on is a
             # correction and is recorded.
+            dup_received = existing.get("received_on") or (req.get("received_on") if req else None)
+            dup_appeal_ok, _dup_why = appeal_available(
+                region, _iso_date(dup_received), today,
+                _attested_for({"country": country, "region": region, "attested_region": attested_region}),
+                country=country, controller_covered=covered,
+            )
+            dup_guide = guidance_for(result, links, appeal=dup_appeal_ok)
+            if sender_warn:
+                dup_guide.append(sender_warn)
             public = plan_case(_context_from_case(con, existing), today)["public"]
             public["case_id"] = int(existing["id"])
             return {
@@ -1954,11 +2204,11 @@ def record_reply(
                 "matched_phrases": result["matched_phrases"],
                 "also_matched": result["also_matched"],
                 "explanation": result["explanation"],
-                "guidance": guidance_for(result, guide_links),  # self-contained: no later-defined name
+                "guidance": dup_guide,
                 "links": links,
                 "evidence_path": seen["evidence_path"],
                 "next": public,
-                "ask_user": result["reply_class"] == "unknown" or public["ask_user"],
+                "ask_user": result["reply_class"] == "unknown" or sender_mismatch or public["ask_user"],
                 "note": "already recorded",
             }
     evidence = _save_evidence(workspace, text, today)
@@ -1974,18 +2224,14 @@ def record_reply(
         status = existing["status"]
     if received:
         received = parse_day(received).isoformat()
-    region = (req.get("region") if req else None) or person.get("residency_region") or ""
-    attested_region = _attested_region(con, person_id)
-    country = (person.get("residency_country") or "US").upper()
-    covered = bool(req and not req.get("universal") and req.get("selection_reason") == "state_pack")
     appeal_ok, _why = appeal_available(
         region, _iso_date(received), today,
-        bool(attested_region and attested_region == region),
+        _attested_for({"country": country, "region": region, "attested_region": attested_region}),
         country=country, controller_covered=covered,
     )
-    guide = guidance_for(result, links if result["reply_class"] in ("verify_link", "removed", "use_form") or any(
-        row["reply_class"] == "verify_link" for row in result["also_matched"]
-    ) else [], appeal=appeal_ok)
+    guide = guidance_for(result, links, appeal=appeal_ok)
+    if sender_warn:
+        guide.append(sender_warn)
     recheck_due = None
     if status == "claimed_removed":
         recheck_due = (today + timedelta(days=RECHECK_DAYS)).isoformat()
@@ -2002,7 +2248,7 @@ def record_reply(
         "name": person["legal_name"],
         "country": country,
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
-        "inbox": _inbox(con, person_id),
+        "inbox": (req.get("inbox") if req else None) or _inbox(con, person_id),
         "reply_class": existing["reply_class"] if keep_state else result["reply_class"],
         "status": status,
         "silence_rung": int(existing["silence_rung"]) if existing else 0,
@@ -2069,7 +2315,7 @@ def record_reply(
         "INSERT INTO broker_reply (case_id, reply_class, matched_json, also_json, evidence_sha256, "
         "evidence_path, from_domain, received_at_utc, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (case_pk, result["reply_class"], json.dumps(result["matched_phrases"]),
-         json.dumps(result["also_matched"]), sha256_text(text), evidence, from_domain or None,
+         json.dumps(result["also_matched"]), sha256_text(text), evidence, clean_from or None,
          when, result["explanation"]),
     )
     ctx["case_id"] = case_pk
@@ -2101,7 +2347,7 @@ def record_reply(
         "links": links,
         "evidence_path": evidence,
         "next": public,
-        "ask_user": result["reply_class"] == "unknown" or public["ask_user"],
+        "ask_user": result["reply_class"] == "unknown" or sender_mismatch or public["ask_user"],
     }
 
 
