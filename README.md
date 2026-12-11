@@ -139,8 +139,9 @@ Some steps legally or technically require a human (a CAPTCHA, California DROP's 
 
 1. **Zero jargon from Turn 1:** Greets you in warm plain English and asks **strictly one easy question per turn** — silently converting states, inferring timezones, and answering privacy concerns honestly before asking for details.
 2. **Clear `WAITING ON YOU` coaching:** Names **who** the task is for (crucial for families), gives the exact official URL and copy-paste text, warns you against dark-pattern traps (*"ignore any $0.95 report or 'create an account' button — official removal is always free"*), and invites you to paste a screenshot or describe your screen whenever anything looks weird.
-3. **Never stalls the rest of the sweep:** While waiting on your click for Site A, the AI keeps automating Sites B, C, and D (and other family members) in the same pass.
-4. **Reassuring automatic takeover:** The moment you reply *"done"*, the AI confirms warmly that **it's got you from here and is back in control**, logs the evidence, sets your check-in clocks, and immediately resumes automating the next steps.
+3. **Stuck on anything? Fix it right there with your agent (core promise):** Hit a broken form, confusing screen, email hiccup, error message, or just don't know what to do next? Tell your agent (or paste a screenshot or error) — it proactively offers to troubleshoot and fix it right there with you, automatically switches to any other free route it can handle itself (like drafting a legal privacy email or fixing local setup), and **never leaves you wondering what comes next.**
+4. **Never stalls the rest of the sweep:** While waiting on your click for Site A, the AI keeps automating Sites B, C, and D (and other family members) in the same pass.
+5. **Reassuring automatic takeover:** The moment you reply *"done"*, the AI confirms warmly that **it's got you from here and is back in control**, logs the evidence, sets your check-in clocks, and immediately resumes automating the next steps.
 
 <p align="center">
   <img src="docs/assets/svg-divider-emerald.svg" alt="" width="100%">
@@ -377,7 +378,7 @@ This repo **is** the skill.
 1. Read [`AGENTS.md`](AGENTS.md) (boot), then [`SKILL.md`](SKILL.md) (full playbook).
 2. Once a workspace exists (default `$HOME/privacy-takedown`, outside this clone), run `python3 scripts/ryd.py recap --workspace "$WORKSPACE"` first on every session and after any context loss.
 3. On a first session: quietly detect tools (`SKILL.md` §0), come alive in plain English, and hold the user's hand through 1:1 intake (one question per turn), including offering to connect email and looping through family & friends.
-4. Automate everything possible; aggressively hand-hold manual steps (`WAITING ON YOU`); reassure them warmly and take back control the instant they finish. Never store PII inside this git clone.
+4. Automate everything possible; aggressively hand-hold manual steps (`WAITING ON YOU`); whenever the user gets stuck on anything, immediately offer to troubleshoot and fix it with the agent itself and take over everywhere possible so they never sit unsure what to do next; reassure them warmly and take back control the instant they finish. Never store PII inside this git clone.
 
 </details>
 

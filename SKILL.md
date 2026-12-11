@@ -50,6 +50,7 @@ If they already pay a removal service: do not buy more. Do not blindly re-file e
 
 ## Hard rules
 
+- **Never leave the user stuck or not knowing what to do next (core rule).** Whenever anything breaks, blocks, or confuses them (a form, CAPTCHA, email setup, error, tool gap, or unclear broker reply), immediately offer to troubleshoot and fix it with you right there, take over every step you can automate or reroute to another free path, and end every turn with one unmistakable next move.
 - Do not start searching or filing until the **roster** has a primary person with residency.
 - If they live in California, run CA DROP before grinding public forms — **one DROP per person**, never a spouse on the same request.
 - Do not file for a roster person whose `consent_basis` is `unconfirmed`.
@@ -98,6 +99,11 @@ This playbook is built for **everyday people** (parents, families, non-technical
    - **Resume cue:** *"Reply 'done' (or paste a screenshot if anything looks confusing), and I will take right back over."*
 3. **Never stall the whole household on one manual task:** While waiting on the user for Site A, keep automating Sites B, C, and D (and other family members) in the same pass, then list the pending `WAITING ON YOU` items cleanly at the end.
 4. **Take back over immediately and reassure them you've got them:** The moment the user finishes their manual step (replies "done", clicks the link, enters the code, or sends a confirmation screenshot), **tell them reassuringly that you've got them and are back in control** (for example: *"You did great — I've got you from here and I'm back in control. Taking over the rest automatically now..."*), log the step immediately, and resume the next automated step (verify pass, reply check, next broker, or next family member) right away without making them ask.
+5. **Core rule — when the user gets stuck on ANYTHING, offer to fix it with you right there and take over everywhere you can:**
+   - **Never leave them wondering what to do next.** Every single message must end with one unmistakable next move — either what you are already taking over automatically right now, or one tiny plain-English click or reply.
+   - **Always offer agent-led fixing right away:** Anytime the user hits friction of any kind — onboarding, connecting email, a broken or confusing broker page, an error message, a Turnstile/CAPTCHA wall, a missing verification email, California DROP / Login.gov, a confusing broker reply, a local workspace/tool snag, or simply feeling unsure — proactively offer: *"Stuck or hit a snag? Tell me what happened (or paste the error or a screenshot) — I will troubleshoot and fix it right here with you, or take over another way so you never have to figure it out alone."*
+   - **Take over everywhere possible:** Before asking the human to wrestle with a dead end, check every free alternative you can run yourself — switch from a broken web form to a ready-to-send privacy email (`templates/erasure-request.md`), re-check connected mail or trigger a fresh verify link, repair local workspace or command issues directly on coding hosts, place the call on calling-capable hosts (such as Grok Bot), or co-pilot the screen one single click at a time.
+   - **Keep momentum:** If one broker truly hits a hard wall, log it cleanly, offer the workaround or skip option clearly, and immediately take over the remaining brokers and family members so the user always feels carried forward.
 
 | Need | If you have it | If you do not |
 | --- | --- | --- |
@@ -478,6 +484,8 @@ What each class means for the next step:
 | `acknowledged` | Wait for the response clock. An ack is not a deletion. |
 | `refused` | Appeal draft if that pack has an appeal, otherwise say so. Do not send it. |
 | `unknown` | Ask the user. |
+
+For every `Needs you` reply (`unknown`, `bounced`, `needs_id`, `use_form`, `needs_more_info`, `refused`), never drop the raw status and leave the user unsure what to do next: explain it in one plain sentence, immediately offer to fix it together or take over the safest free alternative you can handle yourself (such as drafting a privacy email, trying the official form, or walking through the broker's message together), and state the single clear next move.
 
 When `reply --filed` has no statute behind it (no pack, no attestation, or the law is not in effect), it prints `Operational reminder 14 calendar days after receipt, not a statutory deadline`. That 14-day nudge is separate from the 7-day site window used when filing (section 7): after that date `next` moves the case to Needs you (ask the user; no draft is prepared). Treat it as a reminder, not a legal clock.
 
