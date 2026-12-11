@@ -102,7 +102,16 @@ def human_delta(iso: str | None, now: datetime) -> str:
     return f"{n}{unit} overdue" if late else f"in {n}{unit}"
 
 
-_BARE_URL = re.compile(r"\bwww\.\S*|\b[\w-]+(?:\.[\w-]+)+/\S*", re.I)
+_SCHEME_URL = re.compile(
+    r"(?:^|(?<=[\s(\[{<\"'`|*_\\]))[a-zA-Z][a-zA-Z0-9+.-]*://\S*"
+    r"|(?<![\w:])//[\w.-]+(?::\d{1,5})?(?:[/?#]\S*)?",
+    re.I,
+)
+_BARE_URL = re.compile(
+    r"(?:^|(?<=[\s(\[{<\"'`|*_\\]))(?:www\.[^\s)\]}>\"']+"
+    r"|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:(?::\d{1,5})(?:[/?#]\S*|\b)|[/?#]\S*))",
+    re.I,
+)
 
 
 _SPACED_EMAIL_RE = re.compile(r"[\w.+-]+(?:\s*\.\s*[\w+-]+)*\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+")
@@ -118,22 +127,41 @@ _WORD_EMAIL_RE = re.compile(
 # A phone is 7+ digits in a run that only letters can break: any dash (en, em, U+2011, minus),
 # comma, colon, "~", "#", quote or space between the groups still counts, and so does "Tel9165550142".
 _PHONE_RE = re.compile(r"\+?\(?\d[\d\W_]{5,}\d")
-_DROP_ID_RE = re.compile(r"\bDROP[-_ ]?[A-Z0-9]{4,}\b", re.I)
+_DROP_ID_RE = re.compile(
+    r"\b(?:CA[-_ ]?)?DROP(?:[-_:#]+\s*|\s+|)(?=[A-Z0-9_-]{4,}\b)(?=[A-Z0-9_-]*\d)[A-Z0-9]+(?:[-_][A-Z0-9]+)*\b",
+    re.I,
+)
+_LEAD_JUNK_RE = re.compile(r"[\s\x00-\x1f\x7f-\x9f]*")
+_CLEAN_SCAN_LIMIT = 4096
 
 
-def _redact_contact(text: str) -> str:
-    """Drop email-shaped, DROP-ID, and phone-shaped runs (7+ digits) before any length cap."""
+def _redact_emails_and_drop(text: str) -> str:
+    """Drop email-shaped and DROP-ID runs before delimiter stripping splits underscores or brackets."""
     s = _WORD_EMAIL_RE.sub(" ", text)
     s = _SPACED_EMAIL_RE.sub(" ", s)
     s = _EMAIL_RE.sub(" ", s)
     s = _DROP_ID_RE.sub(" ", s)
     if "@" in s:  # leftover "name @" fragments
         s = " ".join(tok for tok in s.split() if "@" not in tok)
+    return s
+
+
+def _redact_contact(text: str) -> str:
+    """Drop email-shaped, DROP-ID, and phone-shaped runs (7+ digits) before any length cap."""
+    s = _redact_emails_and_drop(text)
     return _PHONE_RE.sub(lambda m: " " if sum(c.isdigit() for c in m.group()) >= 7 else m.group(), s)
 
 
+def _norm_needle(val: str) -> str:
+    s = unicodedata.normalize("NFKC", val)
+    s = "".join(ch if ch.isprintable() else " " for ch in s)
+    for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\", "\u00b7"):
+        s = s.replace(bad, " ")
+    return " ".join(s.split()).strip()
+
+
 def _known_pii_needles(report: dict[str, Any] | None) -> list[str]:
-    """Private strings from the roster that must never echo through untrusted broker names."""
+    """Private strings from the roster that must never echo through untrusted fields."""
     if not report:
         return []
     raw: list[str] = []
@@ -144,14 +172,17 @@ def _known_pii_needles(report: dict[str, Any] | None) -> list[str]:
         if isinstance(p.get("legal_name"), str):
             raw.append(p["legal_name"])
     for ident in report.get("identifiers") or []:
-        if ident.get("kind") in ("name", "alias", "address", "prior_address", "dob", "maid", "vin"):
+        if ident.get("kind") in (
+            "name", "alias", "address", "prior_address", "city",
+            "dob", "email", "phone", "maid", "vin", "keep_url", "other",
+        ):
             val = ident.get("value")
             if isinstance(val, str):
                 raw.append(val)
     needles: list[str] = []
     seen: set[str] = set()
     for val in raw:
-        tok = " ".join(val.split()).strip()
+        tok = _norm_needle(val)
         if len(tok) >= 4 and tok.lower() not in seen:
             seen.add(tok.lower())
             needles.append(tok)
@@ -171,15 +202,31 @@ def _known_pii_needles(report: dict[str, Any] | None) -> list[str]:
     return needles
 
 
-def _clean_for_report(text: Any, report: dict[str, Any] | None, limit: int | None = 40) -> str:
-    s = str(text or "")
-    for needle in _known_pii_needles(report):
+def _scrub_needles(text: str, needles: list[str]) -> tuple[str, bool]:
+    changed = False
+    s = text
+    for needle in needles:
         if needle.lower() in s.lower():
             s = re.sub(re.escape(needle), " ", s, flags=re.I)
-    out = clean(s, limit)
-    if s != str(text or "") and not out:
-        return "Unknown vendor"
-    return out
+            changed = True
+    return s, changed
+
+
+def _clean_for_report(
+    text: Any, report: dict[str, Any] | None, limit: int | None = 40, *, fallback: str = "Unknown vendor"
+) -> str:
+    needles = _known_pii_needles(report)
+    cleaned = clean(text, None)
+    if cleaned == "Unknown vendor":
+        return fallback
+    scrubbed = False
+    if needles and cleaned:
+        cleaned2, scrubbed = _scrub_needles(cleaned, needles)
+        if scrubbed:
+            cleaned = " ".join(cleaned2.split())
+    if scrubbed and not cleaned:
+        return fallback
+    return cleaned[:limit]
 
 
 _CLEAN_MAX_INPUT = 300  # every caller prints <= 48 chars; the redaction regexes are quadratic on huge input
@@ -188,16 +235,27 @@ _CLEAN_MAX_INPUT = 300  # every caller prints <= 48 chars; the redaction regexes
 def clean(text: Any, limit: int | None = 40) -> str:
     """Untrusted DB text -> single-line, no markdown/table/control characters.
 
-    Input is cut to _CLEAN_MAX_INPUT characters first. Scheme URLs and scheme-less
-    ``www.`` / ``host.tld/path`` strings are dropped; email- and phone-shaped runs are
-    redacted; ``limit=None`` keeps the full (input-capped) length (used for identity keys,
-    never display).
+    Leading whitespace/control padding is stripped and long whitespace collapsed
+    before cutting to _CLEAN_MAX_INPUT. Scheme URLs and scheme-less ``www.`` /
+    ``host.tld/path`` (and ``:port`` / ``?query`` / ``#fragment``) strings are
+    dropped; email-, DROP-ID-, and phone-shaped runs are redacted both before
+    and after delimiter stripping; ``limit=None`` keeps the full (input-capped)
+    length (used for identity keys, never display).
     """
-    s = unicodedata.normalize("NFKC", str(text or "")[:_CLEAN_MAX_INPUT])
-    s = re.sub(r"\b[a-zA-Z][\w+.-]*://\S*", " ", s)
-    s = _BARE_URL.sub(" ", s)
+    raw = str(text or "")
+    lead = _LEAD_JUNK_RE.match(raw)
+    if lead and lead.end():
+        raw = raw[lead.end():]
+    s = unicodedata.normalize("NFKC", raw[:_CLEAN_SCAN_LIMIT])
     s = "".join(ch if ch.isprintable() else " " for ch in s)
-    # Delimiters become spaces BEFORE redaction, so 916|555|0142 or 916_555_0142 is still a phone.
+    s = " ".join(s.split())[:_CLEAN_MAX_INPUT]
+    # Pass 1: drop scheme URLs, emails (preserving "_" in local/domain parts & "[at]" brackets),
+    # DROP IDs, and bare URLs before turning delimiters into spaces.
+    after_scheme = _SCHEME_URL.sub(" ", s)
+    after_em = _redact_emails_and_drop(after_scheme)
+    redacted_contact = after_em != after_scheme
+    s = _BARE_URL.sub(" ", after_em)
+    # Delimiters become spaces BEFORE phone pass, so 916|555|0142 or 916_555_0142 is still a phone.
     for bad in ("|", "`", "*", "_", "[", "]", "<", ">", "\\", "\u00b7"):
         s = s.replace(bad, " ")
     # "/" is a delimiter only when it hides a phone (916/555/0142); "Spokeo Inc./Acme" keeps it.
@@ -205,9 +263,12 @@ def clean(text: Any, limit: int | None = 40) -> str:
     probe = _redact_contact(spaced)
     if probe != spaced:
         s, redacted = spaced, probe
+        redacted_contact = True
     else:
         redacted = _redact_contact(s)
-    if redacted != s and not redacted.strip():
+        if redacted != s:
+            redacted_contact = True
+    if redacted_contact and not redacted.strip():
         return "Unknown vendor"
     s = redacted
     return " ".join(s.split())[:limit]
@@ -218,8 +279,13 @@ def person_label(person: dict[str, Any] | None, mode: str = "label") -> str:
         return "Report"
     rel = person.get("relationship") or "self"
     if mode == "initials":
-        parts = [p for p in str(person.get("legal_name", "")).split() if p]
-        return "".join(p[0].upper() for p in ([parts[0], parts[-1]] if len(parts) > 1 else parts[:1])) or RELATION_LABEL.get(rel, "Member")
+        parts = []
+        for tok in unicodedata.normalize("NFKC", str(person.get("legal_name", ""))).split():
+            ch = next((c for c in tok if c.isalnum()), "")
+            if ch:
+                parts.append(ch.upper())
+        chosen = [parts[0], parts[-1]] if len(parts) > 1 else parts[:1]
+        return "".join(chosen) or RELATION_LABEL.get(rel, "Member")
     return RELATION_LABEL.get(rel, "Household member")
 
 
@@ -371,10 +437,23 @@ def render_json(m: dict[str, Any]) -> str:
 
 def _clean_ts(value: Any, limit: int = 20) -> str:
     """Keep ISO timestamps intact (YYYY-MM-DD would otherwise look like an 8-digit phone to clean())."""
-    raw = "".join(ch if ch.isprintable() else " " for ch in str(value or "")[:40])
-    tok = " ".join(raw.split())[:limit]
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?", tok):
-        return tok
+    raw = "".join(ch if ch.isprintable() else " " for ch in str(value or "")[:64])
+    tok = " ".join(raw.split())
+    m = re.fullmatch(
+        r"(\d{4}-\d{2}-\d{2})(?:([T ])(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?",
+        tok,
+    )
+    if m:
+        if m.group(3):
+            sep = m.group(2)
+            tz = m.group(4) or ""
+            if tz in ("+00:00", "+0000", "-00:00", "-0000"):
+                tz = "Z"
+            full = f"{m.group(1)}{sep}{m.group(3)}{tz}"
+            if len(full) <= limit:
+                return full
+            return f"{m.group(1)}{sep}{m.group(3)}"[:limit]
+        return m.group(1)[:limit]
     return clean(value, limit)
 
 
@@ -383,8 +462,8 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     now = now or datetime.now(timezone.utc)
     s = report.get("settings", {})
     who = report.get("person") or {}
-    cadence = who.get("cadence_hours") or s.get("cadence_hours", "?")
-    anonymity = who.get("anonymity_mode") or s.get("anonymity_mode", "?")
+    cadence = clean(who.get("cadence_hours") or s.get("cadence_hours", "?"), 12) or "?"
+    anonymity = clean(who.get("anonymity_mode") or s.get("anonymity_mode", "?"), 16) or "?"
     lines = [
         f"RYD RECAP  ledger #{m['digest']}  as of {m['as_of_utc']}",
         f"people: {len(report['people'])}  | focus: {m['who']} | paused: {'yes' if m['paused'] else 'no'} | "
@@ -443,12 +522,18 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         od_cap = 2 if compact else 5
         lines.append(f"OVERDUE CLOCKS ({len(od)}):")
         for c in od[:od_cap]:
-            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}")
+            lines.append(
+                f"  clock#{c['id']} {_clean_for_report(c['kind'], report, 24, fallback='clock')} "
+                f"{_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}"
+            )
     up = [c for c in report.get("open_clocks", []) if not c.get("overdue")][: (2 if compact else 3)]
     if up:
         lines.append("NEXT DUE:")
         for c in up:
-            lines.append(f"  clock#{c['id']} {clean(c['kind'])} {_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}")
+            lines.append(
+                f"  clock#{c['id']} {_clean_for_report(c['kind'], report, 24, fallback='clock')} "
+                f"{_clean_for_report(c.get('broker') or '-', report)} {human_delta(c['due_at_utc'], now)}"
+            )
     blocked = [v for v in m["vendors"] if v["status"] in ("blocked", "leftover", "pending_verify")]
     if blocked:
         lines.append("NEEDS A HUMAN / RETRY: " + ", ".join(f"{v['vendor']} ({LABEL[v['status']].lower()})" for v in blocked[:6]))
@@ -466,7 +551,11 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
             if due_part == "-":
                 due_part = ""
             bits.append(" ".join(
-                part for part in (_clean_for_report(row.get("broker"), report, 24), clean(row.get("action"), 48), due_part) if part
+                part for part in (
+                    _clean_for_report(row.get("broker"), report, 24),
+                    _clean_for_report(row.get("action"), report, 48, fallback=""),
+                    due_part,
+                ) if part
             ))
         extra = len(rows) - 3
         line = f"  {label}: " + "; ".join(bits)
@@ -477,7 +566,12 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     lines.append("LAST EVENTS:")
     ev_cap = 2 if compact else 5
     for e in report["log"][:ev_cap]:
-        lines.append(f"  {_clean_ts(e.get('occurred_at_utc'), 20)} {clean(e.get('actor'), 12)} {clean(e.get('action'), 30)} {_clean_for_report(e.get('broker') or '-', report)}")
+        lines.append(
+            f"  {_clean_ts(e.get('occurred_at_utc'), 20)} "
+            f"{_clean_for_report(e.get('actor'), report, 12, fallback='actor')} "
+            f"{_clean_for_report(e.get('action'), report, 30, fallback='event')} "
+            f"{_clean_for_report(e.get('broker') or '-', report)}"
+        )
     if not report["log"]:
         lines.append("  (none)")
     lines += [
