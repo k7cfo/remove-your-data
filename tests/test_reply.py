@@ -428,10 +428,14 @@ class LoopTests(unittest.TestCase):
         colorado = ryd_reply.render_draft("regulator", {**row, "region": "CO", "pack_id": "us-universal"}, "basis")
         self.assertIn("- Colorado resident: the Colorado Privacy Act (C.R.S. 6-1-1301 et seq.). "
                       "Response clock 45 days (+45 days with notice).", colorado)
-        # Generic wording only when no pack is known.
+        # Generic wording only when no pack is known — never fabricate a 45-day state statute.
         georgia = ryd_reply.render_draft("regulator", {**row, "region": "GA"}, "basis")
-        self.assertIn("- Other US: the consumer privacy law of the person's state of residence, typically 45 days.",
-                      georgia)
+        self.assertIn(
+            "- Other US: any applicable state consumer privacy law or published privacy policy "
+            "(if your state has a statutory response clock, cite it here).",
+            georgia,
+        )
+        self.assertNotIn("typically 45 days", georgia)
 
     def test_business_day_opt_out_clock(self) -> None:
         expected = ryd_laws.compute_clocks(
