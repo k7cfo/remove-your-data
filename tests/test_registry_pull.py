@@ -23,6 +23,7 @@ registry_pull = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = registry_pull
 SPEC.loader.exec_module(registry_pull)
 DEFAULT_SCHEMES = registry_pull.ALLOWED_SCHEMES
+DEFAULT_ALLOW_PRIVATE = registry_pull.ALLOW_PRIVATE_HOSTS
 
 
 class RegistryTests(unittest.TestCase):
@@ -93,6 +94,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "ftp://127.0.0.1/registry.csv")
             self.end_headers()
+        elif self.path == "/redirect-loop":
+            self.send_response(302)
+            self.send_header("Location", "/redirect-loop")
+            self.end_headers()
         elif self.path == "/big":
             self.send_response(200)
             self.end_headers()
@@ -129,13 +134,74 @@ class FetchHardeningTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
-        # The tests talk to a local http server; production only allows https.
+        # The tests talk to a local http server; production only allows https on public IPs.
         patcher = mock.patch.object(registry_pull, "ALLOWED_SCHEMES", ("https", "http"))
         patcher.start()
         self.addCleanup(patcher.stop)
+        priv_patcher = mock.patch.object(registry_pull, "ALLOW_PRIVATE_HOSTS", True)
+        priv_patcher.start()
+        self.addCleanup(priv_patcher.stop)
 
     def test_default_scheme_policy_is_https_only(self) -> None:
         self.assertEqual(DEFAULT_SCHEMES, ("https",))
+        self.assertFalse(DEFAULT_ALLOW_PRIVATE)
+
+    def test_private_loopback_and_metadata_targets_refused_by_default(self) -> None:
+        with mock.patch.object(registry_pull, "ALLOW_PRIVATE_HOSTS", False):
+            for bad in (
+                "https://127.0.0.1/registry.csv",
+                "https://[::1]/registry.csv",
+                "https://[::ffff:127.0.0.1]/registry.csv",
+                "https://169.254.169.254/latest/meta-data/",
+                "https://10.0.0.1/registry.csv",
+                "https://100.64.0.1/registry.csv",
+                "https://192.168.1.1/registry.csv",
+                "https://localhost/registry.csv",
+                "https://user:pass@cppa.ca.gov/registry.csv",
+            ):
+                with self.subTest(url=bad), self.assertRaises(ValueError):
+                    registry_pull.fetch_csv(bad)
+            # DNS resolution to private IP must also be rejected.
+            fake_info = [(2, 1, 6, "", ("169.254.169.254", 443))]
+            with mock.patch.object(registry_pull.socket, "getaddrinfo", return_value=fake_info):
+                with self.assertRaises(ValueError):
+                    registry_pull.fetch_csv("https://rebind.example/registry.csv")
+            # Redirects to metadata/private targets must be refused by _SafeRedirects.
+            handler = registry_pull._SafeRedirects(time.monotonic() + 10.0, 10.0)
+            req = registry_pull.urllib.request.Request("https://cppa.ca.gov/registry.csv")
+            with self.assertRaises(urllib.error.URLError):
+                handler.redirect_request(req, None, 302, "Found", {}, "https://169.254.169.254/latest/meta-data/")
+
+    def test_redirect_loop_capped(self) -> None:
+        with self.assertRaises(urllib.error.HTTPError):
+            registry_pull.fetch_csv(self.base + "/redirect-loop", deadline_s=5)
+
+    def test_invalid_deadline_refused(self) -> None:
+        for bad in (0, -1, float("nan"), float("inf")):
+            with self.subTest(deadline=bad), self.assertRaises(ValueError):
+                registry_pull.fetch_csv(self.base + "/ok", deadline_s=bad)
+
+    def test_empty_primary_falls_back_to_local_fallback_and_handles_latin1(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            empty = Path(tmp) / "empty.csv"
+            empty.write_text("Name,Website\n", encoding="utf-8")
+            good = Path(tmp) / "good.csv"
+            good.write_bytes(b"Name,Website\nCaf\xe9,https://fallback.example/\n")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = registry_pull.main(["--csv", str(empty), "--fallback", str(good)])
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("fallback.example", out.getvalue())
+
+    def test_local_directory_and_oversized_file_refused(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            with self.assertRaises(ValueError):
+                registry_pull.read_local_csv(Path(tmp))
+            big = Path(tmp) / "big.csv"
+            big.write_bytes(b"a" * 200)
+            with mock.patch.object(registry_pull, "MAX_BYTES", 100):
+                with self.assertRaises(ValueError):
+                    registry_pull.read_local_csv(big)
 
     def test_plain_http_refused_without_the_test_override(self) -> None:
         with mock.patch.object(registry_pull, "ALLOWED_SCHEMES", ("https",)):
@@ -250,6 +316,23 @@ class CsvHardeningTests(unittest.TestCase):
     def test_printable_host(self) -> None:
         self.assertEqual(registry_pull.printable_host("a-b.example"), "a-b.example")
         self.assertEqual(registry_pull.printable_host("a\nb.example"), "")
+
+    def test_host_validation_duplicate_headers_and_word_boundaries(self) -> None:
+        for bad in ("foo-.com", "a.-b.com", "a.xn---", "privacy.html", "schema.sql"):
+            self.assertEqual(registry_pull.host_of(bad), "", bad)
+        self.assertEqual(registry_pull.host_of("https://www.co.uk"), "www.co.uk")
+        self.assertEqual(registry_pull.host_of("https://www.com"), "www.com")
+        dup = "Name,Website,Website\nOne,https://first.example,https://second.example\n"
+        self.assertEqual(registry_pull.hosts_from_csv(dup), {"first.example", "second.example"})
+        false_cols = "Company,Composite Notes,Ghost Field\nOne,foo.example,bar.example\n"
+        self.assertEqual(registry_pull.hosts_from_csv(false_cols), set())
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            doc = Path(tmp) / "doc.md"
+            doc.write_text("Check münchen.de and example.xn--p1ai and example.рф and schema.sql\n", encoding="utf-8")
+            got = registry_pull.hosts_in_text(doc)
+            self.assertIn("xn--mnchen-3ya.de", got)
+            self.assertIn("example.xn--p1ai", got)
+            self.assertNotIn("schema.sql", got)
 
 
 if __name__ == "__main__":
