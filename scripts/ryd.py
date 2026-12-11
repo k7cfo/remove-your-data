@@ -530,6 +530,8 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
 
 
 def init_workspace(workspace: Path) -> Path:
+    if workspace.is_symlink():
+        raise ValueError("Workspace must not be a symlink.")
     resolved = workspace.resolve()
     if resolved == REPO or REPO in resolved.parents:
         raise ValueError("Workspace must be outside this git clone.")
@@ -550,18 +552,37 @@ def init_workspace(workspace: Path) -> Path:
               "consider chmod 700", file=sys.stderr)
     for name in ("evidence", "exports"):
         sub = workspace / name
+        if sub.is_symlink():
+            raise ValueError(f"Workspace subdirectory must not be a symlink: {sub}")
+        sub_resolved = sub.resolve()
+        if sub_resolved == REPO or REPO in sub_resolved.parents or resolved not in sub_resolved.parents:
+            raise ValueError(f"Workspace subdirectory escapes workspace: {sub}")
         fresh = not sub.exists()
         sub.mkdir(exist_ok=True)
         if (created or owned) and (fresh or not any(sub.iterdir())):
             os.chmod(sub, stat.S_IRWXU)
     db = workspace / "takedown.db"
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        entry = workspace / f"takedown.db{suffix}"
+        if entry.is_symlink():
+            raise ValueError(f"Workspace ledger path must not be a symlink: {entry}")
+        entry_resolved = entry.resolve()
+        if entry_resolved == REPO or REPO in entry_resolved.parents:
+            raise ValueError(f"Workspace ledger must be outside this git clone: {entry}")
     if not db.exists():
         # Private before the first write so SQLite's -wal/-shm sidecars inherit a safe mode.
-        os.close(os.open(db, os.O_WRONLY | os.O_CREAT, 0o600))
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        os.close(os.open(db, flags, 0o600))
+    else:
+        os.chmod(db, stat.S_IRUSR | stat.S_IWUSR)
     with closing(sqlite3.connect(db)) as con:
         con.row_factory = sqlite3.Row
         migrate(con)
     os.chmod(db, stat.S_IRUSR | stat.S_IWUSR)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = workspace / f"takedown.db{suffix}"
+        if sidecar.exists() and not sidecar.is_symlink():
+            os.chmod(sidecar, stat.S_IRUSR | stat.S_IWUSR)
     return db
 
 
@@ -1201,19 +1222,25 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
             print("# anonymity_mode=max: not sending names to SerpApi (pass --allow-max "
                   "only if the person said yes)", file=sys.stderr)
             return 0
+        people = list_people(con)
+        primary = next((p for p in people if p.get("relationship") == "self"), None)
+        if primary is None or not primary.get("intake_complete", 0):
+            print("# serp-check: primary intake is not finished yet; run intake-complete first",
+                  file=sys.stderr)
+            return 1
         engines = serpapi_engines(args.engines)
         api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
         budget = SerpBudget(args.workspace / SERPAPI_USAGE_FILE, serpapi_monthly_cap(),
                             remote_left=serpapi_account_left(api_key))
         print(f"# serpapi budget: {budget.left} left this month (cap {budget.cap}, "
               f"used {budget.used})", file=sys.stderr)
-        for person in list_people(con):
+        for person in people:
             if args.person_id and person["id"] != args.person_id:
                 continue
             if not search_eligible(person):
                 continue
             if person.get("anonymity_mode") == "max" and not args.allow_max:
-                print(f"# skip {person['legal_name']} (anonymity_mode=max: not sending "
+                print(f"# skip person #{person['id']} (anonymity_mode=max: not sending "
                       "names to SerpApi; pass --allow-max only if they said yes)", file=sys.stderr)
                 continue
             for row in serpapi_check(list_idents(con, person["id"]), engines, api_key=api_key, budget=budget):
@@ -1418,13 +1445,21 @@ def load_report(
     settings = get_settings(con)
     today = local_today()
     household = _household_summary(con, people, pid, now, today)
+    primary = next((p for p in people if p.get("relationship") == "self"), None)
+    primary_ready = bool(primary and primary.get("intake_complete", 0))
+    empty_queue = {
+        "as_of": today.isoformat(),
+        "counts": {"needs_you": 0, "waiting": 0, "overdue": 0, "gone": 0},
+        "groups": {"needs_you": [], "waiting": [], "overdue": [], "gone": []},
+        "items": [],
+    }
     return {
         "generated_at": utc_iso(now),
         "person": person,
         "people": people,
         "household": household,
         "identifiers": idents,
-        "pack": scan_pack(idents) if person and search_eligible(person) else [],
+        "pack": scan_pack(idents) if primary_ready and person and search_eligible(person) else [],
         "settings": settings,
         "counts": counts,
         "total": total,
@@ -1439,7 +1474,7 @@ def load_report(
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": unhandled_mail,
         # The person's calendar day, the same one `next` plans with, not the UTC date.
-        "queue": _safe_queue(con, pid, today),
+        "queue": _safe_queue(con, pid, today) if pid is not None else empty_queue,
         "sample": bool(
             (con.execute("SELECT value FROM config WHERE key = 'sample'").fetchone() or [None])[0]
             not in (None, "0", "")
@@ -2378,6 +2413,8 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         ).fetchone()
         if not rel:
             raise ValueError(f"No such person {pid}.")
+        if rel["relationship"] == "self" and consent != "self":
+            raise ValueError("Primary subject consent must remain 'self'.")
         if rel["relationship"] != "self" and consent == "self":
             raise ValueError("Only the primary subject uses self-consent. Use authorized agent or parent of minor.")
         if rel["relationship"] != "self":
@@ -2453,7 +2490,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
     if current_consent and current_consent not in consent_choices:
         consent_choices.append(current_consent)
     consent_opts = "".join(
-        f'<option value="{c}"{" selected" if current_consent == c else ""}>{c.replace("_", " ")}</option>'
+        f'<option value="{escape(c)}"{" selected" if current_consent == c else ""}>{escape(c.replace("_", " "))}</option>'
         for c in consent_choices
     )
     if person:
@@ -2799,6 +2836,8 @@ def check_out_path(out: Path, workspace: Path) -> None:
         raise ValueError(f"--out is a directory: {out}")
     db = workspace / "takedown.db"
     target = out.resolve()
+    if target == REPO or REPO in target.parents:
+        raise ValueError(f"--out must be outside this git clone: {out}")
     for suffix in ("", "-wal", "-shm", "-journal"):
         guarded = db.parent.resolve() / (db.name + suffix)
         same = target == guarded
@@ -2830,6 +2869,9 @@ def trusted_post_origin(handler: BaseHTTPRequestHandler) -> bool:
     must name the same origin as the request Host. Non-browser clients that omit both
     Origin and Referer remain supported for local automation.
     """
+    fetch_site = (handler.headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if fetch_site == "cross-site":
+        return False
     origin = (handler.headers.get("Origin") or "").strip()
     if not origin:
         referer = (handler.headers.get("Referer") or "").strip()
@@ -2937,7 +2979,11 @@ class Handler(BaseHTTPRequestHandler):
         if not trusted_request_host(self):
             self._send(403, b"untrusted Host header\n", "text/plain; charset=utf-8")
             return
-        parsed = urlparse(self.path)
+        try:
+            parsed = urlparse(self.path)
+        except ValueError:
+            self._send(400, b"bad request\n", "text/plain; charset=utf-8")
+            return
         path = parsed.path
         qs = parse_qs(parsed.query)
         hero = (qs.get("hero") or ["0"])[0] in ("1", "true", "yes")
@@ -2955,6 +3001,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         except sqlite3.Error as exc:
             self._database_error(exc)
+            return
+        if self.allow_remote_preview and self.client_address[0] not in ("127.0.0.1", "::1") and not report.get("sample"):
+            self._send(403, b"database is not synthetic demo data\n", "text/plain; charset=utf-8")
             return
         if path in ("/", "/index.html"):
             html = render_html(report, live=True, hero=hero)
@@ -2998,8 +3047,15 @@ class Handler(BaseHTTPRequestHandler):
         if not trusted_post_origin(self):
             self._send(403, b"cross-origin POST refused\n", "text/plain; charset=utf-8")
             return
-        parsed = urlparse(self.path)
+        try:
+            parsed = urlparse(self.path)
+        except ValueError:
+            self._send(400, b"bad request\n", "text/plain; charset=utf-8")
+            return
         path = parsed.path
+        if self.allow_remote_preview and path == "/roster":
+            self._send(403, b"remote preview cannot edit roster\n", "text/plain; charset=utf-8")
+            return
         try:
             fields = read_post(self)
         except ValueError as exc:
@@ -3011,8 +3067,12 @@ class Handler(BaseHTTPRequestHandler):
                 with connect(self.db_path, readonly=False) as con:
                     apply_settings(con, fields)
                     con.commit()
-            except (ValueError, sqlite3.Error) as exc:
+            except ValueError as exc:
                 self._redirect("/settings?err=" + quote(str(exc)))
+                return
+            except (sqlite3.Error, FileNotFoundError) as exc:
+                sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
+                self._redirect("/settings?err=" + quote("Database error."))
                 return
             self._redirect("/settings?ok=" + quote("Saved."))
             return
@@ -3023,8 +3083,12 @@ class Handler(BaseHTTPRequestHandler):
             with connect(self.db_path, readonly=False) as con:
                 dest = apply_roster_post(con, fields)
                 con.commit()
-        except (ValueError, sqlite3.Error) as exc:
+        except ValueError as exc:
             self._redirect("/roster?err=" + quote(str(exc)))
+            return
+        except (sqlite3.Error, FileNotFoundError) as exc:
+            sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
+            self._redirect("/roster?err=" + quote("Database error."))
             return
         self._redirect(dest)
 
@@ -3039,7 +3103,7 @@ class ThreadingHTTPServerV6(ThreadingHTTPServer):
 
 def serve(db: Path, host: str, port: int, *, allow_preview: bool = False) -> None:
     loopback = host in ("127.0.0.1", "localhost", "::1")
-    remote_preview = allow_preview and preview_mode()
+    remote_preview = allow_preview and preview_mode() and not loopback
     if not loopback and not remote_preview:
         print(
             "Refusing to bind a PII dashboard off loopback. Use 127.0.0.1.",
