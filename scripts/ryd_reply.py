@@ -615,6 +615,8 @@ def classify(text: str) -> dict[str, Any]:
     hits: list[tuple[str, str]] = []
     for cls, phrases in RULES:
         for phrase in phrases:
+            if phrase not in low:
+                continue
             if any(
                 _hit_ok(cls, low, m.start(), m.end(), phrase, sent_index)
                 for m in _phrase_rx(phrase).finditer(low)
@@ -629,7 +631,7 @@ def classify(text: str) -> dict[str, Any]:
         }
     winner = hits[0][0]
     id_shares_removal = False
-    if winner == "needs_id":
+    if winner == "needs_id" and any(cls == "removed" for cls, _ in hits):
         spans: dict[str, set[tuple[int, int]]] = {"needs_id": set(), "removed": set()}
         for cls, phrase in hits:
             if cls in spans:

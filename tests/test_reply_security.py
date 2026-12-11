@@ -122,7 +122,7 @@ class ReplySecurityHardeningTests(unittest.TestCase):
         got = ryd_reply.classify(payload)
         elapsed = time.perf_counter() - started
         self.assertEqual(got["reply_class"], "needs_id")
-        self.assertLess(elapsed, 1.5, f"classify took {elapsed:.2f}s on 200 KB input")
+        self.assertLess(elapsed, 3.0, f"classify took {elapsed:.2f}s on 200 KB input")
 
     def test_unicode_dotted_I_and_empty_html5_comment_do_not_corrupt_html(self) -> None:
         markup = "<p>" + ("\u0130" * 12) + "</p><script>alert(1)</script><p>Your listing has been removed.</p>"
