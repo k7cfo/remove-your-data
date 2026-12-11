@@ -29,7 +29,7 @@ Requests already made (dates UTC + local, from the legal log):
 Legal basis (keep the lines that apply, delete the rest):
 - California resident: CCPA/CPRA deletion and, if they are a data broker,
   the Delete Act / DROP. Typical deletion clock 45 days (+45 with notice).
-- Other US: the consumer privacy law of [state], typically 45 days.
+- Other US: any applicable state consumer privacy law or published privacy policy (if your state has a statutory response clock, cite it here).
 - EU/EEA: GDPR Article 17. One month, extendable to three with notice.
 - UK: UK GDPR right to erasure. Same one-month pattern.
 - Elsewhere: their published privacy policy and any applicable local law.
