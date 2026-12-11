@@ -484,11 +484,76 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len({ln.index(LABEL) for ln in lines for LABEL in ("GONE", "FILED") if LABEL in ln}), 1)
 
     def test_scheme_less_url_is_not_shown_as_a_vendor(self) -> None:
-        for raw in ("www.spokeo.com/john-smith/123", "spokeo.com/john-smith/123"):
-            self.assertEqual(rr.clean(raw), "")
+        for raw in (
+            "www.spokeo.com/john-smith/123",
+            "spokeo.com/john-smith/123",
+            "_https://spokeo.com:443/Jane-Doe",
+            "_https://spokeo.com?user=jdoe",
+            "spokeo.com:443/Jane-Doe",
+            "spokeo.com?id=12345",
+            "spokeo.com#JaneDoe",
+            "_www.spokeo.com",
+            "//spokeo.com:8080/Jane-Doe",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(rr.clean(raw), "")
         m = self.model({"found": 1}, (("www.spokeo.com/john-smith/123", "found"),))
         self.assertEqual(m["vendors"][0]["vendor"], "Unknown vendor")
         self.assertEqual(rr.clean("Spokeo Inc./Acme"), "Spokeo Inc./Acme")
+        self.assertEqual(rr.clean("Arrests.org"), "Arrests.org")
+
+    def test_redaction_hardening_against_delimiters_padding_drop_ids_and_recap_fields(self) -> None:
+        rep = {
+            "person": {"id": 1, "legal_name": "Jane Doe", "relationship": "self", "intake_complete": 1},
+            "people": [{"id": 1, "legal_name": "Jane Doe", "relationship": "self"}],
+            "identifiers": [
+                {"person_id": 1, "kind": "name", "value": "Jane Doe"},
+                {"person_id": 1, "kind": "address", "value": "742 Evergreen Terrace, Springfield, IL 62704"},
+                {"person_id": 1, "kind": "city", "value": "Springfield"},
+            ],
+            "listings": [], "open_clocks": [], "log": [], "counts": {},
+            "settings": {"cadence_hours": "168\x1b[31m\nINJECT", "anonymity_mode": "dedicated\nEVIL"},
+        }
+        for obfuscated in (
+            "Jane_Doe", "Jane|Doe", "Jane  Doe", "Jane\nDoe", "Jane\x00Doe",
+            "\uff2a\uff41\uff4e\uff45 \uff24\uff4f\uff45",
+            "742_Evergreen_Terrace", "742  Evergreen  Terrace", "Springfield",
+        ):
+            with self.subTest(obfuscated=obfuscated):
+                self.assertEqual(rr._clean_for_report(obfuscated, rep), "Unknown vendor")
+        for email_like in (
+            "jane_doe@example.com", "first_middle_last@gmail.com", "jane@my_broker.com",
+            "jane_smith@sub_domain.example.com", "jane[at]my_corp.com",
+        ):
+            with self.subTest(email_like=email_like):
+                self.assertEqual(rr.clean(email_like), "Unknown vendor")
+        for drop_id in (
+            "DROP-1234-5678", "DROP_1234_5678", "DROP-AB-1234",
+            "DROP: 123456", "DROP#123456", "DROP--123456", "CADROP123456",
+        ):
+            with self.subTest(drop_id=drop_id):
+                self.assertEqual(rr.clean(drop_id), "Unknown vendor")
+        self.assertEqual(rr.clean("CA DROP pending"), "CA DROP pending")
+        for padded in (
+            " " * 294 + "555-0142",
+            "\x00" * 500 + "916-555-0142",
+            " " * 288 + "jane at example dot com",
+            " " * 292 + "DROP-123456",
+        ):
+            with self.subTest(padded=padded[:20]):
+                self.assertEqual(rr.clean(padded), "Unknown vendor")
+        self.assertEqual(rr.clean(" " * 289 + "example.com/jane-doe"), "")
+        self.assertEqual(rr._clean_ts("2026-12-11T18:36:04.123Z", 20), "2026-12-11T18:36:04Z")
+        self.assertEqual(rr._clean_ts("2026-12-11T18:36:04+00:00", 20), "2026-12-11T18:36:04Z")
+        self.assertEqual(rr._clean_ts("2026-12-11 18:36:04+00:00", 20), "2026-12-11 18:36:04Z")
+        self.assertEqual(rr._clean_ts("2026-12-11T18:36:04-05:00", 20), "2026-12-11T18:36:04")
+        self.assertEqual(rr.person_label({"legal_name": "\x1bJane \x07Doe", "relationship": "self"}, mode="initials"), "JD")
+        self.assertEqual(rr.person_label({"legal_name": "|Jane Doe", "relationship": "self"}, mode="initials"), "JD")
+        m = rr.card_model(rep, now=self.NOW)
+        recap = rr.render_recap(rep, m, now=self.NOW)
+        self.assertNotIn("\x1b", recap)
+        self.assertNotIn("\nINJECT", recap)
+        self.assertNotIn("\nEVIL", recap)
 
 
 if __name__ == "__main__":
