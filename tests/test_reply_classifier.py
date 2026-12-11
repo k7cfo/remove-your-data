@@ -221,5 +221,100 @@ class RegressionFromTighteningTests(unittest.TestCase):
         self.assertEqual(ryd_reply.status_for(got), "claimed_removed")
 
 
+class AuditClassifierAndQuoteTests(unittest.TestCase):
+    def test_crlf_quotes_bottom_posted_eml_html_blockquotes_and_short_plain_html(self) -> None:
+        # 1. CRLF quoted replies must still strip the original message.
+        crlf = (
+            "Thanks for the note.\r\n\r\n"
+            "-----Original Message-----\r\n"
+            "Your listing has been removed.\r\n"
+        )
+        self.assertEqual(cls(crlf), "unknown")
+        crlf_wrote = (
+            "Thanks for the note.\r\n\r\n"
+            "On Mon, Jan 5 2026, Sam <sam@example.com> wrote:\r\n"
+            "Your listing has been removed.\r\n"
+        )
+        self.assertEqual(cls(crlf_wrote), "unknown")
+
+        # 2. Bottom-posted .eml reply keeps the broker's reply below Subject: + On...wrote:.
+        eml_bottom = (
+            b"From: Broker <support@example.com>\n"
+            b"Subject: Re: Opt-out\n\n"
+            b"On Mon, Jan 5 2026, Sam <sam@example.com> wrote:\n"
+            b"> Please delete my record.\n\n"
+            b"Your listing has been removed.\n"
+        )
+        text, _ = ryd_reply.parse_eml(eml_bottom)
+        self.assertEqual(cls(text), "removed")
+
+        # 3. HTML <blockquote> quoted thread is stripped while visible reply survives.
+        html_quote = (
+            b"From: Broker <support@example.com>\n"
+            b"Subject: Update\n"
+            b"Content-Type: text/html; charset=utf-8\n\n"
+            b"<p>We have received your request.</p>"
+            b"<div class='gmail_quote'>On Mon, Jan 5, Sam wrote:"
+            b"<blockquote>Your listing has been removed.</blockquote></div>"
+        )
+        text2, _ = ryd_reply.parse_eml(html_quote)
+        self.assertEqual(cls(text2), "acknowledged")
+
+        # 4. Short text/plain with quoted marker does not chop off appended HTML body.
+        multi = (
+            b"From: Broker <support@example.com>\n"
+            b"Subject: Update\n"
+            b"MIME-Version: 1.0\n"
+            b"Content-Type: multipart/alternative; boundary=BND\n\n"
+            b"--BND\nContent-Type: text/plain; charset=utf-8\n\n"
+            b"See message below.\nOn Mon, Jan 5, Sam wrote:\n> old text\n"
+            b"--BND\nContent-Type: text/html; charset=utf-8\n\n"
+            b"<p>Your profile has been removed.</p>\n--BND--\n"
+        )
+        text3, _ = ryd_reply.parse_eml(multi)
+        self.assertEqual(cls(text3), "removed")
+
+    def test_high_impact_classifier_edge_cases(self) -> None:
+        cases = (
+            # Bounce no longer hijacks no_record.
+            ("The profile you referenced does not exist in our database.", "no_record"),
+            ("550 5.1.1 The email account that you tried to reach does not exist.", "bounced"),
+            # Soft refusal disclaimers/redirects do not hijack removed / verify / use_form / needs_more_info.
+            ("Your profile has been removed from our site. Please note we cannot remove cached copies from Google.", "removed"),
+            ("We cannot remove your listing until you click the confirmation link to verify your email.", "verify_link"),
+            ("We cannot delete records via email. Please use our online opt-out form.", "use_form"),
+            ("We are unable to remove your profile without more details. Please provide your city.", "needs_more_info"),
+            # Real needs_id demands survive earlier unrelated negation and Subject: Do not reply.
+            ("We could not verify your identity from your email alone, so please send a government ID.", "needs_id"),
+            ("We will not process your request without a photo ID.", "needs_id"),
+            ("Subject: Do not reply\nPlease send a government ID to verify your request.", "needs_id"),
+            # Real use_form directives survive received/inquiry preamble.
+            ("We received your email, however please complete our online opt-out form.", "use_form"),
+            ("Subject: We received your inquiry\nPlease use our opt-out form at https://example.com/optout.", "use_form"),
+            # Conditional / queue removal false positives blocked.
+            ("Before your listing is removed, please verify your email.", "verify_link"),
+            ("We received your request. After your profile has been removed, Google may cache it for 30 days.", "acknowledged"),
+            ("We received your request. You will receive an email stating your opt-out is complete.", "acknowledged"),
+            ("If our privacy compliance team is able to verify the residency claim you submitted, your profile has been removed.", "unknown"),
+            ("Your request has been removed from our queue because we need additional information.", "needs_more_info"),
+            # Common legitimate removal wording recognized.
+            ("We have suppressed your record and opted you out of all listings.", "removed"),
+            ("We've removed your profile and your deletion is complete.", "removed"),
+        )
+        for text, want in cases:
+            with self.subTest(want=want, text=text):
+                self.assertEqual(cls(text), want)
+
+        # HTML heading + paragraph boundary prevents "If you" in <p> from killing <h1> removal claim.
+        html_heading = (
+            b"From: Broker <support@example.com>\n"
+            b"Subject: Confirmed\n"
+            b"Content-Type: text/html; charset=utf-8\n\n"
+            b"<h1>Your profile has been removed</h1><p>If you need further help, contact support.</p>"
+        )
+        htext, _ = ryd_reply.parse_eml(html_heading)
+        self.assertEqual(cls(htext), "removed")
+
+
 if __name__ == "__main__":
     unittest.main()
