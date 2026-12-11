@@ -14,7 +14,7 @@ import json
 import re
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -64,6 +64,8 @@ TOP_KEYS = (
 DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 VERSION_RE = re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:\.[0-9]+)?")
+TEMPLATE_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+PACK_ID_RE = re.compile(r"us-(?:[a-z]{2}(?:-[a-z0-9]+)?|universal)")
 ATTESTATIONS = ("residency",)
 TERRITORIES = {"PR": "Puerto Rico", "GU": "Guam", "VI": "U.S. Virgin Islands",
                "AS": "American Samoa", "MP": "Northern Mariana Islands"}
@@ -81,7 +83,7 @@ APPEAL_KEYS = frozenset({
     "controller", "state", "law_name", "citation", "received_on", "timing_block", "sender_block",
     "name", "reply_to", "resident_line", "subject_request", "body_request", "appeal_verb",
 })
-ACK_RIGHTS = ("access", "correct", "delete")
+ACK_RIGHTS = ("access", "correct", "delete", "portability")
 
 RIGHT_LINES = {
     "access": "- Confirm whether you process my personal data, and give me access to it.",
@@ -120,7 +122,7 @@ DATE_MAX = date(2100, 12, 31)
 
 
 def parse_date(value: str | date) -> date:
-    if isinstance(value, date):
+    if isinstance(value, date) and not isinstance(value, datetime):
         d = value
     elif not isinstance(value, str) or not DATE_RE.fullmatch(value):
         raise LawError(f"expected YYYY-MM-DD, got {value!r}")
@@ -233,6 +235,20 @@ def load_packs(packs_dir: Path = PACKS_DIR) -> dict[str, dict[str, Any]]:
     return packs
 
 
+def _safe_template_path(tid: Any, templates_dir: Path) -> Path:
+    """Resolve a template id strictly inside templates_dir (no traversal or symlinks)."""
+    if not isinstance(tid, str) or not TEMPLATE_ID_RE.fullmatch(tid):
+        raise LawError(f"invalid template id: {tid!r}")
+    base = templates_dir.resolve()
+    candidate = templates_dir / f"{tid}.txt"
+    if candidate.is_symlink():
+        raise LawError(f"template must not be a symlink: {tid!r}")
+    resolved = candidate.resolve()
+    if resolved.parent != base:
+        raise LawError(f"template escapes templates dir: {tid!r}")
+    return resolved
+
+
 def _clock_errors(name: str, clk: Any, source_ids: set[str]) -> list[str]:
     errs: list[str] = []
     if not isinstance(clk, dict):
@@ -242,10 +258,13 @@ def _clock_errors(name: str, clk: Any, source_ids: set[str]) -> list[str]:
         errs.append(f"clocks.{name}.days must be an integer 1-366")
     if clk.get("day_type") not in DAY_TYPES:
         errs.append(f"clocks.{name}.day_type must be one of {DAY_TYPES}")
-    if clk.get("source") not in source_ids:
+    src = clk.get("source")
+    if not isinstance(src, str) or src not in source_ids:
         errs.append(f"clocks.{name}.source must name a source id")
-    if not clk.get("cite"):
+    if not isinstance(clk.get("cite"), str) or not clk["cite"].strip():
         errs.append(f"clocks.{name}.cite is required")
+    if "notice_within_initial_period" in clk and not isinstance(clk["notice_within_initial_period"], bool):
+        errs.append(f"clocks.{name}.notice_within_initial_period must be bool")
     return errs
 
 
@@ -261,10 +280,11 @@ def validate_pack(pack: Any, filename: str | None = None,
     extra = sorted(set(pack) - set(TOP_KEYS))
     if extra:
         errs.append(f"unknown keys: {', '.join(extra)}")
-    if pack["schema_version"] != SCHEMA_VERSION:
+    sv = pack["schema_version"]
+    if type(sv) is not int or sv != SCHEMA_VERSION:
         errs.append(f"schema_version must be {SCHEMA_VERSION}")
     pid = pack["pack_id"]
-    if not isinstance(pid, str) or not re.match(r"^us-(?:[a-z]{2}(?:-[a-z0-9]+)?|universal)$", pid):
+    if not isinstance(pid, str) or not PACK_ID_RE.fullmatch(pid):
         errs.append("pack_id must look like us-xx, us-xx-<suffix> (a replacing law) or us-universal")
     if filename and Path(filename).stem != pid:
         errs.append(f"file name {filename} does not match pack_id {pid}")
@@ -272,7 +292,11 @@ def validate_pack(pack: Any, filename: str | None = None,
         errs.append("pack_version must be YYYY.MM.DD[.n]")
     if pack["status"] not in STATUSES:
         errs.append(f"status must be one of {STATUSES}")
-    if pack["status"] == "superseded" and not pack["superseded_by"]:
+    for link_key in ("supersedes", "superseded_by"):
+        lv = pack[link_key]
+        if lv is not None and (not isinstance(lv, str) or not lv.strip()):
+            errs.append(f"{link_key} must be a non-empty string or null")
+    if pack["status"] == "superseded" and (not isinstance(pack["superseded_by"], str) or not pack["superseded_by"].strip()):
         errs.append("superseded pack must name superseded_by")
     verified = _date_or_none(pack["verified_on"])
     review = _date_or_none(pack["review_by"])
@@ -290,7 +314,7 @@ def validate_pack(pack: Any, filename: str | None = None,
     elif universal:
         if jur.get("region") != "*":
             errs.append("universal pack region must be *")
-    elif jur.get("region") not in US_REGIONS or pid.split("-")[1] != str(jur.get("region")).lower():
+    elif not isinstance(jur.get("region"), str) or jur["region"] not in US_REGIONS or pid.split("-")[1] != jur["region"].lower():
         errs.append("jurisdiction.region must be a US state code matching pack_id")
     rev = pack["reviewer"]
     if (not isinstance(rev, dict) or not str(rev.get("handle") or "").strip()
@@ -322,12 +346,18 @@ def validate_pack(pack: Any, filename: str | None = None,
             errs.append(f"sources[{i}] must be an object")
             continue
         sid = s.get("id")
-        if not sid or sid in source_ids:
+        if not isinstance(sid, str) or not sid.strip() or sid in source_ids:
             errs.append(f"sources[{i}].id missing or duplicate")
-        source_ids.add(str(sid))
-        raw_url = str(s.get("url", ""))
-        if not raw_url.startswith("https://") or not urlsplit(raw_url).netloc \
-                or any(c.isspace() for c in raw_url):
+        else:
+            source_ids.add(sid)
+        raw_url = s.get("url")
+        url_ok = False
+        if isinstance(raw_url, str) and raw_url.startswith("https://") and not any(c.isspace() for c in raw_url):
+            try:
+                url_ok = bool(urlsplit(raw_url).netloc)
+            except ValueError:
+                url_ok = False
+        if not url_ok:
             errs.append(f"sources[{i}].url must be an https URL with a host")
         checked = _date_or_none(s.get("checked_on"))
         if checked is None:
@@ -336,7 +366,7 @@ def validate_pack(pack: Any, filename: str | None = None,
             errs.append(f"sources[{i}].checked_on must not be after verified_on")
         if not isinstance(s.get("sha256"), str) or not SHA_RE.fullmatch(s["sha256"]):
             errs.append(f"sources[{i}].sha256 must be 64 lowercase hex")
-        if not s.get("title"):
+        if not isinstance(s.get("title"), str) or not s["title"].strip():
             errs.append(f"sources[{i}].title is required")
         sup = s.get("supports")
         if not isinstance(sup, list) or not all(isinstance(x, str) and x for x in sup):
@@ -347,9 +377,13 @@ def validate_pack(pack: Any, filename: str | None = None,
     app = pack["applicability"]
     if not isinstance(app, dict) or not isinstance(app.get("narrow"), bool) or not app.get("summary"):
         errs.append("applicability needs summary and narrow (bool)")
-    elif (not isinstance(app.get("attestations_required"), list)
-          or any(a not in ATTESTATIONS for a in app["attestations_required"])):
-        errs.append(f"applicability.attestations_required must be a list drawn from {ATTESTATIONS}")
+    else:
+        if (not isinstance(app.get("attestations_required"), list)
+                or any(a not in ATTESTATIONS for a in app["attestations_required"])):
+            errs.append(f"applicability.attestations_required must be a list drawn from {ATTESTATIONS}")
+        if "source" in app and app["source"] is not None:
+            if not isinstance(app["source"], str) or app["source"] not in source_ids:
+                errs.append("applicability.source must name a source id")
     if pack["route"] not in (None, "drop_first"):
         errs.append("route must be null or drop_first")
     rights = pack["rights"]
@@ -359,12 +393,12 @@ def validate_pack(pack: Any, filename: str | None = None,
         for name, r in rights.items():
             if not isinstance(r, dict) or not isinstance(r.get("available"), bool):
                 errs.append(f"rights.{name}.available must be bool")
-            elif r.get("authorized_agent") not in (True, False, None):
+            elif "authorized_agent" not in r or not (r["authorized_agent"] is None or isinstance(r["authorized_agent"], bool)):
                 errs.append(f"rights.{name}.authorized_agent must be true, false or null")
     scope = pack["deletion_scope"]
     if not isinstance(scope, dict) or scope.get("value") not in SCOPES:
         errs.append(f"deletion_scope.value must be one of {SCOPES}")
-    elif not universal and scope.get("source") not in source_ids:
+    elif not universal and (not isinstance(scope.get("source"), str) or scope.get("source") not in source_ids):
         errs.append("deletion_scope.source must name a source id")
     clocks = pack["clocks"]
     if not isinstance(clocks, dict) or set(clocks) != set(CLOCK_KEYS):
@@ -407,7 +441,8 @@ def validate_pack(pack: Any, filename: str | None = None,
             errs.append(f"law has unknown keys: {', '.join(extra_l)}")
         if law.get("effective_date") and _date_or_none(law["effective_date"]) is None:
             errs.append("law.effective_date must be a real date, YYYY-MM-DD")
-        if law.get("effective_date_source") and law["effective_date_source"] not in source_ids:
+        eds = law.get("effective_date_source")
+        if eds and (not isinstance(eds, str) or eds not in source_ids):
             errs.append("law.effective_date_source must name a source id")
     tpl = pack["templates"]
     if not isinstance(tpl, dict) or not tpl.get("request"):
@@ -415,12 +450,19 @@ def validate_pack(pack: Any, filename: str | None = None,
     else:
         for k in ("request", "appeal"):
             tid = tpl.get(k)
-            if tid and not (templates_dir / f"{tid}.txt").exists():
+            if tid is None:
+                continue
+            try:
+                tpath = _safe_template_path(tid, templates_dir)
+            except LawError as exc:
+                errs.append(f"templates.{k}: {exc}")
+                continue
+            if not tpath.is_file():
                 errs.append(f"templates.{k} {tid} has no file")
-            elif tid:
+            else:
                 allowed = (APPEAL_KEYS if k == "appeal" else
                            UNIVERSAL_REQUEST_KEYS if universal else STATE_REQUEST_KEYS)
-                used, bad = template_placeholders((templates_dir / f"{tid}.txt").read_text(encoding="utf-8"))
+                used, bad = template_placeholders(tpath.read_text(encoding="utf-8"))
                 if used - allowed:
                     errs.append(f"templates.{k} {tid} uses placeholders the renderer does not supply: "
                                 f"{', '.join(sorted(used - allowed))}")
@@ -429,8 +471,8 @@ def validate_pack(pack: Any, filename: str | None = None,
         if not universal and isinstance(clocks, dict) and isinstance(clocks.get("appeal"), dict) \
                 and clocks["appeal"].get("available") and not tpl.get("appeal"):
             errs.append("templates.appeal is required when an appeal exists")
-    if not isinstance(pack["notes"], list):
-        errs.append("notes must be a list")
+    if not isinstance(pack["notes"], list) or not all(isinstance(n, str) for n in pack["notes"]):
+        errs.append("notes must be a list of strings")
     return errs
 
 
@@ -440,8 +482,16 @@ def pack_warnings(pack: Any) -> list[str]:
     law = pack.get("law") if isinstance(pack, dict) else None
     if not isinstance(law, dict):
         return out
-    src = {s.get("id"): s for s in pack.get("sources", []) if isinstance(s, dict)}.get(
-        law.get("effective_date_source"))
+    sources = pack.get("sources")
+    if not isinstance(sources, list):
+        return out
+    eds = law.get("effective_date_source")
+    if not isinstance(eds, str):
+        return out
+    src = {
+        s["id"]: s for s in sources
+        if isinstance(s, dict) and isinstance(s.get("id"), str)
+    }.get(eds)
     if src is not None and "effective_date" not in (src.get("supports") or []):
         out.append(f"law.effective_date_source {src['id']} does not list effective_date in its supports; "
                    "re-read the source, then add it or name the source that states the date")
@@ -464,8 +514,20 @@ def validate_dir(packs_dir: Path = PACKS_DIR, templates_dir: Path = TEMPLATES_DI
         out.setdefault("(set)", []).append("us-universal pack is missing")
     for pid, pack in packs.items():
         nxt = pack.get("superseded_by")
-        if nxt and nxt not in packs:
+        if not nxt:
+            continue
+        if not isinstance(nxt, str) or nxt not in packs:
             out.setdefault(f"{pid}.json", []).append(f"superseded_by {nxt} not found")
+            continue
+        if nxt == UNIVERSAL_ID:
+            out.setdefault(f"{pid}.json", []).append("superseded_by cannot target us-universal")
+            continue
+        cur_reg = (pack.get("jurisdiction") or {}).get("region")
+        nxt_reg = (packs[nxt].get("jurisdiction") or {}).get("region")
+        if cur_reg and nxt_reg and cur_reg != nxt_reg:
+            out.setdefault(f"{pid}.json", []).append(
+                f"superseded_by {nxt} targets region {nxt_reg}, expected {cur_reg}"
+            )
     return out
 
 
@@ -525,8 +587,9 @@ def select_pack(
     pack = packs.get(f"us-{region.lower()}")
     hops = 0
     while pack and pack.get("status") == "superseded" and hops < 5:
-        nxt = packs.get(str(pack.get("superseded_by")))
-        if not nxt:
+        nxt_id = pack.get("superseded_by")
+        nxt = packs.get(nxt_id) if isinstance(nxt_id, str) else None
+        if not nxt or nxt.get("pack_id") == UNIVERSAL_ID or (nxt.get("jurisdiction") or {}).get("region") != region:
             return fallback("superseded", f"{pack['pack_id']}@{pack['pack_version']} is superseded and its replacement is missing")
         pack, hops = nxt, hops + 1
     if not pack:
@@ -597,11 +660,15 @@ def extension_allowed(pack: dict[str, Any], received_on: date | str, notice_on: 
     resp = pack["clocks"]["response"]
     if resp is None:
         return False
+    rec = parse_date(received_on)
+    not_on = parse_date(notice_on)
+    if not_on < rec:
+        return False
     ext = pack["clocks"].get("extension") or {}
     if ext.get("notice_within_initial_period") is False:
         return True  # the pack says notice may come after the first period
-    initial_due = add_days(parse_date(received_on), resp["days"], resp["day_type"])
-    return parse_date(notice_on) <= initial_due
+    initial_due = add_days(rec, resp["days"], resp["day_type"])
+    return not_on <= initial_due
 
 
 def appeal_clock(pack: dict[str, Any], appeal_received_on: date | str, *,
@@ -664,7 +731,7 @@ def parse_rights(raw: str | None) -> list[str]:
 
 
 def _template(tid: str, templates_dir: Path) -> Template:
-    return Template((templates_dir / f"{tid}.txt").read_text(encoding="utf-8"))
+    return Template(_safe_template_path(tid, templates_dir).read_text(encoding="utf-8"))
 
 
 def _sender_block(sender: str, universal: bool) -> str:
@@ -722,23 +789,33 @@ def _scope_block(pack: dict[str, Any], rights: list[str], sender: str = "self") 
 def _timing_block(pack: dict[str, Any], rights: list[str], sender: str = "self") -> str:
     c = pack["clocks"]
     resp, ext = c["response"], c["extension"]
-    unit = "business days" if resp["day_type"] == "business" else "days"
-    ext_unit = "business days" if ext["day_type"] == "business" else "days"
-    told = "the consumer" if _on_behalf(sender) else "me"
-    notice = (f", if it tells {told} within the first {resp['days']} {unit}"
-              if ext.get("notice_within_initial_period", True) else "")
-    lines = [
-        f"\nAs I read that law, a controller responds within {resp['days']} {unit} of receiving "
-        f"a request and may extend that once by up to {ext['days']} more {ext_unit} when reasonably "
-        f"necessary{notice}."
-    ]
+    resp_rights = [r for r in rights if not (r == "opt_out" and c.get("opt_out"))]
+    lines: list[str] = []
+    if resp_rights:
+        unit = "business days" if resp["day_type"] == "business" else "days"
+        ext_unit = "business days" if ext["day_type"] == "business" else "days"
+        told = "the consumer" if _on_behalf(sender) else "me"
+        notice = (f", if it tells {told} within the first {resp['days']} {unit}"
+                  if ext.get("notice_within_initial_period", True) else "")
+        lines.append(
+            f"\nAs I read that law, a controller responds within {resp['days']} {unit} of receiving "
+            f"a request and may extend that once by up to {ext['days']} more {ext_unit} when reasonably "
+            f"necessary{notice}."
+        )
     if c.get("acknowledgement") and any(r in ACK_RIGHTS for r in rights):
         a = c["acknowledgement"]
-        lines.append(f"It also confirms receipt within {a['days']} {a['day_type']} days.")
+        prefix = "" if lines else "\nAs I read that law, a controller "
+        if prefix:
+            lines.append(f"{prefix}confirms receipt within {a['days']} {a['day_type']} days.")
+        else:
+            lines.append(f"It also confirms receipt within {a['days']} {a['day_type']} days.")
     if c.get("opt_out") and "opt_out" in rights:
         o = c["opt_out"]
-        lines.append(f"Opt-out requests are acted on within {o['days']} {o['day_type']} days.")
-    return " ".join(lines) + "\n"
+        if lines:
+            lines.append(f"Opt-out requests are acted on within {o['days']} {o['day_type']} days.")
+        else:
+            lines.append(f"\nAs I read that law, opt-out requests are acted on within {o['days']} {o['day_type']} days.")
+    return (" ".join(lines) + "\n") if lines else ""
 
 
 def _appeal_block(pack: dict[str, Any]) -> str:
