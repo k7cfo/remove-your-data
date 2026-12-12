@@ -45,7 +45,7 @@ MAX_ROWS = 12
 
 
 def is_paused(settings: dict[str, Any] | None) -> bool:
-    return str((settings or {}).get("paused") or "").strip().lower() in ("1", "true", "yes")
+    return str((settings or {}).get("paused") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def fromiso(raw: str) -> datetime:
@@ -90,8 +90,9 @@ def human_delta(iso: str | None, now: datetime) -> str:
     dt = _parse(iso)
     if dt is None:
         return "-"
-    secs = int((dt - now).total_seconds())
-    late, secs = secs < 0, abs(secs)
+    delta = (dt - now).total_seconds()
+    late = delta < 0
+    secs = int(abs(delta))
     if secs < 90:
         return "just overdue" if late else "now"
     # Round down both ways: never show more time left than there is (3d 1s is
@@ -297,10 +298,14 @@ def person_label(person: dict[str, Any] | None, mode: str = "label") -> str:
 def ledger_digest(report: dict[str, Any]) -> str:
     """Short fingerprint of state the agent may claim. Changes iff the ledger changes."""
     h = hashlib.sha256()
+    h.update(
+        f"S|{int(is_paused(report.get('settings')))}|"
+        f"{len(report.get('leftovers') or [])}|{int(report.get('unhandled_mail') or 0)}\n".encode()
+    )
     for l in sorted(report["listings"], key=lambda r: r["id"]):
-        h.update(f"L{l['id']}|{l['status']}|{l['updated_at_utc']}\n".encode())
+        h.update(f"L{l['id']}|{l.get('broker') or ''}|{l['status']}|{l['updated_at_utc']}\n".encode())
     for c in sorted(report["open_clocks"], key=lambda r: r["id"]):
-        h.update(f"C{c['id']}|{c['status']}|{c['due_at_utc']}\n".encode())
+        h.update(f"C{c['id']}|{c.get('broker') or ''}|{c['status']}|{c['due_at_utc']}\n".encode())
     for e in report["log"][:1]:
         h.update(f"A{e.get('occurred_at_utc')}|{e.get('action')}\n".encode())
     for item in sorted(report.get("queue", {}).get("items") or [], key=lambda r: (r.get("case_id") or 0, r.get("broker") or "")):
@@ -317,10 +322,14 @@ def card_model(report: dict[str, Any], *, names: str = "label",
     # the display name is cut to 40 chars only when the row is built.
     by_vendor: dict[str, dict[str, Any]] = {}
     for l in report["listings"]:
+        st = l.get("status") if l.get("status") in ROLLUP_ORDER else "found"
         v = by_vendor.setdefault(_clean_for_report(l.get("broker") or "Unknown vendor", report, None) or "Unknown vendor",
                                  {"statuses": [], "due": None})
-        v["statuses"].append(l["status"])
+        v["statuses"].append(st)
     for c in report["open_clocks"]:
+        # Household/non-broker clocks (CA DROP, rescan) must not attach to an "Unknown vendor" listing row.
+        if not c.get("broker"):
+            continue
         name = _clean_for_report(c.get("broker"), report, None) or "Unknown vendor"
         if name in by_vendor:
             d = _parse(c["due_at_utc"])
@@ -489,6 +498,10 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     if others:
         def _urgency(h: dict[str, Any]) -> tuple[int, int, int]:
             if h.get("deceased"):
+                return (3, 0, int(h.get("id", 0)))
+            if not h.get("active", True):
+                return (2, 0, int(h.get("id", 0)))
+            if not h.get("consent_ok", False) or not h.get("intake_complete", False):
                 return (1, 0, int(h.get("id", 0)))
             attn = (
                 int(h.get("overdue_clocks", 0))
@@ -553,7 +566,7 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
         lines.append("NEEDS A HUMAN / RETRY: " + ", ".join(f"{v['vendor']} ({LABEL[v['status']].lower()})" for v in blocked[:6]))
     if report.get("unhandled_mail"):
         lines.append(f"UNHANDLED MAIL EVENTS: {report['unhandled_mail']}")
-    lines.append("WHAT'S NEXT: " + _next_sentence(m))
+    lines.append("WHAT'S NEXT: " + _next_sentence(m).removeprefix("What's next: "))
     groups = (report.get("queue") or {}).get("groups") or {}
     for key, label in (("needs_you", "Needs you"), ("waiting", "Waiting"), ("overdue", "Overdue"), ("gone", "Confirmed gone")):
         rows = groups.get(key) or []
@@ -672,7 +685,11 @@ class StdCanvas:
 
     @staticmethod
     def _san(s: str) -> str:
-        return "".join(c if c in GLYPH else "?" for c in s.upper())
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFKD", s)
+            if not unicodedata.combining(ch)
+        )
+        return "".join(c if c in GLYPH else "?" for c in folded.upper())
 
     def text_width(self, s: str, scale: int, bold: bool = False) -> int:
         n = len(self._san(s))
@@ -732,7 +749,12 @@ class PilCanvas:
                         break
                     except OSError:
                         pass
-            self._fonts[key] = font or ImageFont.load_default(size)
+            if font is None:
+                try:
+                    font = ImageFont.load_default(size)
+                except TypeError:
+                    font = ImageFont.load_default()
+            self._fonts[key] = font
         return self._fonts[key]
 
     def rect(self, x: int, y: int, w: int, h: int, color: tuple[int, int, int]) -> None:
