@@ -132,6 +132,8 @@ python3 scripts/ryd.py intake-complete --workspace "$WORKSPACE" --person-id 1  #
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Alex Public" --relationship child --consent parent_of_minor
 python3 scripts/ryd.py record-filer --workspace "$WORKSPACE" --person-id 2 --mode guardian --inbox "janie@example.com"  # if minor has no email
 python3 scripts/ryd.py add-person --workspace "$WORKSPACE" --name "Pat Public" --relationship parent --consent authorized_agent --country US --region CA --timezone America/Los_Angeles
+python3 scripts/ryd.py add-ident --workspace "$WORKSPACE" --person-id 3 --kind email --value "pat.public@example.com"  # completes adult family intake
+python3 scripts/ryd.py attest-residency --workspace "$WORKSPACE" --person-id 3 --region CA --confirm
 python3 scripts/ryd.py pack --workspace "$WORKSPACE"
 ```
 
@@ -164,7 +166,7 @@ The instant primary intake finishes, **before starting the search pass**, ask:
 - **If YES:** Run a friendly, hand-holding **1:1 interview for THAT person** (still one question per turn!):
   1. **Who they are & permission:** Ask their relationship (spouse, partner, child, parent, or friend/relative) and confirm permission in plain English: for a minor child confirm the user is their parent/guardian (recorded as `parent_of_minor` in the CLI/DB only), and for an adult family member or friend confirm that person knows and asked for help (recorded as `authorized_agent` in the CLI/DB only — never say those internal code words in chat). **Deceased relative mentioned?** Address the deceased-relative rule **immediately in that same reply** (do not defer it to a later turn — see note below).
   2. **Their full legal name & other names:** Legal name plus any maiden/former names or nicknames.
-  3. **Where THEY live:** Never assume a family member or friend lives in the same state or timezone! Ask where they live (e.g., an elderly parent in California qualifies for CA DROP even if the primary user lives in Georgia). Create the row with `add-person --country XX --region YY --timezone ...` (and for US residents, run `attest-residency --person-id N --region YY --confirm`).
+  3. **Where THEY live:** Never assume a family member or friend lives in the same state or timezone! Ask where they live (e.g., an elderly parent in California qualifies for CA DROP even if the primary user lives in Georgia). Create the row with `add-person --relationship ... --consent authorized_agent|parent_of_minor --country XX --region YY --timezone ...` (and for US residents, once consent is confirmed, run `attest-residency --person-id N --region YY --confirm`).
   4. **Their city, past addresses & phones:** Whatever might appear on people-search sites for them.
   5. **Their email & mail connection:**
      - **Adults & kids with email:** Ask for **their own** email address (each adult needs their own inbox — never reuse one email across two adults) and offer to connect it so verification links can be handled automatically.
@@ -180,7 +182,7 @@ The instant primary intake finishes, **before starting the search pass**, ask:
 | `authorized_agent` | Adult family member or friend who knows and asked the user to help (family defaults to household inbox) | yes |
 | `unconfirmed` | Listed but not authorized | **no** |
 
-**Deceased relatives:** If the user asks to remove a deceased spouse or parent, do **not** add them as `authorized_agent` or file in their name as a living person. Explain gently that deceased-person removals follow each broker's own executor/memorial process (many accept a link to an obituary or a brief privacy-team email without full probate paperwork), and offer to search for their listings and hand-hold those specific requests separately.
+**Deceased relatives:** If the user asks to remove a deceased spouse or parent, do **not** add them as `authorized_agent` or file in their name as a living person. If you log them on the roster for tracking, pass `--deceased` (`add-person --deceased` or `update-person --deceased 1`) so the ledger blocks living-person opt-outs, CA DROP, and state privacy forms automatically. Explain gently that deceased-person removals follow each broker's own executor/memorial process (many accept a link to an obituary or a brief privacy-team email without full probate paperwork), and offer to search for their listings and hand-hold those specific requests separately.
 
 ### Household inbox filing (recommended for family)
 
@@ -195,7 +197,7 @@ Nothing to set up: `law-plan` / `law-request` file a family member's request thi
 
 On every later run:
 
-1. `SELECT * FROM person WHERE active=1 AND consent_basis != 'unconfirmed'` (handled automatically by `ryd.py pack` and `ryd.py next`).
+1. `SELECT * FROM person WHERE active=1 AND deceased=0 AND consent_basis != 'unconfirmed' AND intake_complete=1` (handled automatically by `ryd.py pack` and `ryd.py next`).
 2. For each consented person: `ryd.py pack --person-id N` → search pack.
 3. **Confirm before recording:** For common names, confirm uncertain matches with the user using **age range, past cities, and listed relatives** so you never opt out a stranger. Record a result once confirmed: `ryd.py add-listing --workspace "$WORKSPACE" --person-id N --broker Whitepages --url "<listing address>" [--found-via "Google search"] [--pii-shown "name, city, age range"]` (prints the listing id). The verb refuses a person whose intake is incomplete or whose consent is unconfirmed.
 4. File listings onto **that** `person_id`. Own DROP (for every California person). Own verify email (or guardian inbox for minors). Own clocks.
@@ -211,7 +213,7 @@ Pick the primary legal track from residency. Always still do public people-searc
 | --- | --- | --- |
 | California | [CA DROP](https://privacy.ca.gov/drop/) then public opt-outs | Brokers process DROP at least every 45 days; status may take 90 days. CCPA deletion otherwise 45 days (+45). |
 | Other US state or DC | `law-plan` → `law-request` (state pack if one is in effect and residency is attested; else the universal voluntary request) + public opt-outs. TX / OR / VT also have data-broker **registries** (not a one-shot DROP). | From the pack, counted from the controller's **receipt** date. No pack → no legal deadline. |
-| Vermont | Registry lookup + individual broker requests | Per broker / VT law |
+| Vermont | Data-broker registry lookup + universal voluntary requests (comprehensive VT privacy law enacted, takes effect 2028-01-01) | Per broker / policy clock until 2028-01-01 |
 | EU / EEA | GDPR Art. 17 erasure to each controller | 1 month, extendable to 3 months with notice |
 | UK | UK GDPR erasure | 1 month, extendable |
 | Canada | PIPEDA access/deletion to each institution | ~30 days |
@@ -305,7 +307,7 @@ Prefer this order:
 
 Store which mailbox was used per listing (`email_used`). Never reuse a one-per-person address across two adults (for a minor child without their own email, use `record-filer --mode guardian --inbox "<parent_email>"`).
 
-Family members & friends: file from **their own inbox** (household inbox, §1) — and offer to connect their inbox too if they want hands-free verification. Otherwise alert **`WAITING ON YOU`** with who the email is for, which broker sent it, and ask them to click the link and reply "done".
+Family members (`spouse`/`partner`/`child`/`parent`) default to **their own inbox** (household inbox, §1); friends (`relationship='other'`) default to `authorized_agent` unless switched with `record-filer --mode household-inbox` when filing from their own inbox. Offer to connect their inbox too if they want hands-free verification; otherwise alert **`WAITING ON YOU`** with who the email is for, which broker sent it, and ask them to click the link and reply "done".
 
 When a verify email arrives in a connected mailbox: verify the link's host matches the broker's own domain (no shorteners or unrelated hosts), complete the flow, log `email_event`, and recheck the public URL on schedule.
 

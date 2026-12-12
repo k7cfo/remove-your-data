@@ -30,6 +30,7 @@ chmod 700 the folder if you can.
 | cadence_hours | 168 | |
 | timezone (IANA, default UTC) | UTC | |
 | active (1 = in scope, 0 = paused) | 1 | |
+| deceased (0 = living, 1 = memorial/executor path) | 0 | |
 | anonymity_mode | dedicated | |
 | verify_email | | |
 | filing_mode (self / household_inbox / guardian / authorized_agent) | self | |
@@ -57,8 +58,8 @@ Kinds: `verify_email`, `site_window`, `legal_response`, `drop_45d`, `drop_90d`, 
 
 ## Leftovers
 
-| broker | url | pii_shown | found_via | why | next_step | open |
-| --- | --- | --- | --- | --- | --- | --- |
+| person | broker | url | pii_shown | found_via | why | next_step | open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 
 ## Coach line (no files)
 

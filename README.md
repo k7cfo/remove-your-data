@@ -332,6 +332,8 @@ python3 scripts/ryd.py add-primary     --workspace "$HOME/privacy-takedown" --na
 python3 scripts/ryd.py attest-residency --workspace "$HOME/privacy-takedown" --person-id 1 --region GA --confirm
 python3 scripts/ryd.py intake-complete --workspace "$HOME/privacy-takedown" --person-id 1
 python3 scripts/ryd.py add-person      --workspace "$HOME/privacy-takedown" --name "George Public" --relationship parent --consent authorized_agent --country US --region CA --timezone Pacific
+python3 scripts/ryd.py add-ident       --workspace "$HOME/privacy-takedown" --person-id 2 --kind email --value "george.public@example.com"
+python3 scripts/ryd.py attest-residency --workspace "$HOME/privacy-takedown" --person-id 2 --region CA --confirm
 python3 scripts/ryd.py add-person      --workspace "$HOME/privacy-takedown" --name "Sam Public" --relationship child --consent parent_of_minor
 python3 scripts/ryd.py record-filer    --workspace "$HOME/privacy-takedown" --person-id 3 --mode guardian --inbox "jane@example.com"
 python3 scripts/ryd.py update-person   --workspace "$HOME/privacy-takedown" --person-id 2 --drop-filed 1
