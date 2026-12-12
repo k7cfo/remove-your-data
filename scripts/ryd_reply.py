@@ -1727,6 +1727,11 @@ def _person(con: Any, person_id: int) -> dict[str, Any]:
     if row is None:
         raise ValueError(f"no person {person_id}")
     person = dict(row)
+    if person.get("deceased"):
+        raise ValueError(
+            "person is marked deceased; living-person opt-outs, CA DROP, and state privacy requests "
+            "do not apply (use each broker's own memorial or executor process instead)"
+        )
     if not person.get("active", 1):
         raise ValueError("person is inactive")
     if person.get("consent_basis") not in CONSENT_OK:

@@ -477,12 +477,19 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
     ]
     if not report["people"]:
         lines.append("NEXT: no intake yet - start intake question 1 only.")
+    elif report["person"] and report["person"].get("deceased"):
+        lines.append(
+            "NEXT: deceased relative - do not file living-person opt-outs or CA DROP; "
+            "guide each broker's memorial/executor process separately."
+        )
     elif report["person"] and not report["person"].get("intake_complete"):
         lines.append("NEXT: intake incomplete - resume at the next unanswered question.")
     others = report.get("household") or []
     compact = bool(others)
     if others:
-        def _urgency(h: dict[str, Any]) -> tuple[int, int]:
+        def _urgency(h: dict[str, Any]) -> tuple[int, int, int]:
+            if h.get("deceased"):
+                return (1, 0, int(h.get("id", 0)))
             attn = (
                 int(h.get("overdue_clocks", 0))
                 + int(h.get("overdue_cases", 0))
@@ -491,13 +498,15 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
                 + int(h.get("unhandled_mail", 0))
                 + int(bool(h.get("needs_drop")))
             )
-            return (-attn, int(h.get("id", 0)))
+            return (0, -attn, int(h.get("id", 0)))
         ordered = sorted(others, key=_urgency)
         max_others = 3 if len(ordered) > 3 else len(ordered)
         lines.append(f"OTHER PEOPLE ({len(ordered)}):  (use --person-id N for detail)")
         for h in ordered[:max_others]:
             label = RELATION_LABEL.get(h.get("relationship") or "other", "Household member")
-            if not h.get("active", True):
+            if h.get("deceased"):
+                summary = "deceased (memorial/executor path)"
+            elif not h.get("active", True):
                 summary = "inactive"
             elif not h.get("consent_ok", False):
                 summary = "unconfirmed consent"

@@ -115,6 +115,11 @@ DRAFT_KIND_LABELS = {
     "regulator": "regulator complaint",
     "appeal": "appeal letter",
 }
+DECEASED_GUIDANCE = (
+    "This person is marked deceased. Living-person opt-outs, CA DROP, and state privacy requests "
+    "do not apply; use each broker's own memorial or executor process instead (many accept an "
+    "obituary link or a brief privacy-team email without full probate paperwork)."
+)
 # Statuses a hand-recorded listing can start in. pending_drop belongs to the California DROP flow.
 LISTING_STATUSES = ("found", "filed", "pending_verify", "gone", "leftover", "blocked")
 LISTING_URL_MAX = 2048
@@ -400,6 +405,7 @@ def migrate(con: sqlite3.Connection) -> None:
         )
         ensure_column(con, "person", "active", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(con, "person", "drop_filed", "INTEGER NOT NULL DEFAULT 0")
+        ensure_column(con, "person", "deceased", "INTEGER NOT NULL DEFAULT 0")
         # Stray values must not read as consented: normalise once (idempotent).
         # Case and padding variants of a known value keep their meaning first.
         con.execute(
@@ -1044,7 +1050,9 @@ def list_idents(con: sqlite3.Connection, person_id: int) -> list[dict[str, Any]]
 
 
 def search_eligible(person: dict[str, Any]) -> bool:
-    """Only active, consented, intake-complete people may be searched for."""
+    """Only active, living, consented, intake-complete people may be searched for."""
+    if person.get("deceased"):
+        return False
     consent = person.get("consent_basis")
     # Use the fail-closed consent rule (junk or NULL is refused) when it exists (consent-gate PR).
     ok = consent_ok(consent) if "consent_ok" in globals() else consent != "unconfirmed"
@@ -1431,6 +1439,13 @@ def cmd_serp_check(args: argparse.Namespace) -> int:
             targets = people
         runnable: list[dict[str, Any]] = []
         for person in targets:
+            if person.get("deceased"):
+                print(
+                    f"# skip person #{person['id']} (deceased: memorial/executor path; "
+                    "living-person opt-outs and CA DROP do not apply)",
+                    file=sys.stderr,
+                )
+                continue
             if not search_eligible(person):
                 continue
             if person.get("anonymity_mode") == "max" and not args.allow_max:
@@ -1760,26 +1775,29 @@ def _household_summary(
             ).fetchone()[0]
         )
         p_today = _reply_module().person_today(p.get("timezone")) if p.get("timezone") else today
-        q_counts = (_safe_queue(con, other_id, p_today) or {}).get("counts") or {}
+        is_deceased = bool(p.get("deceased", 0))
+        q_counts = {} if is_deceased else ((_safe_queue(con, other_id, p_today) or {}).get("counts") or {})
         out.append({
             "id": other_id,
             "relationship": p.get("relationship") or "other",
             "active": bool(p.get("active", 1)),
+            "deceased": is_deceased,
             "consent_ok": consent_ok(p.get("consent_basis")),
             "intake_complete": bool(p.get("intake_complete", 0)),
             "needs_drop": bool(
-                (p.get("residency_country") or "US").upper() == "US"
+                not is_deceased
+                and (p.get("residency_country") or "US").upper() == "US"
                 and (p.get("residency_region") or "").upper() == "CA"
                 and not p.get("drop_filed")
             ),
             "listings_total": sum(l_counts.values()),
             "listings_gone": l_counts["gone"],
             "listings_blocked": l_counts["blocked"] + l_counts["leftover"],
-            "overdue_clocks": overdue_clocks,
+            "overdue_clocks": 0 if is_deceased else overdue_clocks,
             "needs_you": int(q_counts.get("needs_you", 0)),
             "overdue_cases": int(q_counts.get("overdue", 0)),
             "waiting_cases": int(q_counts.get("waiting", 0)),
-            "unhandled_mail": unhandled,
+            "unhandled_mail": 0 if is_deceased else unhandled,
         })
     return out
 
@@ -1921,7 +1939,7 @@ def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: s
     for person in people:
         on = " on" if selected_id == person["id"] else ""
         skip = ""
-        if not consent_ok(person.get("consent_basis")) or not person.get("active", 1):
+        if not consent_ok(person.get("consent_basis")) or not person.get("active", 1) or person.get("deceased"):
             skip = " skip"
         base = {"roster": "/roster", "landscape": "/landscape"}.get(current, "/")
         href = f"{base}?p={person['id']}"
@@ -2033,17 +2051,22 @@ def render_html(
         if report.get("sample") and not hero
         else ""
     )
+    is_deceased = bool(person and person.get("deceased"))
     is_ca = bool(
         person
+        and not is_deceased
         and (person.get("residency_country") or "US").upper() == "US"
         and (person.get("residency_region") or "").upper() == "CA"
     )
     is_fl = bool(
         person
+        and not is_deceased
         and (person.get("residency_country") or "US").upper() == "US"
         and (person.get("residency_region") or "").upper() == "FL"
     )
-    if report["drop_filed"]:
+    if is_deceased:
+        drop_tag = '<span class="tag">deceased · memorial/executor path</span>'
+    elif report["drop_filed"]:
         drop_tag = '<span class="tag drop">DROP filed</span>'
     elif is_ca:
         drop_tag = '<span class="tag">DROP not filed</span>'
@@ -2051,6 +2074,14 @@ def render_html(
         drop_tag = '<span class="tag">FL narrow law · voluntary requests by default</span>'
     else:
         drop_tag = ""
+    deceased_banner = (
+        '<div class="callout"><strong>Deceased relative (memorial / executor path).</strong>'
+        "<span>Living-person opt-outs, CA DROP, and state privacy requests do not apply. "
+        "Use each broker's own memorial or executor process instead (many accept an obituary "
+        "link or a brief privacy-team email without full probate paperwork).</span></div>"
+        if is_deceased and not hero
+        else ""
+    )
     empty_tag = ""
     if not person:
         empty_tag = '<span class="tag">awaiting intake</span>'
@@ -2160,6 +2191,7 @@ def render_html(
       <p class="pulse-note">{escape(pulse_note)}</p>
     </div>
   </section>
+  {deceased_banner}
   {callout}
   <h2>What's next</h2>
   {_next_html(report, show_drafts=show_drafts)}
@@ -2417,11 +2449,14 @@ def render_evidence_csv(con: sqlite3.Connection, person_id: int | None = None) -
 
 
 def refresh_family_intake(con: sqlite3.Connection, person_id: int) -> None:
-    person = con.execute(
-        "SELECT relationship, consent_basis, residency_country, residency_region FROM person WHERE id = ?",
-        (person_id,),
-    ).fetchone()
-    if not person or person["relationship"] == "self":
+    row = con.execute("SELECT * FROM person WHERE id = ?", (person_id,)).fetchone()
+    if not row:
+        return
+    person = dict(row)
+    if person.get("relationship") == "self":
+        return
+    if person.get("deceased"):
+        con.execute("UPDATE person SET intake_complete = 0 WHERE id = ?", (person_id,))
         return
     country = (person["residency_country"] or "US").upper()
     raw_reg = (person["residency_region"] or "").strip()
@@ -2572,12 +2607,13 @@ def add_listing(
     begin_write(con)
     if status not in LISTING_STATUSES:
         raise ValueError(f"Status must be one of: {', '.join(LISTING_STATUSES)}.")
-    person = con.execute(
-        "SELECT active, consent_basis, intake_complete FROM person WHERE id = ?", (person_id,)
-    ).fetchone()
-    if person is None:
+    row = con.execute("SELECT * FROM person WHERE id = ?", (person_id,)).fetchone()
+    if row is None:
         raise ValueError(f"No such person {person_id}.")
-    if not person[0] or not consent_ok(person[1]) or not person[2]:
+    person = dict(row)
+    if person.get("deceased"):
+        raise ValueError(DECEASED_GUIDANCE)
+    if not person.get("active", 1) or not consent_ok(person.get("consent_basis")) or not person.get("intake_complete", 0):
         raise ValueError("Finish intake and confirm consent for this person before recording a listing.")
     name = clean_name(broker)
     if not name:
@@ -2635,6 +2671,12 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
     consent = fields.get("consent_basis", "unconfirmed")
     if consent not in CONSENT or consent == "self":
         consent = "unconfirmed"
+    deceased = 1 if str(fields.get("deceased", "")).strip().lower() in ("1", "true", "yes", "on") else 0
+    if deceased and consent != "unconfirmed":
+        raise ValueError(
+            "Deceased relatives cannot use living-person consent (leave consent unconfirmed). "
+            + DECEASED_GUIDANCE
+        )
     check_consent_fits(rel, consent)
     primary = con.execute(
         "SELECT * FROM person WHERE relationship = 'self' ORDER BY id LIMIT 1"
@@ -2678,16 +2720,28 @@ def add_family_member(con: sqlite3.Connection, fields: dict[str, str]) -> int:
         tz = primary["timezone"] if primary else "UTC"
     cadence = primary["cadence_hours"] if primary else 168
     anon = primary["anonymity_mode"] if primary else "dedicated"
-    con.execute(
-        """
-        INSERT INTO person (
-          legal_name, residency_country, residency_region, timezone,
-          cadence_hours, anonymity_mode, household_scope, relationship,
-          consent_basis, active, drop_filed, intake_complete, created_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 0, 0, ?)
-        """,
-        (name, country, region, tz, cadence, anon, rel, consent, utc_iso()),
-    )
+    if "deceased" in table_cols(con, "person"):
+        con.execute(
+            """
+            INSERT INTO person (
+              legal_name, residency_country, residency_region, timezone,
+              cadence_hours, anonymity_mode, household_scope, relationship,
+              consent_basis, active, drop_filed, intake_complete, deceased, created_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 0, 0, ?, ?)
+            """,
+            (name, country, region, tz, cadence, anon, rel, consent, deceased, utc_iso()),
+        )
+    else:
+        con.execute(
+            """
+            INSERT INTO person (
+              legal_name, residency_country, residency_region, timezone,
+              cadence_hours, anonymity_mode, household_scope, relationship,
+              consent_basis, active, drop_filed, intake_complete, created_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 0, 0, ?)
+            """,
+            (name, country, region, tz, cadence, anon, rel, consent, utc_iso()),
+        )
     pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
     clear_sample(con)
     add_identifier(con, pid, "name", name)
@@ -2838,17 +2892,21 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         consent = fields.get("consent_basis", "unconfirmed")
         if consent not in CONSENT:
             consent = "unconfirmed"
-        rel = con.execute(
-            "SELECT relationship FROM person WHERE id = ?", (pid,)
-        ).fetchone()
-        if not rel:
+        prow = con.execute("SELECT * FROM person WHERE id = ?", (pid,)).fetchone()
+        if not prow:
             raise ValueError(f"No such person {pid}.")
-        if rel["relationship"] == "self" and consent != "self":
+        person = dict(prow)
+        if person.get("deceased") and consent != "unconfirmed":
+            raise ValueError(
+                "Cannot set living-person consent on a deceased relative (clear the deceased flag first if recorded in error). "
+                + DECEASED_GUIDANCE
+            )
+        if person["relationship"] == "self" and consent != "self":
             raise ValueError("Primary subject consent must remain 'self'.")
-        if rel["relationship"] != "self" and consent == "self":
+        if person["relationship"] != "self" and consent == "self":
             raise ValueError("Only the primary subject uses self-consent. Use authorized agent or parent of minor.")
-        if rel["relationship"] != "self":
-            check_consent_fits(rel["relationship"], consent)
+        if person["relationship"] != "self":
+            check_consent_fits(person["relationship"], consent)
         con.execute(
             "UPDATE person SET consent_basis = ? WHERE id = ?", (consent, pid)
         )
@@ -2860,6 +2918,11 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
             )
         clear_sample(con)
         refresh_family_intake(con, pid)
+        return f"/roster?p={pid}"
+    if action == "set_deceased":
+        pid = row_id(fields.get("person_id"))
+        val = 1 if str(fields.get("deceased", "")).strip().lower() in ("1", "true", "yes", "on") else 0
+        update_person(con, pid, deceased=val)
         return f"/roster?p={pid}"
     raise ValueError("Unknown roster action.")
 
@@ -2930,14 +2993,35 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
         for c in consent_choices
     )
     if person:
-        consent_form = f"""<form method="post" action="/roster" class="panel form-row">
-    <input type="hidden" name="action" value="set_consent">
+        is_deceased = bool(person.get("deceased"))
+        if is_deceased:
+            consent_form = f"""<form method="post" action="/roster" class="panel form-row">
+    <input type="hidden" name="action" value="set_deceased">
     <input type="hidden" name="person_id" value="{pid}">
-    <label>Consent
-      <select name="consent_basis">{consent_opts}</select>
-    </label>
-    <button type="submit">Save</button>
+    <input type="hidden" name="deceased" value="0">
+    <span class="grow muted">Marked deceased (memorial / executor path only). Recorded in error?</span>
+    <button type="submit">Clear deceased flag</button>
   </form>"""
+        else:
+            deceased_toggle = ""
+            if not is_primary:
+                deceased_toggle = f"""<form method="post" action="/roster" class="inline">
+    <input type="hidden" name="action" value="set_deceased">
+    <input type="hidden" name="person_id" value="{pid}">
+    <input type="hidden" name="deceased" value="1">
+    <button type="submit">Mark deceased (memorial path)</button>
+  </form>"""
+            consent_form = f"""<div class="panel form-row">
+    <form method="post" action="/roster" class="inline form-row">
+      <input type="hidden" name="action" value="set_consent">
+      <input type="hidden" name="person_id" value="{pid}">
+      <label>Consent
+        <select name="consent_basis">{consent_opts}</select>
+      </label>
+      <button type="submit">Save</button>
+    </form>
+    {deceased_toggle}
+  </div>"""
         ident_form = f"""<form method="post" action="/roster" class="panel form-row">
     <input type="hidden" name="action" value="add_ident">
     <input type="hidden" name="person_id" value="{pid}">
@@ -2958,6 +3042,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
       </select>
     </label>
     <label class="grow">Verify email (optional) <input name="email" type="email" maxlength="200" placeholder="their own email for verify links"></label>
+    <label class="check"><input type="checkbox" name="deceased" value="1"> Deceased (memorial/executor path only)</label>
     <button type="submit">Add person</button>
   </form>"""
     else:
@@ -2968,7 +3053,14 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
         )
     flash_html = f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     consent_note = ""
-    if person and not consent_ok(person.get("consent_basis")):
+    if person and person.get("deceased"):
+        consent_note = (
+            '<p class="callout"><strong>Deceased relative (memorial / executor path).</strong>'
+            "<span>Living-person opt-outs, CA DROP, and state privacy requests do not apply. "
+            "Use each broker's own memorial or executor process instead (many accept an obituary "
+            "link or a brief privacy-team email without full probate paperwork).</span></p>"
+        )
+    elif person and not consent_ok(person.get("consent_basis")):
         consent_note = (
             '<p class="callout"><strong>Not scanned.</strong>'
             "<span>Set consent: they authorized you, or you are the parent of a minor. "
@@ -3170,6 +3262,13 @@ def cmd_pack(args: argparse.Namespace) -> int:
             targets = [p for p in people if p["id"] == args.person_id]
         for person in targets:
             if not person.get("active", 1):
+                continue
+            if person.get("deceased"):
+                print(
+                    f"# skip {person['legal_name']} (deceased: use each broker's memorial/executor process, "
+                    "not living-person opt-outs or CA DROP)",
+                    file=sys.stderr,
+                )
                 continue
             if not consent_ok(person.get("consent_basis")):
                 print(f"# skip {person['legal_name']} (unconfirmed consent)", file=sys.stderr)
@@ -3715,6 +3814,7 @@ def update_person(
     consent: str | None = None,
     active: int | None = None,
     drop_filed: int | None = None,
+    deceased: int | None = None,
 ) -> None:
     """Update a single roster person without clobbering other household members."""
     begin_write(con)
@@ -3723,6 +3823,12 @@ def update_person(
         raise ValueError(f"No such person {person_id}.")
     person = dict(row)
     updates: dict[str, Any] = {}
+    if deceased is not None:
+        dec_val = 1 if deceased else 0
+        if dec_val == 1 and person["relationship"] == "self":
+            raise ValueError("Cannot mark the primary subject deceased.")
+        updates["deceased"] = dec_val
+    effective_deceased = bool(updates["deceased"]) if "deceased" in updates else bool(person.get("deceased", 0))
     if name is not None:
         clean_nm = check_text(name.strip(), "Name", 128)
         clean_nm = " ".join(clean_nm.split())
@@ -3761,6 +3867,11 @@ def update_person(
     if consent is not None:
         if consent not in CONSENT:
             raise ValueError(f"Consent must be one of: {', '.join(CONSENT)}.")
+        if effective_deceased and consent != "unconfirmed":
+            raise ValueError(
+                "Deceased relatives cannot use living-person consent (clear --deceased 0 first if recorded in error). "
+                + DECEASED_GUIDANCE
+            )
         if person["relationship"] == "self" and consent != "self":
             raise ValueError("Primary subject must use self consent.")
         if person["relationship"] != "self":
@@ -3771,7 +3882,13 @@ def update_person(
     if active is not None:
         updates["active"] = 1 if active else 0
     if drop_filed is not None:
+        if effective_deceased and drop_filed:
+            raise ValueError("CA DROP applies only to living residents, not deceased relatives. " + DECEASED_GUIDANCE)
         updates["drop_filed"] = 1 if drop_filed else 0
+    if updates.get("deceased") == 1:
+        updates["consent_basis"] = "unconfirmed"
+        updates["intake_complete"] = 0
+        updates["drop_filed"] = 0
     if not updates:
         raise ValueError("Nothing to update; pass at least one field flag.")
     cols = ", ".join(f"{k} = ?" for k in updates)
@@ -3810,6 +3927,22 @@ def update_person(
             (utc_iso(), person_id),
         )
         refresh_family_intake(con, person_id)
+    if "deceased" in updates:
+        if updates["deceased"] == 1:
+            now_iso = utc_iso()
+            if table_cols(con, "residency_attestation"):
+                con.execute(
+                    "UPDATE residency_attestation SET revoked_at_utc = ? "
+                    "WHERE person_id = ? AND revoked_at_utc IS NULL",
+                    (now_iso, person_id),
+                )
+            if table_cols(con, "filing_authority"):
+                con.execute(
+                    "UPDATE filing_authority SET revoked_at_utc = ? "
+                    "WHERE person_id = ? AND revoked_at_utc IS NULL",
+                    (now_iso, person_id),
+                )
+        refresh_family_intake(con, person_id)
 
 
 def cmd_add_person(args: argparse.Namespace) -> int:
@@ -3828,6 +3961,7 @@ def cmd_add_person(args: argparse.Namespace) -> int:
                     "residency_country": args.country or "",
                     "residency_region": args.region or "",
                     "timezone": args.timezone or "",
+                    "deceased": "1" if getattr(args, "deceased", False) else "0",
                 },
             )
             clear_sample(con)
@@ -3853,6 +3987,7 @@ def cmd_update_person(args: argparse.Namespace) -> int:
                 consent=args.consent,
                 active=int(args.active) if args.active is not None else None,
                 drop_filed=int(args.drop_filed) if args.drop_filed is not None else None,
+                deceased=int(args.deceased) if getattr(args, "deceased", None) is not None else None,
             )
             con.commit()
     except (ValueError, sqlite3.Error) as exc:
@@ -4018,6 +4153,8 @@ def law_person(con: sqlite3.Connection, person_id: int, *, filing: bool) -> dict
     if row is None:
         raise ValueError(f"no person {person_id}")
     person = dict(row)
+    if person.get("deceased"):
+        raise ValueError(DECEASED_GUIDANCE)
     if filing:
         if not person.get("active", 1):
             raise ValueError("person is inactive")
@@ -4889,9 +5026,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--country", help="two-letter country code if different from the primary person")
     ap.add_argument("--region", help="state or province code if different from the primary person, e.g. CA")
     ap.add_argument("--timezone", help="timezone if different from the primary person, e.g. America/Los_Angeles or Pacific")
+    ap.add_argument("--deceased", action="store_true", help="mark as deceased relative (memorial/executor path only; blocks living-person opt-outs and CA DROP)")
     ap.set_defaults(func=cmd_add_person)
 
-    up = sub.add_parser("update-person", help="update one person's name, residency, timezone, consent, active or DROP status")
+    up = sub.add_parser("update-person", help="update one person's name, residency, timezone, consent, active, deceased, or DROP status")
     up.add_argument("--workspace", type=Path, required=True)
     up.add_argument("--person-id", type=_row_id, required=True)
     up.add_argument("--name")
@@ -4901,6 +5039,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--consent", choices=CONSENT)
     up.add_argument("--active", choices=("0", "1"))
     up.add_argument("--drop-filed", choices=("0", "1"))
+    up.add_argument("--deceased", choices=("0", "1"), help="mark (1) or clear (0) deceased status on a family member")
     up.set_defaults(func=cmd_update_person)
 
     apr = sub.add_parser("add-primary", help="create the primary person (SKILL.md section 1, intake)")
