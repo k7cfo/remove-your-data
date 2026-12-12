@@ -555,10 +555,13 @@ def render_recap(report: dict[str, Any], m: dict[str, Any], *, now: datetime | N
             due_part = clean(row.get("due_in"), 16)
             if due_part == "-":
                 due_part = ""
+            verdict_part = clean(row.get("link_verdict"), 48)
+            verdict_tag = f"[{verdict_part}]" if verdict_part else ""
             bits.append(" ".join(
                 part for part in (
                     _clean_for_report(row.get("broker"), report, 24),
                     _clean_for_report(row.get("action"), report, 48, fallback=""),
+                    verdict_tag,
                     due_part,
                 ) if part
             ))

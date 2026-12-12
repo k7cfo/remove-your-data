@@ -279,6 +279,7 @@ CREATE TABLE IF NOT EXISTS broker_reply (
   evidence_sha256 TEXT NOT NULL,
   evidence_path TEXT,
   from_domain TEXT,
+  link_verdict TEXT,
   received_at_utc TEXT NOT NULL,
   explanation TEXT NOT NULL
 );

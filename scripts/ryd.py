@@ -80,6 +80,35 @@ IDENT_KINDS = (
     "other",
 )
 KEEP_KINDS = frozenset({"keep_host", "keep_url"})
+IDENT_LABELS = {
+    "name": "Legal name",
+    "alias": "Other names & nicknames",
+    "address": "Current street address",
+    "prior_address": "Past street addresses",
+    "city": "Cities lived in",
+    "phone": "Phone numbers",
+    "email": "Verify emails",
+    "dob": "Date of birth",
+    "maid": "Mobile ad ID",
+    "vin": "Vehicle VIN",
+    "keep_host": "Leave this website up (domain)",
+    "keep_url": "Leave this page up (exact link)",
+    "other": "Other details",
+}
+CONSENT_LABELS = {
+    "self": "This is me",
+    "authorized_agent": "They asked me to help",
+    "parent_of_minor": "Parent or guardian of a minor",
+    "unconfirmed": "Not yet (do not search)",
+}
+RELATIONSHIP_LABELS = {
+    "self": "You",
+    "spouse": "Spouse",
+    "partner": "Partner",
+    "child": "Child",
+    "parent": "Parent",
+    "other": "Friend or other family",
+}
 # Statuses a hand-recorded listing can start in. pending_drop belongs to the California DROP flow.
 LISTING_STATUSES = ("found", "filed", "pending_verify", "gone", "leftover", "blocked")
 LISTING_URL_MAX = 2048
@@ -397,6 +426,8 @@ def migrate(con: sqlite3.Connection) -> None:
     )
     # Marks a case whose appeal the person sent, kept through later replies.
     ensure_column(con, "broker_case", "appeal_sent_on", "TEXT")
+    if "broker_reply" in tables:
+        ensure_column(con, "broker_reply", "link_verdict", "TEXT")
     if "privacy_request" in tables:
         ensure_column(con, "privacy_request", "filing_mode", "TEXT")
         ensure_column(con, "privacy_request", "filing_authority_id", "INTEGER REFERENCES filing_authority(id)")
@@ -1623,6 +1654,13 @@ def load_report(
         "groups": {"needs_you": [], "waiting": [], "overdue": [], "gone": []},
         "items": [],
     }
+    broker_optout_urls = {
+        str(r["name"]): str(r["optout_url"]).strip()
+        for r in con.execute(
+            "SELECT name, optout_url FROM broker WHERE optout_url IS NOT NULL AND trim(optout_url) != ''"
+        )
+        if r["name"] and safe_http_url(r["optout_url"])
+    }
     return {
         "generated_at": utc_iso(now),
         "person": person,
@@ -1643,6 +1681,7 @@ def load_report(
         "drop_filed": drop_filed,
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": unhandled_mail,
+        "broker_optout_urls": broker_optout_urls,
         # The person's calendar day, the same one `next` plans with, not the UTC date.
         "queue": _safe_queue(con, pid, today) if pid is not None else empty_queue,
         "sample": bool(
@@ -1859,9 +1898,10 @@ def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: s
         base = {"roster": "/roster", "landscape": "/landscape"}.get(current, "/")
         href = f"{base}?p={person['id']}"
         rel = person.get("relationship") or "self"
+        rel_label = RELATIONSHIP_LABELS.get(rel, rel)
         bits.append(
             f'<a class="who{on}{skip}" href="{href}">{escape(person["legal_name"])}'
-            f"<em>{escape(rel)}</em></a>"
+            f"<em>{escape(rel_label)}</em></a>"
         )
     extra = " on" if current == "roster" else ""
     bits.append(f'<a class="who add{extra}" href="/roster">+ family</a>')
@@ -1956,10 +1996,17 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         and (person.get("residency_country") or "US").upper() == "US"
         and (person.get("residency_region") or "").upper() == "CA"
     )
+    is_fl = bool(
+        person
+        and (person.get("residency_country") or "US").upper() == "US"
+        and (person.get("residency_region") or "").upper() == "FL"
+    )
     if report["drop_filed"]:
         drop_tag = '<span class="tag drop">DROP filed</span>'
     elif is_ca:
         drop_tag = '<span class="tag">DROP not filed</span>'
+    elif is_fl:
+        drop_tag = '<span class="tag">FL narrow law · voluntary requests by default</span>'
     else:
         drop_tag = ""
     empty_tag = ""
@@ -2092,11 +2139,68 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
 """
 
 
+def _needs_you_coaching(row: dict[str, Any]) -> str:
+    """One plain, reassuring sentence explaining what to do next on a dashboard item."""
+    rcls = row.get("reply_class")
+    status = row.get("status")
+    if rcls == "verify_link":
+        return (
+            "Open your email inbox and click the broker's confirmation link only if it points to the "
+            "broker's real website. Skip shortened or unfamiliar links."
+        )
+    if rcls == "use_form":
+        return (
+            "This broker asks you to submit their short web form directly. Use the official opt-out "
+            "page below, then tell your assistant when it is done."
+        )
+    if rcls == "needs_id":
+        return (
+            "They asked for a government ID copy. Do not upload a driver's license or passport; ask "
+            "your assistant for a safer privacy reply or alternate path."
+        )
+    if rcls == "needs_more_info":
+        return (
+            "They asked for extra details to locate your record. Share only details already visible "
+            "on the public listing, nothing extra."
+        )
+    if rcls == "bounced":
+        return (
+            "That email address bounced. Use their official opt-out form below or ask your assistant "
+            "for a working contact path."
+        )
+    if rcls == "no_record":
+        return (
+            "They said they found no record, which does not prove the listing is gone. Recheck the "
+            "public page before marking it finished."
+        )
+    if rcls == "refused":
+        return (
+            "They pushed back on the request. Review the appeal or next step with your assistant; "
+            "nothing is sent until you approve it."
+        )
+    if status == "claimed_removed":
+        return (
+            "The broker says your listing is removed. Wait for the recheck date to confirm the public "
+            "page is actually gone."
+        )
+    if rcls == "unknown":
+        return (
+            "Their reply was unclear. Paste it or share a screenshot with your assistant to decide "
+            "the next move together."
+        )
+    if row.get("draft_ready"):
+        return "A follow-up letter is ready for your review. Nothing is sent until you approve and send it."
+    if row.get("bucket") == "needs_you":
+        return "Review this item with your assistant so we can pick the cleanest next step."
+    return ""
+
+
 def _next_html(report: dict[str, Any]) -> str:
-    """Local dashboard groups. Vendor, status, and due date only."""
+    """Local dashboard groups with plain-English coaching and official broker opt-out links."""
     queue = report.get("queue") or {}
     counts = queue.get("counts") or {}
     groups = queue.get("groups") or {}
+    optout_urls = report.get("broker_optout_urls") or {}
     summary = (
         f"{int(counts.get('needs_you', 0))} need you · "
         f"{int(counts.get('waiting', 0))} waiting on a broker · "
@@ -2118,15 +2222,31 @@ def _next_html(report: dict[str, Any]) -> str:
             action = row.get("action") or ""
             broker = row.get("broker") or ""
             flag = "draft ready" if row.get("draft_ready") else ""
+            headline = " · ".join(part for part in (broker, action, due, flag) if part)
+            verdict = row.get("link_verdict") or ""
+            verdict_html = ""
+            if verdict:
+                vcls = "done" if verdict.startswith("verified") else "overdue" if verdict.startswith("do not open") else "open"
+                verdict_html = f' <span class="pill {vcls}">{escape(verdict)}</span>'
+            coach = _needs_you_coaching(row) if key in ("needs_you", "overdue") or row.get("status") == "claimed_removed" else ""
+            coach_html = f'<p class="next-coach">{escape(coach)}</p>' if coach else ""
+            link_html = ""
+            if key == "needs_you" and broker in optout_urls and safe_http_url(optout_urls[broker]):
+                official = optout_urls[broker]
+                link_html = (
+                    f'<a class="next-link" href="{escape(official, quote=True)}" '
+                    f'rel="noreferrer noopener">Open official opt-out page</a>'
+                )
             body.append(
-                "<li>" + escape(" · ".join(part for part in (broker, action, due, flag) if part)) + "</li>"
+                f'<li><div class="next-row"><span>{escape(headline)}</span>{verdict_html}</div>'
+                f"{coach_html}{link_html}</li>"
             )
         if not body:
-            body.append("<li>none</li>")
+            body.append('<li class="muted">None.</li>')
         extra = len(rows) - 8
         if extra > 0:
-            body.append(f"<li>+{extra} more</li>")
-        blocks.append(f"<h3>{escape(label)}</h3><ul>{''.join(body)}</ul>")
+            body.append(f'<li class="muted">+{extra} more</li>')
+        blocks.append(f'<h3>{escape(label)}</h3><ul class="next-list">{"".join(body)}</ul>')
     return "\n".join(blocks)
 
 
@@ -2704,15 +2824,16 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
             )
         empty = '<li class="muted">None</li>'
         blocks.append(
-            f'<div class="ident-group"><h3>{escape(kind.replace("_", " "))}</h3>'
+            f'<div class="ident-group"><h3>{escape(IDENT_LABELS.get(kind, kind.replace("_", " ")))}</h3>'
             f"<ul>{''.join(items) or empty}</ul></div>"
         )
     kind_opts = "".join(
-        f'<option value="{k}">{k.replace("_", " ")}</option>' for k in IDENT_KINDS
+        f'<option value="{k}">{escape(IDENT_LABELS.get(k, k.replace("_", " ")))}</option>'
+        for k in IDENT_KINDS
         if k != "name"
     )
     rel_opts = "".join(
-        f'<option value="{r}">{r.replace("_", " ")}</option>'
+        f'<option value="{r}">{escape(RELATIONSHIP_LABELS.get(r, r.replace("_", " ")))}</option>'
         for r in RELATIONSHIPS
         if r != "self"
     )
@@ -2722,7 +2843,8 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
     if current_consent and current_consent not in consent_choices:
         consent_choices.append(current_consent)
     consent_opts = "".join(
-        f'<option value="{escape(c)}"{" selected" if current_consent == c else ""}>{escape(c.replace("_", " "))}</option>'
+        f'<option value="{escape(c)}"{" selected" if current_consent == c else ""}>'
+        f'{escape(CONSENT_LABELS.get(c, c.replace("_", " ")))}</option>'
         for c in consent_choices
     )
     if person:
@@ -2748,9 +2870,9 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
     <label>Relationship <select name="relationship">{rel_opts}</select></label>
     <label>Consent
       <select name="consent_basis">
-        <option value="unconfirmed" selected>not yet — do not scan</option>
-        <option value="authorized_agent">they authorized me</option>
-        <option value="parent_of_minor">parent of minor</option>
+        <option value="unconfirmed" selected>{escape(CONSENT_LABELS["unconfirmed"])}</option>
+        <option value="authorized_agent">{escape(CONSENT_LABELS["authorized_agent"])}</option>
+        <option value="parent_of_minor">{escape(CONSENT_LABELS["parent_of_minor"])}</option>
       </select>
     </label>
     <label class="grow">Verify email (optional) <input name="email" type="email" maxlength="200" placeholder="their own email for verify links"></label>
@@ -2806,7 +2928,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
   {who}
   <p class="eyebrow">Household roster</p>
   <h1>{escape(name)}</h1>
-  <p class="sub">Aliases, addresses, and phones here drive the search pack. <code>keep_host</code> / <code>keep_url</code> are allowlist — never file opt-outs or SERP hides against them. Each family member is a separate legal person: own DROP, own verify email, own listings.</p>
+  <p class="sub">Names, addresses, and phones here drive the search. Anything under "Leave this website up" or "Leave this page up" is protected and never removed. Each family member is a separate person with their own CA DROP request and verify email.</p>
   {flash_html}{consent_note}
   {consent_form}
   <h2>Scan identifiers</h2>
