@@ -250,6 +250,14 @@ td a { color: var(--interactive); text-decoration: none; overflow-wrap: anywhere
 td a:hover { text-decoration: underline; }
 a { color: var(--interactive); }
 .muted { color: var(--muted); }
+.next-list { list-style: none; padding: 0; margin: 8px 0 18px; display: flex; flex-direction: column; gap: 8px; }
+.next-list li {
+  background: var(--bg-elev); border: 1.5px solid var(--border-visible); border-radius: var(--radius-sm);
+  padding: 11px 14px;
+}
+.next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.next-coach { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.next-link { display: inline-block; margin-top: 6px; font: 600 12px/1.3 var(--mono); color: var(--interactive); }
 .none { margin: 0; padding: 16px; color: var(--muted); }
 footer {
   margin-top: 48px; color: var(--faint);

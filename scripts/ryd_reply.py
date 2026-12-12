@@ -1704,6 +1704,11 @@ def plan_case(row: dict[str, Any], today: date) -> dict[str, Any]:
         "draft_ready": bool(draft_kind),
         "ask_user": ask_user,
         "silence_rung": rung,
+        "link_verdict": (
+            row.get("link_verdict")
+            if (bucket == "needs_you" or reply_class in ("verify_link", "use_form"))
+            else None
+        ),
     }
     # Status shown for a removal claim stays claimed_removed even before the row is saved,
     # unless a recheck has already confirmed the listing gone or reopened it.
@@ -1872,7 +1877,46 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "attested_region": _attested_region(con, person["id"]),
         "sender": (req.get("sender") if req else None) or _filing_sender(con, person),
         "last_recheck": _last_recheck(con, case),
+        "link_verdict": _latest_link_verdict(con, int(case["id"])),
     }
+
+
+def summarize_link_verdict(links: list[dict[str, Any]]) -> str | None:
+    """Privacy-safe summary of link checks (no URLs, no hostnames) for dashboard and recap."""
+    if not links:
+        return None
+    safe = [lk for lk in links if lk.get("ok_to_open")]
+    unsafe = [lk for lk in links if not lk.get("ok_to_open")]
+    if safe and not unsafe:
+        return "verified broker link"
+    if safe and unsafe:
+        return "mixed links: open only the broker-domain link"
+    reasons = " ".join(str(lk.get("reason") or "").lower() for lk in unsafe)
+    if all("no broker domain on file" in str(lk.get("reason") or "").lower() for lk in unsafe):
+        return "do not open link yet - no broker domain on file"
+    if "shortener" in reasons:
+        return "do not open link - URL shortener"
+    if "plaintext" in reasons or "http://" in reasons:
+        return "do not open link - insecure http link"
+    if "credential" in reasons:
+        return "do not open link - embedded credentials"
+    return "do not open link - host does not match broker"
+
+
+def _broker_reply_has_verdict(con: Any) -> bool:
+    if not _table(con, "broker_reply"):
+        return False
+    return any(r[1] == "link_verdict" for r in con.execute("PRAGMA table_info(broker_reply)"))
+
+
+def _latest_link_verdict(con: Any, case_id: int) -> str | None:
+    if not _broker_reply_has_verdict(con):
+        return None
+    row = con.execute(
+        "SELECT link_verdict FROM broker_reply WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+        (case_id,),
+    ).fetchone()
+    return str(row[0]) if row and row[0] else None
 
 
 def _last_recheck(con: Any, case: dict[str, Any]) -> dict[str, str] | None:
@@ -2586,13 +2630,24 @@ def record_reply(
             "wait_day_type": fields["wait_day_type"], "wait_cite": fields["wait_cite"],
             "recheck_due_on": recheck_due, "rights": ctx["rights"],
         }, when)
-    con.execute(
-        "INSERT INTO broker_reply (case_id, reply_class, matched_json, also_json, evidence_sha256, "
-        "evidence_path, from_domain, received_at_utc, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (case_pk, result["reply_class"], json.dumps(result["matched_phrases"]),
-         json.dumps(result["also_matched"]), sha256_text(text), evidence, clean_from or None,
-         when, result["explanation"]),
-    )
+    link_verdict = summarize_link_verdict(links)
+    if _broker_reply_has_verdict(con):
+        con.execute(
+            "INSERT INTO broker_reply (case_id, reply_class, matched_json, also_json, evidence_sha256, "
+            "evidence_path, from_domain, link_verdict, received_at_utc, explanation) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (case_pk, result["reply_class"], json.dumps(result["matched_phrases"]),
+             json.dumps(result["also_matched"]), sha256_text(text), evidence, clean_from or None,
+             link_verdict, when, result["explanation"]),
+        )
+    else:
+        con.execute(
+            "INSERT INTO broker_reply (case_id, reply_class, matched_json, also_json, evidence_sha256, "
+            "evidence_path, from_domain, received_at_utc, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (case_pk, result["reply_class"], json.dumps(result["matched_phrases"]),
+             json.dumps(result["also_matched"]), sha256_text(text), evidence, clean_from or None,
+             when, result["explanation"]),
+        )
     ctx["case_id"] = case_pk
     ctx["listing_url"] = (listing or {}).get("url")
     _log(con, ctx, "classify_reply", result["reply_class"], evidence, when)
@@ -2616,7 +2671,7 @@ def record_reply(
                 _set_listing(con, ctx["listing_id"], "filed", when)
     public = plan_case({**ctx, "status": status, "recheck_due_on": recheck_due,
                         "wait_days": fields["wait_days"], "wait_day_type": fields["wait_day_type"],
-                        "wait_cite": fields["wait_cite"]}, today)["public"]
+                        "wait_cite": fields["wait_cite"], "link_verdict": link_verdict}, today)["public"]
     public["case_id"] = case_pk
     return {
         "case_id": case_pk,
@@ -3453,6 +3508,8 @@ def format_queue(queue: dict[str, Any]) -> str:
             if row.get("due_basis"):
                 verified = ", verified" if row.get("due_verified") else ", unverified"
             lines.append(f"  {ident}{who} {row['broker']}: {row['action']}{due}{verified}")
+            if row.get("link_verdict"):
+                lines.append(f"    link check: {row['link_verdict']}")
             if row.get("due_basis"):
                 lines.append(f"    basis: {row['due_basis']}")
             if row.get("draft_text"):
