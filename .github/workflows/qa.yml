@@ -22,7 +22,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile
-        run: python -m compileall -q scripts tests
+        run: |
+          python -m compileall -q scripts tests
+          python -c "import scripts.ryd, scripts.ryd_reply, scripts.ryd_laws, scripts.ryd_report, scripts.registry_pull; scripts.ryd_reply._laws()"
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Validate law packs
@@ -63,11 +65,12 @@ jobs:
       - name: Verify pages in headless Chrome
         run: |
           base="http://127.0.0.1:${RYD_PORT}"
-          for route in report roster settings; do
+          for route in report roster settings landscape; do
             case "${route}" in
               report) url="${base}/" ;;
               *) url="${base}/${route}" ;;
             esac
+            curl --fail --silent --max-time 10 -o /dev/null "${url}"
             timeout 60 google-chrome --headless --no-sandbox --disable-gpu \
               --window-size=1440,1400 --dump-dom "${url}" \
               >"${RUNNER_TEMP}/${route}.html"
@@ -86,6 +89,7 @@ jobs:
           grep --quiet "Jane Q. Public" "${RUNNER_TEMP}/report.html"
           grep --quiet "Household roster" "${RUNNER_TEMP}/roster.html"
           grep --quiet "Scan routine" "${RUNNER_TEMP}/settings.html"
+          grep --quiet "Privacy landscape" "${RUNNER_TEMP}/landscape.html"
           if grep --quiet "Traceback" "${RUNNER_TEMP}/ryd-server.log"; then
             echo "server log contains a traceback:" >&2
             cat "${RUNNER_TEMP}/ryd-server.log" >&2
@@ -103,6 +107,8 @@ jobs:
             ${{ runner.temp }}/roster.png
             ${{ runner.temp }}/settings.html
             ${{ runner.temp }}/settings.png
+            ${{ runner.temp }}/landscape.html
+            ${{ runner.temp }}/landscape.png
             ${{ runner.temp }}/ryd-server.log
       - name: Stop dashboard
         if: always()

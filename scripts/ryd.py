@@ -1129,6 +1129,12 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
             "socialcatfish.com",
             "contactout.com",
             "checkpeople.com",
+            "fastbackgroundcheck.com",
+            "cyberbackgroundchecks.com",
+            "familytreenow.com",
+            "truthfinder.com",
+            "instantcheckmate.com",
+            "ussearch.com",
         ):
             add(f'"{name}" site:{site}')
     for phone in phones:

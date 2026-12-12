@@ -25,6 +25,7 @@ import json
 import os
 import re
 import stat
+import sys
 import unicodedata
 import zoneinfo
 from datetime import date, datetime, timedelta, timezone
@@ -345,6 +346,9 @@ STATUS_FOR = {
 
 
 def _laws():
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
     import ryd_laws  # noqa: PLC0415
     return ryd_laws
 

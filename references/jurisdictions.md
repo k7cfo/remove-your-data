@@ -18,7 +18,7 @@ This is not legal advice.
 
 ## Other US
 
-Use the law packs (`laws/packs/`, `ryd.py law-plan` / `law-request` / `law-event`). Each pack cites the statute text it was checked against, with the date and a hash. Packs were checked 2026-10-29 and go stale on their `review_by` date (2027-04-29); a stale pack falls back to the universal voluntary request.
+Use the law packs (`laws/packs/`, `ryd.py law-plan` / `law-request` / `law-event`). Each pack cites the statute text it was checked against, with the date and a hash. State packs were verified 2026-10-29 through 2026-11-30 and go stale on their `review_by` date (2027-04-29 through 2027-05-30); a stale pack falls back to the universal voluntary request.
 
 | State | Response (+ extension) | Appeal answer | Authorized agent | Deletion scope | In effect |
 | --- | --- | --- | --- | --- | --- |
