@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS person (
   active INTEGER NOT NULL DEFAULT 1,
   drop_filed INTEGER NOT NULL DEFAULT 0,
   intake_complete INTEGER NOT NULL DEFAULT 0,
+  deceased INTEGER NOT NULL DEFAULT 0,
   created_at_utc TEXT NOT NULL,
   notes TEXT
 );
