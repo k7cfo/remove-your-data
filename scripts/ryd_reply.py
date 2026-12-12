@@ -26,6 +26,7 @@ import os
 import re
 import stat
 import unicodedata
+import zoneinfo
 from datetime import date, datetime, timedelta, timezone
 from email import policy
 from functools import lru_cache
@@ -365,6 +366,38 @@ def default_today() -> date:
     Delegates to local_today(), the single source.
     """
     return local_today()
+
+
+_LOCAL_TODAY = local_today
+_DEFAULT_TODAY = default_today
+
+
+def person_today(tz_name: str | None) -> date:
+    """Calendar day in the person's stored IANA timezone, honoring default_today()/local_today() overrides."""
+    if default_today is not _DEFAULT_TODAY or local_today is not _LOCAL_TODAY:
+        return default_today()
+    tz = (tz_name or "").strip()
+    if tz and tz.upper() not in ("UTC", "ETC/UTC", "GMT"):
+        try:
+            return datetime.now(zoneinfo.ZoneInfo(tz)).date()
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+            pass
+    return default_today()
+
+
+def local_iso(when_utc: str, tz_name: str | None) -> str:
+    """Format a UTC ISO timestamp in the person's stored timezone for occurred_at_local."""
+    tz = (tz_name or "").strip()
+    if not tz or tz.upper() in ("UTC", "ETC/UTC", "GMT"):
+        return when_utc
+    try:
+        zi = zoneinfo.ZoneInfo(tz)
+        dt = datetime.fromisoformat(when_utc.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(zi).isoformat(timespec="seconds")
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+        return when_utc
 
 
 def utc_iso(dt: datetime | None = None) -> str:
@@ -1815,6 +1848,7 @@ def _context_from_case(con: Any, case: dict[str, Any]) -> dict[str, Any]:
         "name": person["legal_name"],
         "country": (person.get("residency_country") or "US").upper(),
         "region": (req.get("region") if req else None) or person.get("residency_region") or "",
+        "timezone": person.get("timezone") or "UTC",
         "inbox": (req.get("inbox") if req else None) or _inbox(con, person["id"]),
         "reply_class": case.get("reply_class"),
         "status": case["status"],
@@ -1871,6 +1905,7 @@ def _context_from_request(con: Any, req: dict[str, Any]) -> dict[str, Any]:
         "name": person["legal_name"],
         "country": (person.get("residency_country") or "US").upper(),
         "region": req.get("region") or "",
+        "timezone": person.get("timezone") or "UTC",
         "inbox": req.get("inbox") or _inbox(con, person["id"]),
         "reply_class": None,
         "status": "waiting",
@@ -1981,21 +2016,29 @@ def _item_key(item: dict[str, Any]) -> tuple[Any, ...]:
             item.get("request_id") or 0, item.get("listing_id") or 0)
 
 
+def _person_tz(con: Any, person_id: int | None) -> str | None:
+    if person_id is None or not _table(con, "person"):
+        return None
+    row = con.execute("SELECT timezone FROM person WHERE id = ?", (person_id,)).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
 def build_queue(con: Any, *, today: date | None = None, person_id: int | None = None) -> dict[str, Any]:
     """Privacy-safe what's-next groups. Does not write and does not include draft text."""
-    today = today or local_today()
+    as_of = today if today is not None else person_today(_person_tz(con, person_id))
     groups = {key: [] for key in BUCKETS}
     if not _table(con, "broker_case"):
-        return {"as_of": today.isoformat(), "counts": {k: 0 for k in BUCKETS}, "groups": groups, "items": []}
+        return {"as_of": as_of.isoformat(), "counts": {k: 0 for k in BUCKETS}, "groups": groups, "items": []}
     items = []
     for row in _load_rows(con, person_id):
-        public = plan_case(row, today)["public"]
+        row_today = today if today is not None else person_today(row.get("timezone"))
+        public = plan_case(row, row_today)["public"]
         groups[public["bucket"]].append(public)
         items.append(public)
     for key in BUCKETS:
         groups[key].sort(key=_item_key)
     return {
-        "as_of": today.isoformat(),
+        "as_of": as_of.isoformat(),
         "counts": {key: len(groups[key]) for key in BUCKETS},
         "groups": groups,
         "items": sorted(items, key=_item_key),
@@ -2003,12 +2046,16 @@ def build_queue(con: Any, *, today: date | None = None, person_id: int | None = 
 
 
 def _log(con: Any, row: dict[str, Any], action: str, result: str, evidence: str | None, when: str) -> None:
+    tz = row.get("timezone")
+    if not tz and row.get("person_id") is not None:
+        tz = _person_tz(con, int(row["person_id"]))
+    when_local = local_iso(when, tz)
     con.execute(
         "INSERT INTO action_log (person_id, listing_id, broker_id, actor, action, channel, "
         "request_id, result, evidence_path, listing_url, occurred_at_utc, occurred_at_local) "
         "VALUES (?, ?, ?, 'agent', ?, 'email', NULL, ?, ?, ?, ?, ?)",
         (row["person_id"], row.get("listing_id"), row["broker_id"], action, result,
-         evidence, row.get("listing_url"), when, when),
+         evidence, row.get("listing_url"), when, when_local),
     )
 
 
@@ -2909,9 +2956,10 @@ def _state_basis_line(
         return None
     if (pack.get("applicability") or {}).get("narrow") and not controller_covered:
         return None
-    if received_on is not None and pack.get("effective_date"):
+    eff = (pack.get("law") or {}).get("effective_date")
+    if received_on is not None and eff:
         try:
-            if received_on < laws.parse_date(pack["effective_date"]):
+            if received_on < laws.parse_date(eff):
                 return None
         except ValueError:
             return None
@@ -3144,18 +3192,21 @@ def _materialize(con: Any, row: dict[str, Any], today: date, when: str) -> dict[
 
 
 def _prepare_next_inner(
-    con: Any, *, today: date, person_id: int | None, preview: bool,
+    con: Any, *, today: date | None, person_id: int | None, preview: bool,
 ) -> dict[str, Any]:
-    when = f"{today.isoformat()}T12:00:00Z"
+    as_of = today if today is not None else person_today(_person_tz(con, person_id))
+    when = f"{as_of.isoformat()}T12:00:00Z"
     if not _table(con, "broker_case"):
         raise ValueError("ledger has no broker_case table; run init or a write command so the schema migrates")
     prepared = []
     for row in _load_rows(con, person_id):
+        row_today = today if today is not None else person_today(row.get("timezone"))
+        row_when = f"{row_today.isoformat()}T12:00:00Z"
         had_case_id = row.get("case_id") is not None
-        plan = plan_case(row, today)
+        plan = plan_case(row, row_today)
         kind = plan["draft_kind"]
         if kind:
-            row = _materialize(con, row, today, when)
+            row = _materialize(con, row, row_today, row_when)
             case_id = int(row["case_id"])
             dl = plan["deadline"]
             if dl.get("days") and not row.get("wait_days"):
@@ -3167,9 +3218,9 @@ def _prepare_next_inner(
                     "UPDATE broker_case SET wait_days = COALESCE(wait_days, ?), "
                     "wait_day_type = COALESCE(wait_day_type, ?), wait_cite = COALESCE(wait_cite, ?), "
                     "updated_at_utc = ? WHERE id = ?",
-                    (dl.get("days"), dl.get("day_type"), dl.get("cite"), when, case_id),
+                    (dl.get("days"), dl.get("day_type"), dl.get("cite"), row_when, case_id),
                 )
-            fresh = render_draft(kind, row, plan["public"]["due_basis"] or "", today)
+            fresh = render_draft(kind, row, plan["public"]["due_basis"] or "", row_today)
             current = con.execute(
                 "SELECT draft_kind, draft_status, draft_text, draft_sha256 FROM broker_case WHERE id = ?",
                 (case_id,),
@@ -3182,9 +3233,9 @@ def _prepare_next_inner(
                 con.execute(
                     "UPDATE broker_case SET draft_kind = ?, draft_status = 'awaiting_approval', "
                     "draft_text = ?, draft_sha256 = ?, updated_at_utc = ? WHERE id = ?",
-                    (kind, text, sha256_text(text), when, case_id),
+                    (kind, text, sha256_text(text), row_when, case_id),
                 )
-                _log(con, row, "draft_prepared", kind, None, when)
+                _log(con, row, "draft_prepared", kind, None, row_when)
             plan["public"]["draft_text"] = text
             plan["public"]["draft_note"] = draft_note(kind, plan["public"]["due_basis"] or "")
             plan["public"]["draft_status"] = "awaiting_approval"
@@ -3208,7 +3259,7 @@ def _prepare_next_inner(
             args.append(person_id)
         overdue_clocks = int(con.execute(sql, args).fetchone()[0])
     return {
-        "as_of": today.isoformat(),
+        "as_of": as_of.isoformat(),
         "overdue_clocks": overdue_clocks,
         "counts": {key: len(groups[key]) for key in BUCKETS},
         "groups": groups,
@@ -3227,7 +3278,6 @@ def prepare_next(
     work runs inside a savepoint that is rolled back, so the queue and draft text
     are returned but no case, draft or action_log row survives.
     """
-    today = today or default_today()
     if not persist:
         con.execute("SAVEPOINT next_preview")
         try:
