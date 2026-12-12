@@ -585,7 +585,13 @@ def valid_timezone(name: str) -> bool:
 
 def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
     begin_write(con)
-    cadence = parse_cadence(fields.get("cadence_hours") or fields.get("cadence") or "168")
+    if "cadence_hours" in fields:
+        raw_cadence = fields["cadence_hours"]
+    elif "cadence" in fields:
+        raw_cadence = fields["cadence"]
+    else:
+        raw_cadence = "168"
+    cadence = parse_cadence(raw_cadence)
     anonymity = fields.get("anonymity_mode") or "dedicated"
     if anonymity not in ("dedicated", "personal", "max"):
         raise ValueError("Anonymity must be dedicated, personal, or max.")
@@ -601,7 +607,11 @@ def apply_settings(con: sqlite3.Connection, fields: dict[str, str]) -> None:
         timezone_name = normalize_timezone(raw_tz)
         if not valid_timezone(timezone_name):
             raise ValueError(f"Unknown timezone {raw_tz!r}. Use an IANA name such as America/New_York (or Eastern/Central/Mountain/Pacific).")
-    refresh = int(fields.get("refresh_seconds") or "30")
+    raw_refresh = fields.get("refresh_seconds")
+    try:
+        refresh = int("30" if raw_refresh is None or str(raw_refresh).strip() == "" else str(raw_refresh).strip())
+    except ValueError:
+        raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.") from None
     if refresh not in (0, 15, 30, 60, 120):
         raise ValueError("Refresh must be 0, 15, 30, 60, or 120 seconds.")
     paused = "1" if (fields.get("paused") or "").strip().lower() in ("1", "true", "on", "yes") else "0"
@@ -1068,7 +1078,7 @@ def scan_pack(idents: list[dict[str, Any]]) -> list[str]:
         if not row.get("scan", 1):
             continue
         # A double quote inside a value would close the quoted search phrase early.
-        value = " ".join(row["value"].replace('"', " ").split())
+        value = " ".join(_as_text(row.get("value")).replace('"', " ").split())
         if not value:
             continue
         if kind in ("name", "alias"):
@@ -1825,17 +1835,24 @@ def _safe_queue(con: sqlite3.Connection, person_id: int | None, today: date) -> 
         }
 
 
-def cadence_label(hours: int | None) -> str:
-    if not hours:
+def cadence_label(hours: Any) -> str:
+    if hours is None or isinstance(hours, bool):
         return "—"
-    if hours % 24 == 0:
-        days = hours // 24
+    try:
+        h = int(hours)
+    except (TypeError, ValueError):
+        return "—"
+    if h <= 0:
+        return "—"
+    if h % 24 == 0:
+        days = h // 24
         return f"every {days}d"
-    return f"every {hours}h"
+    return f"every {h}h"
 
 
-def pill(status: str) -> str:
-    return f'<span class="pill {escape(status)}">{escape(status.replace("_", " "))}</span>'
+def pill(status: Any) -> str:
+    text = _as_text(status)
+    return f'<span class="pill {escape(text)}">{escape(text.replace("_", " "))}</span>'
 
 
 def cell(value: Any, url: bool = False) -> str:
@@ -1943,13 +1960,13 @@ def people_nav(people: list[dict[str, Any]], selected_id: int | None, current: s
             skip = " skip"
         base = {"roster": "/roster", "landscape": "/landscape"}.get(current, "/")
         href = f"{base}?p={person['id']}"
-        rel = person.get("relationship") or "self"
+        rel = _as_text(person.get("relationship") or "self")
         rel_label = RELATIONSHIP_LABELS.get(rel, rel)
         bits.append(
-            f'<a class="who{on}{skip}" href="{href}">{escape(person["legal_name"])}'
+            f'<a class="who{on}{skip}" href="{href}">{escape(_as_text(person.get("legal_name")))}'
             f"<em>{escape(rel_label)}</em></a>"
         )
-    extra = " on" if current == "roster" else ""
+    extra = " on" if (current == "roster" and selected_id is None) else ""
     bits.append(f'<a class="who add{extra}" href="/roster">+ family</a>')
     bits.append("</nav>")
     return "".join(bits)
@@ -1978,21 +1995,21 @@ def render_html(
 ) -> str:
     person = report["person"]
     now = parse_utc(report["generated_at"]) or utcnow()
-    name = person["legal_name"] if person else "Takedown report"
+    name = _as_text(person.get("legal_name")) if person else "Takedown report"
     title = f"{name} — takedown report"
     residency = "—"
     cadence = "—"
     anonymity = "—"
     if person:
         residency = ", ".join(
-            part
+            _as_text(part)
             for part in (person.get("residency_region"), person.get("residency_country"))
             if part
         )
         if residency == "CA, US":
             residency = "California"
         cadence = cadence_label(person.get("cadence_hours"))
-        anonymity = person.get("anonymity_mode") or "—"
+        anonymity = _as_text(person.get("anonymity_mode")) or "—"
     counts = report["counts"]
     still = report.get("pending_public") or 0
     next_clock = (report["overdue"] or report["open_clocks"] or [None])[0]
@@ -2002,9 +2019,9 @@ def render_html(
         pulse_note = " · ".join(
             part
             for part in (
-                next_clock.get("broker"),
-                next_clock.get("kind", "").replace("_", " "),
-                next_clock.get("notes"),
+                _as_text(next_clock.get("broker")),
+                _as_text(next_clock.get("kind")).replace("_", " "),
+                _as_text(next_clock.get("notes")),
             )
             if part
         )
@@ -2014,16 +2031,20 @@ def render_html(
     settings = report.get("settings") or dict(SETTINGS_DEFAULTS)
     show_drafts = bool(live and not hero and not remote_preview)
     has_drafts = bool(show_drafts and (report.get("local_drafts") or {}))
-    refresh_s = int(settings.get("refresh_seconds") or "30")
+    try:
+        refresh_s = int(settings.get("refresh_seconds") or "30")
+    except (TypeError, ValueError):
+        refresh_s = 30
     refresh = (
         f'<meta http-equiv="refresh" content="{refresh_s}">'
         if live and not hero and not has_drafts and refresh_s > 0
         else ""
     )
+    pq = f"?p={person['id']}" if person else ""
     links = (
-        f'<a href="/roster">roster</a> · <a href="/export.csv">CSV</a> · '
-        f'<a href="/report.html">snapshot</a> {GEAR_LINK}'
-        f'<a href="/landscape?p={person["id"] if person else ""}">Privacy landscape</a> '
+        f'<a href="/roster{pq}">roster</a> · <a href="/export.csv{pq}">CSV</a> · '
+        f'<a href="/report.html{pq}">snapshot</a> {GEAR_LINK}'
+        f'<a href="/landscape{pq}">Privacy landscape</a> '
         if live
         else "<span>snapshot</span>"
     )
@@ -2092,9 +2113,9 @@ def render_html(
             '<div class="callout"><strong>'
             f'{len(report["overdue"])} overdue clock'
             f'{"s" if len(report["overdue"]) != 1 else ""}</strong>'
-            f'<span>{escape(first.get("broker") or "")} · '
-            f'{escape((first.get("kind") or "").replace("_", " "))} · '
-            f'{escape(first.get("notes") or human_delta(first["due_at_utc"], now))}'
+            f'<span>{escape(_as_text(first.get("broker")))} · '
+            f'{escape(_as_text(first.get("kind")).replace("_", " "))} · '
+            f'{escape(_as_text(first.get("notes")) or human_delta(first["due_at_utc"], now))}'
             "</span></div>"
         )
     clock_rows = [
@@ -3078,7 +3099,8 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
                 "<span>Add this person's own email below (or record a guardian inbox for a minor) "
                 "before searches or filings can run for them.</span></p>"
             )
-    name = person["legal_name"] if person else "Roster"
+    name = _as_text(person.get("legal_name")) if person else "Roster"
+    report_href = f"/?p={pid}" if pid else "/"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -3093,7 +3115,7 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
   <nav class="top" aria-label="Workspace">
     <div class="brand"><span class="mark"></span>remove-your-data</div>
     <div class="top-meta">
-      <a href="/">report</a>
+      <a href="{report_href}">report</a>
       {GEAR_LINK}
       {THEME_CTRL}
       <span class="chip">127.0.0.1</span>
@@ -3260,6 +3282,8 @@ def cmd_pack(args: argparse.Namespace) -> int:
         targets = people
         if args.person_id:
             targets = [p for p in people if p["id"] == args.person_id]
+            if not targets:
+                print(f"# no person {args.person_id} in this workspace", file=sys.stderr)
         for person in targets:
             if not person.get("active", 1):
                 continue
@@ -3608,6 +3632,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, b"bad request\n", "text/plain; charset=utf-8")
             return
         path = parsed.path
+        if path not in ("/settings", "/roster", "/mark-sent"):
+            self._send(404, b"not found\n", "text/plain; charset=utf-8")
+            return
         if self.allow_remote_preview and path in ("/roster", "/mark-sent"):
             msg = (
                 b"remote preview cannot mark drafts sent\n"
@@ -3675,16 +3702,26 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/roster":
             self._send(404, b"not found\n", "text/plain; charset=utf-8")
             return
+        roster_pid: int | None = None
+        raw_rpid = (fields.get("person_id") or "").strip()
+        if raw_rpid:
+            try:
+                parsed_rpid = int(raw_rpid)
+                if 0 < parsed_rpid < 2**63:
+                    roster_pid = parsed_rpid
+            except ValueError:
+                roster_pid = None
+        err_tail = f"&p={roster_pid}" if roster_pid else ""
         try:
             with connect(self.db_path, readonly=False) as con:
                 dest = apply_roster_post(con, fields)
                 con.commit()
         except ValueError as exc:
-            self._redirect("/roster?err=" + quote(str(exc)))
+            self._redirect("/roster?err=" + quote(str(exc)) + err_tail)
             return
         except (sqlite3.Error, FileNotFoundError) as exc:
             sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
-            self._redirect("/roster?err=" + quote("Database error."))
+            self._redirect("/roster?err=" + quote("Database error.") + err_tail)
             return
         self._redirect(dest)
 
@@ -3757,7 +3794,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if args.demo:
         workspace = Path(args.workspace) if args.workspace else Path(tempfile.mkdtemp(prefix="ryd-demo-"))
         print(f"# demo workspace: {workspace}", file=sys.stderr)
-        db = init_workspace(workspace)
+        try:
+            db = init_workspace(workspace)
+        except (ValueError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
         with connect(db, readonly=False) as con:
             if con.execute("SELECT COUNT(*) FROM person").fetchone()[0] == 0:
                 seed_demo(con)
@@ -4100,7 +4141,8 @@ def cmd_report(args: argparse.Namespace) -> int:
         except rr.BackendUnavailable as exc:
             print(exc, file=sys.stderr)
             return 1
-        out = args.out or (args.workspace / "exports" / "report-card.png")
+        default_png = f"report-card-p{args.person_id}.png" if args.person_id is not None else "report-card.png"
+        out = args.out or (args.workspace / "exports" / default_png)
         try:
             check_out_path(out, args.workspace)
             write_private_bytes(out, png)
@@ -4444,6 +4486,29 @@ def _insert_request_clock(con: sqlite3.Connection, req: dict[str, Any], clk: dic
     return cid
 
 
+def _log_law_action(
+    con: sqlite3.Connection,
+    person_id: int,
+    broker_id: int | None,
+    action: str,
+    request_id: int,
+    result: str,
+) -> None:
+    """Append statutory privacy-request actions to action_log for evidence chronology and recap."""
+    if not table_cols(con, "action_log"):
+        return
+    tz_row = con.execute("SELECT timezone FROM person WHERE id = ?", (person_id,)).fetchone()
+    tz = str(tz_row[0]) if tz_row and tz_row[0] else None
+    now = utc_iso()
+    now_local = _reply_module().local_iso(now, tz)
+    con.execute(
+        "INSERT INTO action_log (person_id, listing_id, broker_id, actor, action, channel, "
+        "request_id, result, evidence_path, listing_url, occurred_at_utc, occurred_at_local) "
+        "VALUES (?, NULL, ?, 'agent', ?, 'privacy_request', ?, ?, NULL, NULL, ?, ?)",
+        (person_id, broker_id, action, f"pr-{request_id}", result, now, now_local),
+    )
+
+
 def create_law_request(
     con: sqlite3.Connection,
     person_id: int,
@@ -4487,6 +4552,7 @@ def create_law_request(
          json.dumps(plan["assumptions"]), utc_iso()),
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    _log_law_action(con, person_id, bid, "law_request", rid, f"{pack['pack_id']}@{pack['pack_version']} ({sel.reason})")
     out = {"id": rid, "text": text, "plan": plan, "clocks": []}
     if received_on is not None:
         out["clocks"] = law_request_event(con, rid, "received", received_on, packs=packs)["clocks"]
@@ -4542,6 +4608,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
                 )
         con.execute("UPDATE privacy_request SET received_on = ? WHERE id = ?", (day, request_id))
         req["received_on"] = day
+        _log_law_action(con, int(req["person_id"]), req.get("broker_id"), "law_received", request_id, day)
         if pack is None:
             result["note"] = why
             return result
@@ -4589,6 +4656,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
             (f"; superseded by extension noticed {day}", request_id, *replace),
         )
         con.execute("UPDATE privacy_request SET extended_on = ? WHERE id = ?", (day, request_id))
+        _log_law_action(con, int(req["person_id"]), req.get("broker_id"), "law_extended", request_id, day)
         for clk in clocks:
             _insert_request_clock(con, req, clk, clk["name"])
         result["clocks"] = clocks
@@ -4600,6 +4668,7 @@ def law_request_event(con: sqlite3.Connection, request_id: int, event: str, on: 
             (request_id,),
         )
         con.execute("UPDATE privacy_request SET closed_on = ? WHERE id = ?", (day, request_id))
+        _log_law_action(con, int(req["person_id"]), req.get("broker_id"), "law_closed", request_id, day)
         return result
     raise ValueError(f"unknown event {event!r}")
 
@@ -4636,6 +4705,7 @@ def create_law_appeal(con: sqlite3.Connection, request_id: int,
          req["filing_mode"], req["filing_authority_id"], req["inbox"], tid, text, laws.sha256_text(text), req["assumptions"], utc_iso()),
     )
     rid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    _log_law_action(con, int(req["person_id"]), req.get("broker_id"), "law_appeal", rid, f"parent pr-{request_id}")
     # No address on file: the stored text keeps the bracketed placeholder, and the caller says so.
     return {"id": rid, "text": text, "needs_reply_address": not (req["inbox"] or "").strip()}
 
@@ -4694,7 +4764,7 @@ def cmd_law_validate(args: argparse.Namespace) -> int:
         try:
             for note in laws.pack_warnings(laws.load_pack_file(path)):
                 print(f"{path.name}: warning: {note}", file=sys.stderr)
-        except (OSError, ValueError, RecursionError):  # a pathologically nested pack
+        except (OSError, ValueError, TypeError, RecursionError):  # malformed or pathologically nested pack
             pass
     print(f"{len(results) - len(bad)}/{len(results)} packs valid")
     return 1 if bad else 0
@@ -4807,6 +4877,12 @@ def cmd_law_event(args: argparse.Namespace) -> int:
                 _reply_module().check_not_future(parsed_event_date, label, local_today())
         with connect(db, readonly=False) as con:
             if args.event == "appeal":
+                if args.date is not None:
+                    print(
+                        "# note: --date is ignored when generating an appeal; record receipt later "
+                        "with --event received --date YYYY-MM-DD",
+                        file=sys.stderr,
+                    )
                 out = create_law_appeal(con, args.request_id)
                 con.commit()
                 print(f"# appeal privacy_request {out['id']}; record its receipt with --event received",
@@ -4863,6 +4939,10 @@ def cmd_reply(args: argparse.Namespace) -> int:
     mod = _reply_module()
     try:
         text, from_domain = "", ""
+        if args.filed and (args.file or args.text):
+            raise ValueError("do not combine --filed with --text or --file")
+        if args.filed and args.case_id:
+            raise ValueError("--filed opens a new filed case and cannot be combined with --case-id")
         if args.file:
             text, from_domain = mod.read_message(args.file)
         elif args.text:
@@ -4994,31 +5074,35 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="ryd",
         description="remove-your-data workspace + localhost report dashboard",
+        allow_abbrev=False,
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    init_p = sub.add_parser("init", help="create workspace and empty SQLite log")
+    def add_sub(name: str, **kwargs: Any) -> argparse.ArgumentParser:
+        return sub.add_parser(name, allow_abbrev=False, **kwargs)
+
+    init_p = add_sub("init", help="create workspace and empty SQLite log")
     init_p.add_argument("--workspace", type=Path, required=True)
     init_p.set_defaults(func=cmd_init)
 
-    serve_p = sub.add_parser("serve", help="localhost HTML running report")
+    serve_p = add_sub("serve", help="localhost HTML running report")
     serve_p.add_argument("--workspace", type=Path)
     serve_p.add_argument("--demo", action="store_true", help="seed fake data and serve")
     serve_p.add_argument("--host", default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8765)
     serve_p.set_defaults(func=cmd_serve)
 
-    exp = sub.add_parser("export", help="write a static HTML snapshot")
+    exp = add_sub("export", help="write a static HTML snapshot")
     exp.add_argument("--workspace", type=Path, required=True)
     exp.add_argument("--out", type=Path)
     exp.set_defaults(func=cmd_export)
 
-    csv_p = sub.add_parser("export-csv", help="write evidence chronology CSV")
+    csv_p = add_sub("export-csv", help="write evidence chronology CSV")
     csv_p.add_argument("--workspace", type=Path, required=True)
     csv_p.add_argument("--out", type=Path)
     csv_p.set_defaults(func=cmd_export_csv)
 
-    ap = sub.add_parser("add-person", help="add a family member or friend to the roster")
+    ap = add_sub("add-person", help="add a family member or friend to the roster")
     ap.add_argument("--workspace", type=Path, required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--relationship", default="other", choices=[r for r in RELATIONSHIPS if r != "self"])
@@ -5029,7 +5113,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--deceased", action="store_true", help="mark as deceased relative (memorial/executor path only; blocks living-person opt-outs and CA DROP)")
     ap.set_defaults(func=cmd_add_person)
 
-    up = sub.add_parser("update-person", help="update one person's name, residency, timezone, consent, active, deceased, or DROP status")
+    up = add_sub("update-person", help="update one person's name, residency, timezone, consent, active, deceased, or DROP status")
     up.add_argument("--workspace", type=Path, required=True)
     up.add_argument("--person-id", type=_row_id, required=True)
     up.add_argument("--name")
@@ -5042,26 +5126,26 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--deceased", choices=("0", "1"), help="mark (1) or clear (0) deceased status on a family member")
     up.set_defaults(func=cmd_update_person)
 
-    apr = sub.add_parser("add-primary", help="create the primary person (SKILL.md section 1, intake)")
+    apr = add_sub("add-primary", help="create the primary person (SKILL.md section 1, intake)")
     apr.add_argument("--workspace", type=Path, required=True)
     apr.add_argument("--name", required=True)
     apr.add_argument("--country", default="US", help="two-letter country code (default US)")
     apr.add_argument("--region", help="state or province code, e.g. CA (required when --country is US)")
     apr.set_defaults(func=cmd_add_primary)
 
-    ic = sub.add_parser("intake-complete", help="mark the primary's intake finished (after intake questions)")
+    ic = add_sub("intake-complete", help="mark the primary's intake finished (after intake questions)")
     ic.add_argument("--workspace", type=Path, required=True)
-    ic.add_argument("--person-id", type=int, required=True)
+    ic.add_argument("--person-id", type=_row_id, required=True)
     ic.set_defaults(func=cmd_intake_complete)
 
-    ai = sub.add_parser("add-ident", help="add alias/address/phone/email to a person")
+    ai = add_sub("add-ident", help="add alias/address/phone/email to a person")
     ai.add_argument("--workspace", type=Path, required=True)
     ai.add_argument("--person-id", type=_row_id, required=True)
     ai.add_argument("--kind", required=True, choices=IDENT_KINDS)
     ai.add_argument("--value", required=True)
     ai.set_defaults(func=cmd_add_ident)
 
-    al = sub.add_parser("add-listing", help="record a listing the person confirmed is theirs")
+    al = add_sub("add-listing", help="record a listing the person confirmed is theirs")
     al.add_argument("--workspace", type=Path, required=True)
     al.add_argument("--person-id", type=_row_id, required=True)
     al.add_argument("--broker", required=True, help="site name as the person would say it, e.g. Whitepages")
@@ -5071,12 +5155,12 @@ def build_parser() -> argparse.ArgumentParser:
     al.add_argument("--pii-shown", help="what the listing shows, e.g. 'name, city, age range' (optional)")
     al.set_defaults(func=cmd_add_listing)
 
-    pk = sub.add_parser("pack", help="print search queries for consented people")
+    pk = add_sub("pack", help="print search queries for consented people")
     pk.add_argument("--workspace", type=Path, required=True)
     pk.add_argument("--person-id", type=_row_id)
     pk.set_defaults(func=cmd_pack)
 
-    sc = sub.add_parser("serp-check", help="opt-in SerpApi multi-engine leftover check (watch-only)")
+    sc = add_sub("serp-check", help="opt-in SerpApi multi-engine leftover check (watch-only)")
     sc.add_argument("--workspace", type=Path, required=True)
     sc.add_argument("--person-id", type=_row_id)
     sc.add_argument("--serpapi", action="store_true", help="opt in (needs SERPAPI_API_KEY)")
@@ -5084,7 +5168,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--allow-max", action="store_true")
     sc.set_defaults(func=cmd_serp_check)
 
-    st = sub.add_parser("settings", help="show or change household scan routine")
+    st = add_sub("settings", help="show or change household scan routine")
     st.add_argument("--workspace", type=Path, required=True)
     st.add_argument("--show", action="store_true")
     st.add_argument("--cadence")
@@ -5095,14 +5179,14 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--apply-people", action="store_true")
     st.set_defaults(func=cmd_settings)
 
-    rc = sub.add_parser("recap", help="read-only session-start recap of the ledger (for agents)")
+    rc = add_sub("recap", help="read-only session-start recap of the ledger (for agents)")
     rc.add_argument("--workspace", type=Path, required=True)
     rc.add_argument("--person-id", type=_row_id)
     rc.add_argument("--json", action="store_true")
     rc.add_argument("--names", choices=("label", "initials", "none"), default="label")
     rc.set_defaults(func=cmd_recap)
 
-    rp = sub.add_parser("report", help="chat-ready results: markdown (default), text, json, or PNG card")
+    rp = add_sub("report", help="chat-ready results: markdown (default), text, json, or PNG card")
     rp.add_argument("--workspace", type=Path, required=True)
     rp.add_argument("--person-id", type=_row_id)
     fmt = rp.add_mutually_exclusive_group()
@@ -5117,7 +5201,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--no-emoji", action="store_true")
     rp.set_defaults(func=cmd_report)
 
-    ry = sub.add_parser("reply", help="classify a broker reply and update the case")
+    ry = add_sub("reply", help="classify a broker reply and update the case")
     ry.add_argument("--workspace", type=Path, required=True)
     ry.add_argument("--case-id", type=_row_id)
     ry.add_argument("--person-id", type=_row_id)
@@ -5132,7 +5216,7 @@ def build_parser() -> argparse.ArgumentParser:
     ry.add_argument("--json", action="store_true")
     ry.set_defaults(func=cmd_reply)
 
-    rk = sub.add_parser("recheck", help="record a fresh search or URL check")
+    rk = add_sub("recheck", help="record a fresh search or URL check")
     rk.add_argument("--workspace", type=Path, required=True)
     rk.add_argument("--case-id", type=_row_id, required=True)
     rk.add_argument("--outcome", required=True, choices=("missing", "present"))
@@ -5141,7 +5225,7 @@ def build_parser() -> argparse.ArgumentParser:
     rk.add_argument("--json", action="store_true")
     rk.set_defaults(func=cmd_recheck)
 
-    ms = sub.add_parser("mark-sent", help="record that the person sent the current draft")
+    ms = add_sub("mark-sent", help="record that the person sent the current draft")
     ms.add_argument("--workspace", type=Path, required=True)
     ms.add_argument("--case-id", type=_row_id, required=True)
     ms.add_argument("--step", choices=("follow_up", "final_notice", "regulator", "appeal"))
@@ -5149,18 +5233,18 @@ def build_parser() -> argparse.ArgumentParser:
     ms.add_argument("--json", action="store_true")
     ms.set_defaults(func=cmd_mark_sent)
 
-    nx = sub.add_parser("next", help="what's next: needs you, waiting, overdue, confirmed gone")
+    nx = add_sub("next", help="what's next: needs you, waiting, overdue, confirmed gone")
     nx.add_argument("--workspace", type=Path, required=True)
     nx.add_argument("--person-id", type=_row_id)
     nx.add_argument("--on", help="YYYY-MM-DD to plan as of (default today)")
     nx.add_argument("--json", action="store_true")
     nx.set_defaults(func=cmd_next)
 
-    lv = sub.add_parser("law-validate", help="check US state law packs against the schema")
+    lv = add_sub("law-validate", help="check US state law packs against the schema")
     lv.add_argument("--packs", type=Path, help="pack directory (default laws/packs)")
     lv.set_defaults(func=cmd_law_validate)
 
-    ar = sub.add_parser("attest-residency", help="record the person's stated US state of residence")
+    ar = add_sub("attest-residency", help="record the person's stated US state of residence")
     ar.add_argument("--workspace", type=Path, required=True)
     ar.add_argument("--person-id", type=_row_id, required=True)
     ar.add_argument("--region", required=True, help="two-letter state code or DC")
@@ -5168,7 +5252,7 @@ def build_parser() -> argparse.ArgumentParser:
     ar.add_argument("--confirm", action="store_true", help="the person stated this residency")
     ar.set_defaults(func=cmd_attest_residency)
 
-    rf = sub.add_parser(
+    rf = add_sub(
         "record-filer",
         help="optional: switch how a person's requests are filed (family default: household inbox)",
     )
@@ -5182,7 +5266,7 @@ def build_parser() -> argparse.ArgumentParser:
     rf.add_argument("--note", help="optional free-text note")
     rf.set_defaults(func=cmd_record_filer)
 
-    lp = sub.add_parser("law-plan", help="read-only: which law pack, wording and clocks apply")
+    lp = add_sub("law-plan", help="read-only: which law pack, wording and clocks apply")
     lp.add_argument("--workspace", type=Path, required=True)
     lp.add_argument("--person-id", type=_row_id, required=True)
     lp.add_argument("--rights", help="comma list: delete,opt_out,access,correct,portability")
@@ -5193,7 +5277,7 @@ def build_parser() -> argparse.ArgumentParser:
     lp.add_argument("--json", action="store_true")
     lp.set_defaults(func=cmd_law_plan)
 
-    lr = sub.add_parser("law-request", help="render a request for one controller and record the exact text")
+    lr = add_sub("law-request", help="render a request for one controller and record the exact text")
     lr.add_argument("--workspace", type=Path, required=True)
     lr.add_argument("--person-id", type=_row_id, required=True)
     lr.add_argument("--controller", required=True, help="business or data broker name")
@@ -5205,7 +5289,7 @@ def build_parser() -> argparse.ArgumentParser:
     lr.add_argument("--out", type=Path, help="write the text here (mode 600) instead of stdout")
     lr.set_defaults(func=cmd_law_request)
 
-    le = sub.add_parser("law-event", help="record receipt, extension notice, appeal, or closure")
+    le = add_sub("law-event", help="record receipt, extension notice, appeal, or closure")
     le.add_argument("--workspace", type=Path, required=True)
     le.add_argument("--request-id", type=_row_id, required=True)
     le.add_argument("--event", required=True, choices=("received", "extended", "appeal", "closed"))
