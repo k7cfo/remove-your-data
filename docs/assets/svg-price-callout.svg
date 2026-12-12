@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 96" width="1200" height="96" role="img" aria-label="Built like an expensive $299 per year privacy suite. Costs $0. Free and always free.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 96" width="1200" height="96" role="img" aria-label="Built like an expensive $250 per year privacy suite. Costs $0. Free and always free.">
   <defs>
     <linearGradient id="banner" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#06281E"/>
@@ -12,6 +12,6 @@
     </linearGradient>
   </defs>
   <rect x="1.5" y="1.5" width="1197" height="93" rx="14" fill="url(#banner)" stroke="url(#border)" stroke-width="2"/>
-  <text x="600" y="42" text-anchor="middle" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" letter-spacing="0.4">BUILT LIKE A $299/YR LUXURY PRIVACY SUITE — YET IT COSTS $0 FOREVER</text>
+  <text x="600" y="42" text-anchor="middle" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="22" font-weight="800" letter-spacing="0.4">BUILT LIKE A $250/YR LUXURY PRIVACY SUITE — YET IT COSTS $0 FOREVER</text>
   <text x="600" y="70" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="13.5" font-weight="700" letter-spacing="1.4">FREE TODAY · FREE TOMORROW · FREE FOR YOUR WHOLE FAMILY · APACHE-2.0 OPEN SOURCE</text>
 </svg>
