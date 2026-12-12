@@ -109,6 +109,12 @@ RELATIONSHIP_LABELS = {
     "parent": "Parent",
     "other": "Friend or other family",
 }
+DRAFT_KIND_LABELS = {
+    "follow_up": "follow-up letter",
+    "final_notice": "final notice",
+    "regulator": "regulator complaint",
+    "appeal": "appeal letter",
+}
 # Statuses a hand-recorded listing can start in. pending_drop belongs to the California DROP flow.
 LISTING_STATUSES = ("found", "filed", "pending_verify", "gone", "leftover", "blocked")
 LISTING_URL_MAX = 2048
@@ -1661,6 +1667,27 @@ def load_report(
         )
         if r["name"] and safe_http_url(r["optout_url"])
     }
+    # Local loopback-only map of persisted, hash-verified drafts awaiting human approval.
+    # Never copied into public_queue, recap, report cards, hero shots, remote preview, or static exports.
+    local_drafts: dict[int, dict[str, str]] = {}
+    if pid is not None and table_cols(con, "broker_case"):
+        rr = _reply_module()
+        for row in con.execute(
+            """
+            SELECT id, draft_kind, draft_text, draft_sha256, due_basis
+            FROM broker_case
+            WHERE person_id = ? AND draft_status = 'awaiting_approval' AND draft_text IS NOT NULL
+            """,
+            (pid,),
+        ):
+            text = str(row["draft_text"] or "")
+            if text and rr.sha256_text(text) == (row["draft_sha256"] or ""):
+                kind = str(row["draft_kind"] or "")
+                local_drafts[int(row["id"])] = {
+                    "draft_kind": kind,
+                    "draft_text": text,
+                    "draft_note": rr.draft_note(kind, str(row["due_basis"] or "")) or "",
+                }
     return {
         "generated_at": utc_iso(now),
         "person": person,
@@ -1682,6 +1709,7 @@ def load_report(
         "next_due": utc_iso(next_due) if next_due else None,
         "unhandled_mail": unhandled_mail,
         "broker_optout_urls": broker_optout_urls,
+        "local_drafts": local_drafts,
         # The person's calendar day, the same one `next` plans with, not the UTC date.
         "queue": _safe_queue(con, pid, today) if pid is not None else empty_queue,
         "sample": bool(
@@ -1922,7 +1950,14 @@ def ident_line(idents: list[dict[str, Any]]) -> str:
     return '<p class="sub idents">' + escape(" · ".join(bits[:8])) + "</p>"
 
 
-def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> str:
+def render_html(
+    report: dict[str, Any],
+    *,
+    live: bool,
+    hero: bool = False,
+    flash: str = "",
+    remote_preview: bool = False,
+) -> str:
     person = report["person"]
     now = parse_utc(report["generated_at"]) or utcnow()
     name = person["legal_name"] if person else "Takedown report"
@@ -1959,10 +1994,12 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         pulse_big = "No clocks"
         pulse_note = "File a listing to start the legal timer."
     settings = report.get("settings") or dict(SETTINGS_DEFAULTS)
+    show_drafts = bool(live and not hero and not remote_preview)
+    has_drafts = bool(show_drafts and (report.get("local_drafts") or {}))
     refresh_s = int(settings.get("refresh_seconds") or "30")
     refresh = (
         f'<meta http-equiv="refresh" content="{refresh_s}">'
-        if live and not hero and refresh_s > 0
+        if live and not hero and not has_drafts and refresh_s > 0
         else ""
     )
     links = (
@@ -1984,6 +2021,11 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
         '<div class="callout"><strong>Routine paused.</strong>'
         "<span>The agent should not search or file until you unpause in Settings.</span></div>"
         if paused and not hero
+        else ""
+    )
+    flash_html = (
+        f'<p class="callout"><strong>{escape(flash)}</strong></p>'
+        if flash and live and not hero
         else ""
     )
     sample_chip = (
@@ -2092,6 +2134,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
   </nav>
   {who}
   {pause_banner}
+  {flash_html}
   <section class="masthead">
     <div>
       <p class="eyebrow">Subject</p>
@@ -2119,7 +2162,7 @@ def render_html(report: dict[str, Any], *, live: bool, hero: bool = False) -> st
   </section>
   {callout}
   <h2>What's next</h2>
-  {_next_html(report)}
+  {_next_html(report, show_drafts=show_drafts)}
   <h2>Listings</h2>
   {listing_cards(report["listings"])}
   <div class="below">
@@ -2195,12 +2238,14 @@ def _needs_you_coaching(row: dict[str, Any]) -> str:
     return ""
 
 
-def _next_html(report: dict[str, Any]) -> str:
-    """Local dashboard groups with plain-English coaching and official broker opt-out links."""
+def _next_html(report: dict[str, Any], *, show_drafts: bool = False) -> str:
+    """Local dashboard groups with plain-English coaching, official opt-out links, and loopback draft review."""
     queue = report.get("queue") or {}
     counts = queue.get("counts") or {}
     groups = queue.get("groups") or {}
     optout_urls = report.get("broker_optout_urls") or {}
+    local_drafts = (report.get("local_drafts") or {}) if show_drafts else {}
+    pid = (report.get("person") or {}).get("id")
     summary = (
         f"{int(counts.get('needs_you', 0))} need you · "
         f"{int(counts.get('waiting', 0))} waiting on a broker · "
@@ -2214,6 +2259,7 @@ def _next_html(report: dict[str, Any]) -> str:
         ("gone", "Confirmed gone"),
     )
     blocks = [f"<p>{escape(summary)}. Nothing is sent automatically.</p>"]
+    any_draft_rendered = False
     for key, label in labels:
         rows = groups.get(key) or []
         body = []
@@ -2237,9 +2283,35 @@ def _next_html(report: dict[str, Any]) -> str:
                     f'<a class="next-link" href="{escape(official, quote=True)}" '
                     f'rel="noreferrer noopener">Open official opt-out page</a>'
                 )
+            draft_html = ""
+            cid = row.get("case_id")
+            if show_drafts and cid is not None and int(cid) in local_drafts:
+                draft = local_drafts[int(cid)]
+                dkind = draft.get("draft_kind") or ""
+                dlabel = DRAFT_KIND_LABELS.get(dkind, dkind.replace("_", " ") or "letter")
+                dnote = draft.get("draft_note") or ""
+                dtext = draft.get("draft_text") or ""
+                note_html = f'<p class="draft-note">{escape(dnote)}</p>' if dnote else ""
+                pid_input = f'<input type="hidden" name="person_id" value="{int(pid)}">' if pid else ""
+                draft_html = (
+                    '<details class="draft-box">'
+                    f"<summary>Review &amp; approve {escape(dlabel)}</summary>"
+                    f"{note_html}"
+                    f'<textarea class="draft-text" readonly rows="10" '
+                    f'aria-label="Draft {escape(dlabel)} for {escape(broker)}">{escape(dtext)}</textarea>'
+                    '<div class="draft-actions">'
+                    '<button type="button" class="draft-copy" data-copy-draft="1">Copy letter</button>'
+                    '<form method="post" action="/mark-sent" class="inline">'
+                    f'<input type="hidden" name="case_id" value="{int(cid)}">'
+                    f'<input type="hidden" name="step" value="{escape(dkind, quote=True)}">'
+                    f"{pid_input}"
+                    '<button type="submit">I sent this letter</button>'
+                    "</form></div></details>"
+                )
+                any_draft_rendered = True
             body.append(
                 f'<li><div class="next-row"><span>{escape(headline)}</span>{verdict_html}</div>'
-                f"{coach_html}{link_html}</li>"
+                f"{coach_html}{link_html}{draft_html}</li>"
             )
         if not body:
             body.append('<li class="muted">None.</li>')
@@ -2247,6 +2319,16 @@ def _next_html(report: dict[str, Any]) -> str:
         if extra > 0:
             body.append(f'<li class="muted">+{extra} more</li>')
         blocks.append(f'<h3>{escape(label)}</h3><ul class="next-list">{"".join(body)}</ul>')
+    if any_draft_rendered:
+        blocks.append(
+            "<script>(function(){document.querySelectorAll('[data-copy-draft]').forEach(function(btn){"
+            "btn.addEventListener('click',function(){var box=btn.closest('.draft-box');"
+            "var ta=box&&box.querySelector('textarea');if(!ta)return;"
+            "function done(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy letter';},2000);}"
+            "if(navigator.clipboard&&navigator.clipboard.writeText){"
+            "navigator.clipboard.writeText(ta.value).then(done).catch(function(){ta.select();document.execCommand('copy');done();});"
+            "}else{ta.select();document.execCommand('copy');done();}});});})();</script>"
+        )
     return "\n".join(blocks)
 
 
@@ -3282,7 +3364,7 @@ def person_query(qs: dict[str, list[str]]) -> int | None:
     return n if n is not None and 0 < n < 2**63 else None
 
 
-FLASH_OK = ("Saved.",)
+FLASH_OK = ("Saved.", "Marked sent.")
 
 
 def flash_text(qs: dict[str, list[str]]) -> str:
@@ -3373,7 +3455,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, b"database is not synthetic demo data\n", "text/plain; charset=utf-8")
             return
         if path in ("/", "/index.html"):
-            html = render_html(report, live=True, hero=hero)
+            flash = flash_text(qs)
+            html = render_html(
+                report,
+                live=True,
+                hero=hero,
+                flash=flash,
+                remote_preview=self.allow_remote_preview,
+            )
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/report.html":
             html = render_html(report, live=False, hero=hero)
@@ -3420,14 +3509,55 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, b"bad request\n", "text/plain; charset=utf-8")
             return
         path = parsed.path
-        if self.allow_remote_preview and path == "/roster":
-            self._send(403, b"remote preview cannot edit roster\n", "text/plain; charset=utf-8")
+        if self.allow_remote_preview and path in ("/roster", "/mark-sent"):
+            msg = (
+                b"remote preview cannot mark drafts sent\n"
+                if path == "/mark-sent"
+                else b"remote preview cannot edit roster\n"
+            )
+            self._send(403, msg, "text/plain; charset=utf-8")
             return
         try:
             fields = read_post(self)
         except ValueError as exc:
-            dest = "/settings" if path == "/settings" else "/roster"
+            dest = "/settings" if path == "/settings" else ("/" if path == "/mark-sent" else "/roster")
             self._redirect(dest + "?err=" + quote(str(exc)))
+            return
+        if path == "/mark-sent":
+            pid_raw = (fields.get("person_id") or "").strip()
+            try:
+                pid_val = int(pid_raw) if pid_raw else None
+                if pid_val is not None and not (0 < pid_val < 2**63):
+                    pid_val = None
+            except ValueError:
+                pid_val = None
+            base_dest = f"/?p={pid_val}" if pid_val else "/"
+            sep = "&" if "?" in base_dest else "?"
+            try:
+                case_id = row_id(fields.get("case_id"))
+                step = (fields.get("step") or "").strip() or None
+                with connect(self.db_path, readonly=False) as con:
+                    rr = _reply_module()
+                    p_row = con.execute(
+                        "SELECT p.id, p.timezone FROM broker_case c "
+                        "JOIN person p ON p.id = c.person_id WHERE c.id = ?",
+                        (case_id,),
+                    ).fetchone()
+                    today = rr.person_today(p_row["timezone"]) if p_row else rr.default_today()
+                    rr.mark_sent(con, case_id=case_id, today=today, step=step)
+                    clear_sample(con)
+                    con.commit()
+                    if p_row:
+                        base_dest = f"/?p={int(p_row['id'])}"
+                        sep = "&"
+            except ValueError as exc:
+                self._redirect(f"{base_dest}{sep}err=" + quote(str(exc)))
+                return
+            except (sqlite3.Error, FileNotFoundError) as exc:
+                sys.stderr.write("dashboard database error: %s\n" % type(exc).__name__)
+                self._redirect(f"{base_dest}{sep}err=" + quote("Database error."))
+                return
+            self._redirect(f"{base_dest}{sep}ok=" + quote("Marked sent."))
             return
         if path == "/settings":
             try:
