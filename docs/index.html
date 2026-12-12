@@ -1027,8 +1027,32 @@
     border: 1.5px solid var(--line-bright);
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
   }
+  .lightbox-close {
+    position: fixed;
+    top: 18px;
+    right: 22px;
+    z-index: 101;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-bright);
+    background: rgba(12, 21, 36, 0.92);
+    color: var(--ink);
+    font: 700 22px/1 var(--sans);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lightbox-close:hover, .lightbox-close:focus-visible { background: var(--em-bright); color: #03140d; outline: 2px solid var(--em-bright); outline-offset: 2px; }
 
   /* Responsive */
+  @media (max-width: 1120px) {
+    .topbar-inner { gap: 10px; padding: 10px 16px; }
+    .free-pill { display: none; }
+    .nav-links { flex-wrap: nowrap; gap: 2px; }
+    .nav-links a { padding: 6px 7px; font-size: 10.5px; letter-spacing: 0.04em; white-space: nowrap; }
+  }
   @media (max-width: 960px) {
     .nav-links { display: none; }
     .qr-console,
@@ -1151,7 +1175,7 @@
           <div class="hstat"><b>$0.00</b><span>Free Today &amp; Forever</span></div>
           <div class="hstat sky"><b>Up to 12</b><span>Family &amp; Friends Free</span></div>
           <div class="hstat gold"><b>600+ / 20</b><span>CA DROP + US Law Packs</span></div>
-          <div class="hstat"><b>741 Pass</b><span>Zero-Dep Python QA</span></div>
+          <div class="hstat"><b>850+ Pass</b><span>Zero-Dep Python QA</span></div>
         </div>
       </div>
     </div>
@@ -1285,7 +1309,7 @@
 
           <div class="calc-nums">
             <div class="cnum bad">
-              <b id="paidYr">$516/yr</b>
+              <b id="paidYr">$429/yr</b>
               <span>Typical Paid Services (Est.)</span>
             </div>
             <div class="cnum good">
@@ -1293,7 +1317,7 @@
               <span>Remove Your Data (Always)</span>
             </div>
             <div class="cnum bad">
-              <b id="paid5">$2,580</b>
+              <b id="paid5">$2,145</b>
               <span>5-Year Paid Total</span>
             </div>
             <div class="cnum good">
@@ -1303,7 +1327,7 @@
           </div>
 
           <div class="savings-banner" id="savingsLine">
-            You keep ~$2,580 over 5 years protecting 4 people, with $0 ever billed.
+            You keep ~$2,145 over 5 years protecting 4 people, with $0 ever billed.
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1457,17 +1481,17 @@
           </div>
           <div class="visual-card" data-zoom="assets/status-card-live-dark.png" style="background:#070b12">
             <img src="assets/status-card-live-dark.png" alt="Live built-in zero-dependency stdlib dark PNG status card" style="object-fit:contain;background:#070b12;padding:12px">
-            <div class="visual-cap"><strong>Built-In Stdlib PNG Renderer:</strong> Generated live with zero Pillow dependency (`struct` + `zlib` 5x7 bitmap font) and strict PII redaction.</div>
+            <div class="visual-cap"><strong>Built-In Stdlib PNG Renderer:</strong> Generated live with zero Pillow dependency (<code>struct</code> + <code>zlib</code> 5x7 bitmap font) and strict PII redaction.</div>
           </div>
         </div>
         <div class="tour-grid-3">
           <div class="visual-card" data-zoom="dashboard.png">
             <img src="dashboard.png" alt="Redesigned Obsidian Vault local dashboard screenshot">
-            <div class="visual-cap"><strong>Local Cockpit (`127.0.0.1:8765`):</strong> Optional read-only household progress view, WCAG AA verified.</div>
+            <div class="visual-cap"><strong>Local Cockpit (<code>127.0.0.1:8765</code>):</strong> Optional household progress view with loopback draft review, WCAG AA verified.</div>
           </div>
           <div class="visual-card" data-zoom="roster.png">
             <img src="roster.png" alt="Household Roster view for up to 12 family members">
-            <div class="visual-cap"><strong>Household Roster:</strong> Manage aliases, phones, allowlisted `keep_host` pages, and per-person consent.</div>
+            <div class="visual-cap"><strong>Household Roster:</strong> Manage aliases, phones, allowlisted <code>keep_host</code> pages, and per-person consent.</div>
           </div>
           <div class="visual-card" data-zoom="settings.png">
             <img src="settings.png" alt="Household cadence and anonymity settings view">
@@ -1519,7 +1543,7 @@
         </div>
         <div class="pillar violet">
           <h3>04 · Why You Would Use It</h3>
-          <p><strong>$0 forever</strong>, zero third-party pip dependencies, zero cloud dossier, zero structural conflict of interest, <strong>741 passing QA tests</strong> across Python 3.10 to 3.13 + headless Chromium smoke checks, formula-neutralized CSV evidence exports for regulators or attorneys, and full source control on GitHub.</p>
+          <p><strong>$0 forever</strong>, zero third-party pip dependencies, zero cloud dossier, zero structural conflict of interest, <strong>850+ passing QA tests</strong> across Python 3.10 to 3.13 + headless Chromium smoke checks, formula-neutralized CSV evidence exports for regulators or attorneys, and full source control on GitHub.</p>
         </div>
       </div>
 
@@ -1590,7 +1614,7 @@
           <div>
             <span class="eyebrow gold" style="margin-bottom:10px">Share With Friends, Family &amp; Press</span>
             <h3 style="margin:0 0 8px;font-size:24px">Interactive Launch Press Kit</h3>
-            <p style="margin:0;color:var(--ink-soft);font-size:14.5px">Open the interactive 5-tab marketing packet for one-click X threads, brand-clean `$0 Forever` graphics, global law tables, the deep code autopsy, and downloadable video/audio files.</p>
+            <p style="margin:0;color:var(--ink-soft);font-size:14.5px">Open the interactive 5-tab marketing packet for one-click X threads, brand-clean <strong>$0 Forever</strong> graphics, global law tables, the deep code autopsy, and downloadable video/audio files.</p>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <a class="btn btn-gold btn-sm" href="press-kit.html">Open 5-Tab Press Kit</a>
@@ -1623,7 +1647,7 @@
         <a href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">1-Click Grok Bot</a> ·
         <a href="watch-feature.html">11.5-Min Walkthrough</a> ·
         <a href="press-kit.html">Launch Press Kit</a> ·
-        <a href="PRIVACY.md">Privacy Audit</a> ·
+        <a href="privacy.html">Privacy Audit</a> ·
         Zero trackers, zero cookies, zero telemetry.
       </p>
     </div>
@@ -1644,8 +1668,9 @@
 </a>
 
 <!-- FULLSCREEN LIGHTBOX -->
-<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Expanded preview">
-  <img id="lightboxImg" src="" alt="">
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Expanded preview" tabindex="-1">
+  <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close preview">&times;</button>
+  <img id="lightboxImg" alt="">
 </div>
 
 <script>
@@ -1716,6 +1741,7 @@
     purgedTotal++;
     if (purgeEl) purgeEl.textContent = String(purgedTotal);
     burst(n.x, n.y, '#00f5a0');
+    if (reduceMotion) draw();
     setTimeout(() => {
       // Respawn a fresh broker node on the outer edge so the mesh stays playful
       n.broker = true;
@@ -1723,24 +1749,30 @@
       n.r = 4.4;
       n.x = Math.random() < 0.5 ? 20 : W - 20;
       n.y = Math.random() * H;
+      if (reduceMotion) draw();
     }, 9000);
   }
 
-  canvas.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-  canvas.addEventListener('pointerleave', () => { mouse.x = -9999; mouse.y = -9999; });
-  canvas.addEventListener('click', (e) => {
+  window.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true });
+  window.addEventListener('pointerleave', () => { mouse.x = -9999; mouse.y = -9999; });
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest('a, button, input, select, textarea, video, audio, summary, details, [data-zoom], .card, .topbar, .hud-left, .hud-right, .lightbox, .terminal, .bcard, .visual-card, .pillar')) {
+      return;
+    }
     const cx = e.clientX, cy = e.clientY;
     for (const n of nodes) {
-      if (n.broker && Math.hypot(n.x - cx, n.y - cy) < 26) {
+      if (n.broker && Math.hypot(n.x - cx, n.y - cy) < 34) {
         purgeNode(n);
         return;
       }
     }
     burst(cx, cy, '#38bdf8');
+    if (reduceMotion) draw();
   });
 
   document.getElementById('purgeAllBtn').addEventListener('click', () => {
     nodes.forEach((n) => { if (n.broker) purgeNode(n); });
+    if (reduceMotion) draw();
   });
 
   function draw() {
@@ -1964,8 +1996,28 @@
   });
   renderAi('grok');
 
+  function copyToClipboard(text, onDone) {
+    function fallback() {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_e) { /* ignored */ }
+      document.body.removeChild(ta);
+      onDone();
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(onDone).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
   copyPromptBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(promptText.textContent).then(() => {
+    copyToClipboard(promptText.textContent, () => {
       copyPromptBtn.textContent = 'COPIED TO CLIPBOARD! PASTE INTO YOUR AI NOW';
       copyPromptBtn.classList.add('copied');
       setTimeout(() => {
@@ -2036,7 +2088,18 @@
     return ['handhold', 'Guided Opt-Out'];
   }
 
+  let simRunning = false;
+  let simTimers = [];
+  function clearSimTimers() {
+    simTimers.forEach((id) => clearTimeout(id));
+    simTimers = [];
+    simRunning = false;
+  }
+
   function renderBrokers() {
+    clearSimTimers();
+    const simBtn = document.getElementById('simSweepBtn');
+    if (simBtn) simBtn.textContent = '\u25B6 Simulate Live Takedown Sweep';
     const q = (searchIn.value || '').trim().toLowerCase();
     const rows = BROKERS.filter((b) => {
       if (activeCat !== 'all' && b.cat !== activeCat) return false;
@@ -2045,7 +2108,7 @@
     });
     grid.innerHTML = rows.map((b, i) => {
       const [cls, lab] = statusMeta(b.status);
-      return `<article class="bcard" data-status="${b.status}" data-idx="${i}">
+      return `<article class="bcard" data-status="${b.status}" data-orig-cls="${cls}" data-orig-lab="${lab}" data-idx="${i}">
         <div class="bcard-top"><h4>${b.name}</h4><span class="bpill ${cls}">${lab}</span></div>
         <div class="bmethod">${b.method}</div>
         <p>${b.note}</p>
@@ -2066,33 +2129,44 @@
   renderBrokers();
 
   // Interactive Sweep Simulation
-  let simRunning = false;
   document.getElementById('simSweepBtn').addEventListener('click', () => {
     if (simRunning) return;
+    clearSimTimers();
     simRunning = true;
     const btn = document.getElementById('simSweepBtn');
     const cards = Array.from(grid.querySelectorAll('.bcard')).filter((c) => c.dataset.status !== 'defunct');
     btn.textContent = 'Sweeping...';
-    cards.forEach((c) => { c.classList.remove('sim-filed', 'sim-gone'); });
+    cards.forEach((c) => {
+      c.classList.remove('sim-filed', 'sim-gone');
+      const pill = c.querySelector('.bpill');
+      if (pill) {
+        pill.className = 'bpill ' + (c.dataset.origCls || 'handhold');
+        pill.textContent = c.dataset.origLab || 'Guided Opt-Out';
+      }
+    });
     cards.forEach((card, idx) => {
-      setTimeout(() => {
+      simTimers.push(setTimeout(() => {
         card.classList.add('sim-filed');
         const pill = card.querySelector('.bpill');
-        pill.className = 'bpill registry';
-        pill.textContent = 'Opt-Out Filed';
-      }, idx * 45);
-      setTimeout(() => {
+        if (pill) {
+          pill.className = 'bpill registry';
+          pill.textContent = 'Opt-Out Filed';
+        }
+      }, idx * 45));
+      simTimers.push(setTimeout(() => {
         card.classList.remove('sim-filed');
         card.classList.add('sim-gone');
         const pill = card.querySelector('.bpill');
-        pill.className = 'bpill gone-live';
-        pill.textContent = '404 Gone · 90d Watch';
-      }, idx * 45 + 650);
+        if (pill) {
+          pill.className = 'bpill gone-live';
+          pill.textContent = '404 Gone · 90d Watch';
+        }
+      }, idx * 45 + 650));
     });
-    setTimeout(() => {
+    simTimers.push(setTimeout(() => {
       btn.textContent = '\u21BB Replay Takedown Preview';
       simRunning = false;
-    }, cards.length * 45 + 850);
+    }, cards.length * 45 + 850));
   });
 
   /* =========================================================================
@@ -2109,15 +2183,40 @@
 
   const lightbox = document.getElementById('lightbox');
   const lightboxImg = document.getElementById('lightboxImg');
+  const lightboxClose = document.getElementById('lightboxClose');
+  let lastZoomTrigger = null;
+
+  function openLightbox(el) {
+    lastZoomTrigger = el;
+    lightboxImg.src = el.dataset.zoom;
+    lightboxImg.alt = el.querySelector('img') ? el.querySelector('img').alt : '';
+    lightbox.classList.add('open');
+    lightboxClose.focus();
+  }
+  function closeLightbox() {
+    if (!lightbox.classList.contains('open')) return;
+    lightbox.classList.remove('open');
+    lightboxImg.removeAttribute('src');
+    if (lastZoomTrigger && typeof lastZoomTrigger.focus === 'function') {
+      lastZoomTrigger.focus();
+    }
+    lastZoomTrigger = null;
+  }
+
   document.querySelectorAll('[data-zoom]').forEach((el) => {
-    el.addEventListener('click', () => {
-      lightboxImg.src = el.dataset.zoom;
-      lightboxImg.alt = el.querySelector('img') ? el.querySelector('img').alt : '';
-      lightbox.classList.add('open');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('role', 'button');
+    el.addEventListener('click', () => openLightbox(el));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openLightbox(el);
+      }
     });
   });
-  lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') lightbox.classList.remove('open'); });
+  lightboxClose.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+  lightbox.addEventListener('click', closeLightbox);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLightbox(); });
 
   /* =========================================================================
      6. EXPERT CLI COMMAND DECK
@@ -2137,6 +2236,8 @@ python3 scripts/ryd.py intake-complete  --workspace "$WORKSPACE" --person-id 1`,
     family: `# Add an out-of-state California parent (triggers CA DROP + Pacific clocks)
 python3 scripts/ryd.py add-person   --workspace "$WORKSPACE" --name "George Public" \\
   --relationship parent --consent authorized_agent --country US --region CA --timezone Pacific
+python3 scripts/ryd.py add-ident    --workspace "$WORKSPACE" --person-id 2 --kind email --value "george.public@example.com"
+python3 scripts/ryd.py attest-residency --workspace "$WORKSPACE" --person-id 2 --region CA --confirm
 python3 scripts/ryd.py update-person --workspace "$WORKSPACE" --person-id 2 --drop-filed 1
 
 # Add a minor child with NO email via guardian inbox routing
@@ -2171,7 +2272,7 @@ python3 scripts/ryd.py export-csv --workspace "$WORKSPACE"
 # Optional loopback-only Obsidian Vault cockpit (never exposed off 127.0.0.1)
 python3 scripts/ryd.py serve      --workspace "$WORKSPACE"
 
-# Verify all 21 law packs and run the full stdlib QA suite (741 passing tests)
+# Verify all 21 law packs and run the full stdlib QA suite (850+ passing tests)
 python3 scripts/ryd.py law-validate
 python3 -m unittest discover -s tests -q`,
   };
@@ -2193,7 +2294,7 @@ python3 -m unittest discover -s tests -q`,
   renderCli('init');
 
   copyCliBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(cliCode.textContent).then(() => {
+    copyToClipboard(cliCode.textContent, () => {
       copyCliBtn.textContent = 'Copied!';
       setTimeout(() => { copyCliBtn.textContent = 'Copy Commands'; }, 1800);
     });
@@ -2220,7 +2321,7 @@ python3 -m unittest discover -s tests -q`,
           navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
         }
       });
-    }, { threshold: 0.28 });
+    }, { threshold: 0.1, rootMargin: '-10% 0px -35% 0px' });
     sections.forEach((s) => io.observe(s));
   }
 })();

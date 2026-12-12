@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#050911">
+<meta name="color-scheme" content="dark">
+<title>Privacy &amp; Data Flow Audit | Remove Your Data ($0 Forever)</title>
+<meta name="description" content="Complete privacy and data-flow audit for remove-your-data: what leaves your machine, what stays strictly in your private chmod 600 workspace, Privacy landscape guarantees, and roster allowlists.">
+<link rel="canonical" href="https://removeyourdata.app/privacy.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/bot-icon.png" type="image/png" sizes="512x512">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://removeyourdata.app/privacy.html">
+<meta property="og:title" content="Privacy &amp; Data Flow Audit | Remove Your Data">
+<meta property="og:description" content="Zero telemetry, zero cookies, zero cloud dossier. See exactly what leaves your machine and what stays in your private local vault.">
+<meta property="og:image" content="https://removeyourdata.app/assets/promo-hero.jpg">
+<style>
+  :root {
+    --bg: #050a12;
+    --panel: #0c1524;
+    --panel2: #122036;
+    --line: rgba(52, 211, 153, 0.24);
+    --line-soft: rgba(148, 163, 184, 0.18);
+    --em: #34d399;
+    --em-bright: #00f5a0;
+    --sky: #38bdf8;
+    --gold: #fbbf24;
+    --ink: #f8fafc;
+    --ink-soft: #cbd5e1;
+    --muted: #94a3b8;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(circle at 14% 8%, rgba(0, 245, 160, 0.09), transparent 36%),
+      radial-gradient(circle at 86% 85%, rgba(56, 189, 248, 0.08), transparent 40%),
+      var(--bg);
+    color: var(--ink);
+    font: 15px/1.65 var(--sans);
+    padding: 24px 16px 56px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font: 800 13.5px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+  .brand img { width: 26px; height: 26px; border-radius: 6px; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    text-decoration: none; font: 700 11.5px/1 var(--mono); padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--line-soft); color: var(--ink); background: var(--panel2);
+  }
+  .btn:hover { border-color: var(--em-bright); color: var(--em-bright); }
+  .btn.primary { background: var(--em-bright); color: #03140d; border-color: var(--em); }
+  .hero { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .eyebrow { display: inline-block; font: 700 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--em-bright); margin-bottom: 8px; }
+  h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 34px); line-height: 1.15; letter-spacing: -0.02em; }
+  .lead { margin: 0; color: var(--ink-soft); }
+  section.card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 14px; padding: 20px 22px; }
+  h2 { margin: 0 0 10px; font-size: 18px; color: var(--em-bright); letter-spacing: -0.01em; }
+  p { margin: 0 0 12px; color: var(--ink-soft); }
+  p:last-child { margin-bottom: 0; }
+  ul { margin: 0 0 12px; padding-left: 20px; color: var(--ink-soft); }
+  ul:last-child { margin-bottom: 0; }
+  li { margin: 7px 0; }
+  code { background: var(--panel2); color: var(--em); padding: 1px 6px; border-radius: 5px; font: 13px/1.4 var(--mono); }
+  strong { color: var(--ink); }
+  .note { background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 10px; padding: 12px 14px; color: #fde68a; font-size: 14px; }
+  footer { text-align: center; color: var(--muted); font: 12px/1.6 var(--mono); padding-top: 8px; }
+  footer a { color: var(--sky); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="index.html">
+      <img src="assets/bot-icon.png" alt="">
+      <span>Remove Your Data</span>
+    </a>
+    <nav class="nav" aria-label="Site navigation">
+      <a class="btn" href="index.html">&larr; Home</a>
+      <a class="btn" href="press-kit.html">Press Kit</a>
+      <a class="btn" href="watch-feature.html">11.5-Min Video</a>
+      <a class="btn primary" href="https://github.com/k7cfo/remove-your-data/blob/master/docs/PRIVACY.md" target="_blank" rel="noopener">Markdown Source &nearr;</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <span class="eyebrow">Zero Telemetry · Zero Trackers · Apache-2.0</span>
+    <h1>Privacy &amp; Data Flow Audit</h1>
+    <p class="lead">This skill files <strong>the person's own</strong> opt-outs. It is not a telemetry product, never sells or brokers your data, and is not legal advice.</p>
+  </div>
+
+  <section class="card">
+    <h2>What leaves the machine</h2>
+    <p>Only what an official opt-out form, statutory letter, or regulator already requires:</p>
+    <ul>
+      <li><strong>Official opt-out forms and privacy portals:</strong> Name as listed, listing URL, the identifiers <strong>already shown on that listing</strong>, plus whatever that specific form requires.</li>
+      <li><strong>The person's mailbox:</strong> Verification links, one-time codes, and broker replies. A dedicated spare inbox is recommended (<code>SKILL.md</code> &sect;4).</li>
+      <li><strong>California DROP / Login.gov or Identity Gateway:</strong> Only when a California resident chooses to file CA DROP.</li>
+      <li><strong>Targeted search queries:</strong> Minimum query set (name + city, or name + street) to locate listings. No full-identifier dump into a third-party search API unless explicitly approved (<code>anonymity_mode=max</code> forbids it).</li>
+      <li><strong>Google / Bing index failsafes (last):</strong> Run on the person's own search account, never the agent's (<code>SKILL.md</code> &sect;7a).</li>
+      <li><strong>Regulator or attorney packet:</strong> Exported only when asked (<code>exports/evidence-log.csv</code>).</li>
+      <li><strong>Opt-in <code>ryd.py serp-check</code>:</strong> Off by default unless <code>--serpapi</code> or <code>RYD_SERP_PROVIDER=serpapi</code> and <code>SERPAPI_API_KEY</code> are set. Refuses <code>anonymity_mode=max</code> unless <code>--allow-max</code> is passed; tracks a hard monthly cap in <code>serpapi-usage.json</code>.</li>
+      <li><strong>Manual <code>scripts/registry_pull.py</code>:</strong> Fetches only the public California CPPA data-broker registry CSV to diff broker hostnames. Sends zero roster data.</li>
+    </ul>
+    <p class="note">Do not volunteer DOB, SSN, extra phones, or government ID scans unless a verified official form strictly requires them.</p>
+  </section>
+
+  <section class="card">
+    <h2>What stays strictly local</h2>
+    <ul>
+      <li><strong>Zero telemetry:</strong> <code>ryd.py</code> never phones home.</li>
+      <li><strong>Clean git clone:</strong> The git clone never holds PII. Never commit <code>takedown.db</code>, paper logs, evidence, DROP IDs, listing slugs, phones, emails, or ticket numbers.</li>
+      <li><strong>Private workspace outside git:</strong> <code>takedown.db</code> (or <code>templates/paper-log.md</code> copies), <code>evidence/</code>, and <code>exports/</code> live outside the repository (<code>chmod 700</code> folder, <code>chmod 600</code> database and sidecars).</li>
+      <li><strong>Evidence stays local:</strong> Confirmation pages, request IDs, DROP IDs, and mailbox contents remain inside the private workspace.</li>
+      <li><strong>Loopback-only dashboard:</strong> Real-data dashboards bind to <code>127.0.0.1</code> only. <code>RYD_PREVIEW=1</code> permits off-loopback binding solely for synthetic <code>--demo</code> data.</li>
+      <li><strong>Redacted chat cards:</strong> <code>ryd.py recap</code> and <code>ryd.py report</code> output vendor names, status words, counts, and relative due dates only — never legal names, URLs, emails, phones, or draft letter bodies.</li>
+    </ul>
+    <p>Note: SQLite workspaces are not application-encrypted. Store your workspace on an encrypted, non-synced disk or encrypted home directory.</p>
+  </section>
+
+  <section class="card">
+    <h2>Privacy landscape (<code>/landscape</code>)</h2>
+    <p><code>/landscape?p=&lt;person_id&gt;</code> counts only that person's recorded local listings by manually curated coarse operator region (<code>NA</code>, <code>SA</code>, <code>EU</code>, <code>AF</code>, <code>AS</code>, <code>OC</code>, or <code>UNKNOWN</code>). It performs zero geolocation, DNS, WHOIS, external tile, webfont, or network lookups.</p>
+    <p>The embedded timeline JSON contains timestamps, exposed/gone counts, and coarse region codes only — zero names, identifiers, URLs, request IDs, notes, or evidence.</p>
+  </section>
+
+  <section class="card">
+    <h2>Roster allowlist &amp; paid removal services</h2>
+    <p>Pages you want kept online (LinkedIn, news articles, personal websites, interviews) live on the roster as <code>keep_host</code> / <code>keep_url</code> and are never searched or opted out.</p>
+    <p><strong>No paid removal brands:</strong> This project never sends your data to or recommends Incogni, DeleteMe, Optery, or similar paid subscriptions. Everything runs free forever under Apache-2.0.</p>
+  </section>
+
+  <footer>
+    <a href="index.html">Home</a> &middot;
+    <a href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">GitHub Repo</a> &middot;
+    <a href="https://github.com/k7cfo/remove-your-data/blob/master/docs/PRIVACY.md" target="_blank" rel="noopener">docs/PRIVACY.md</a> &middot;
+    Created by Nick Newsom (@k7cfo / @Ask_Nick) &middot; Apache-2.0
+  </footer>
+</div>
+</body>
+</html>

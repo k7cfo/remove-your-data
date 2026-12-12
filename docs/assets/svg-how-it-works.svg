@@ -22,7 +22,7 @@
   <rect x="28" y="58" width="340" height="136" rx="14" fill="url(#panel)" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.5"/>
   <rect x="46" y="74" width="66" height="24" rx="12" fill="#064E3B" stroke="#34D399" stroke-width="1"/>
   <text x="79" y="90" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5" font-weight="700">STEP 01</text>
-  <text x="46" y="124" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="18" font-weight="800">Paste One Link (or 1-Click Grok)</text>
+  <text x="46" y="124" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="16.5" font-weight="800">Paste One Link (or 1-Click Grok)</text>
   <text x="46" y="148" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Open Grok Bot or paste the repo URL into</text>
   <text x="46" y="168" fill="#CBD5E1" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif" font-size="13">Claude Code, Codex, Cursor, or ChatGPT.</text>
 

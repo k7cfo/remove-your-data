@@ -5,9 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>REMOVE YOUR DATA ($0 Forever) | Global Launch Press Kit &amp; Technical Walkthrough</title>
 <meta name="description" content="Interactive 5-tab Launch Press Kit for remove-your-data by Nick Newsom (@Ask_Nick / @k7cfo). Promo graphics, 11.5-min audio/video walkthrough, 9,388-line code autopsy, global law matrix, and one-click X launch copy.">
+<link rel="canonical" href="https://removeyourdata.app/press-kit.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/bot-icon.png" type="image/png" sizes="512x512">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://removeyourdata.app/press-kit.html">
 <meta property="og:title" content="REMOVE YOUR DATA ($0 Forever) | Global Launch Press Kit">
-<meta property="og:description" content="Beat data brokers with AI for $0 forever. Grab promo graphics, watch the 11.5-min deep dive, inspect the 9,388-line zero-dep Python engine, and copy ready-to-share launch posts.">
-<meta property="og:image" content="https://k7cfo.github.io/remove-your-data/assets/promo-hero.jpg">
+<meta property="og:description" content="Beat data brokers with AI for $0 forever. Grab promo graphics, watch the 11.5-min deep dive, inspect the zero-dep Python engine, and copy ready-to-share launch posts.">
+<meta property="og:image" content="https://removeyourdata.app/assets/promo-hero.jpg">
 <style>
   :root {
     --bg: #050b11;
@@ -92,10 +97,16 @@
   .item strong { color: var(--mint-bright); }
   .tag { display: inline-block; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: rgba(16,185,129,0.18); color: var(--mint-bright); margin-right: 6px; }
   .tag.gold { background: rgba(245,158,11,0.18); color: var(--gold); }
-  .copy-box { position: relative; background: #040910; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; color: #e2f1ff; }
+  .copy-box { background: #040910; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; color: #e2f1ff; }
+  .copy-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-bottom: 1px solid var(--line-soft); background: rgba(16,185,129,0.06);
+    font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .copy-body { padding: 10px 12px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
   .copy-btn {
-    position: absolute; top: 8px; right: 8px; border: 1px solid var(--mint); background: rgba(16,185,129,0.16);
-    color: var(--mint-bright); border-radius: 6px; padding: 4px 8px; font-family: ui-monospace, monospace;
+    border: 1px solid var(--mint); background: rgba(16,185,129,0.16);
+    color: var(--mint-bright); border-radius: 6px; padding: 4px 10px; font-family: ui-monospace, monospace;
     font-size: 10px; font-weight: 800; cursor: pointer;
   }
   .copy-btn:hover { background: var(--mint-bright); color: #03110b; }
@@ -128,6 +139,7 @@
     <button class="tab" onclick="showTab('xpack', this)">X LAUNCH COPY PACK</button>
   </nav>
   <div class="links">
+    <a class="cta sec" href="index.html">&larr; HOME</a>
     <a class="cta gold" href="watch-feature.html">&#9654; WATCH 11.5-MIN VIDEO</a>
     <a class="cta" href="https://x.ai/bot/zDwvcgFqUS8825GmUGg7F" target="_blank" rel="noopener">1-CLICK GROK BOT &nearr;</a>
     <a class="cta sec" href="https://github.com/k7cfo/remove-your-data" target="_blank" rel="noopener">GITHUB REPO &nearr;</a>
@@ -143,7 +155,7 @@
         <div class="kpi"><b>$0</b><small>Forever Free</small></div>
         <div class="kpi cyan"><b>12 People</b><small>Family &amp; Friends</small></div>
         <div class="kpi gold"><b>9,388 L</b><small>Zero-Dep Python</small></div>
-        <div class="kpi"><b>741 Pass</b><small>742 Total Tests</small></div>
+        <div class="kpi"><b>850+ Pass</b><small>Stdlib QA Tests</small></div>
       </div>
       <div class="dl-grid">
         <a class="dl-chip" href="watch-feature.html">&#9654; Watch Video Player</a>
@@ -192,7 +204,7 @@
     <div class="card">
       <h2>Key Hardening Guarantees Verified Live</h2>
       <div class="scroll">
-        <div class="item"><span class="tag">QA VERIFIED</span><strong>741 Passed, 1 Optional Skipped (742 Total Tests):</strong> Verified live across Python 3.10 to 3.13 + headless Chromium browser smoke checks. Zero pip dependencies required to run the core engine.</div>
+        <div class="item"><span class="tag">QA VERIFIED</span><strong>850+ Passing QA Tests:</strong> Verified live across Python 3.10 to 3.13 + headless Chromium browser smoke checks. Zero pip dependencies required to run the core engine.</div>
         <div class="item"><span class="tag">NO FALSE WINS</span><strong>Claimed Removed != Gone:</strong> Broker email claiming deletion only sets <code>claimed_removed</code>. Listing turns <code>gone</code> ONLY after <code>ryd.py recheck</code> verifies live public URL absence (distinguishing real 404s from Cloudflare 403/Turnstile datacenter opacity) and automatically opens a <strong>90-day re-list watch clock</strong>.</div>
         <div class="item"><span class="tag">ZERO PII LEAKS</span><strong>Strict Redaction Contract:</strong> Chat status cards print vendor names, status words, counts, and relative due dates only. Never legal names, addresses, phones, emails, listing URLs, or passwords.</div>
         <div class="item"><span class="tag">COMMUNITY</span><strong>Open Ecosystem:</strong> Canonical repo <code>k7cfo/remove-your-data</code> (Apache-2.0) by Nick Newsom (<code>@Ask_Nick</code> / <code>@k7cfo</code>), plus open-source contributions including mom-friendly guided flow, Obsidian Vault theme refresh, and community plugins like SoMaCoSF's <code>GHOST-CATALOG.md</code>.</div>
@@ -259,24 +271,29 @@
     <div class="card">
       <h2>Post 1 · Flagship Video Launch</h2>
       <div class="scroll">
-        <div class="copy-box" id="x1"><button class="copy-btn" onclick="copyText('x1', this)">COPY</button>Stop paying $150-$250/yr to delete your own data from people-search sites.
+        <div class="copy-box">
+          <div class="copy-head"><span>Ready to post on X</span><button type="button" class="copy-btn" onclick="copyText('x1', this)">COPY</button></div>
+          <div class="copy-body" id="x1">Stop paying $150-$250/yr to delete your own data from people-search sites.
 
 @Ask_Nick built an open-source AI skill that wipes you + up to 12 family members from data brokers for $0 FOREVER.
 
-Watch the full 11.5-min deep dive covering the 9,388 lines of zero-dep Python, 741 passing tests, CA DROP (600+ brokers), 20 state law packs + GDPR, and a step-by-step beginner guide:
-https://k7cfo.github.io/remove-your-data/watch-feature.html
+Watch the full 11.5-min deep dive covering the zero-dep Python engine, 850+ passing tests, CA DROP (600+ brokers), 20 state law packs + GDPR, and a step-by-step beginner guide:
+https://removeyourdata.app/watch-feature.html
 
 Zero tech skills needed:
 1-Click Grok Bot: https://x.ai/bot/zDwvcgFqUS8825GmUGg7F
 GitHub (Apache-2.0): https://github.com/k7cfo/remove-your-data
 
 Give this to your parents today.</div>
+        </div>
       </div>
     </div>
     <div class="card">
       <h2>Post 2 · Mom / Beginner Angle</h2>
       <div class="scroll">
-        <div class="copy-box" id="x2"><button class="copy-btn" onclick="copyText('x2', this)">COPY</button>Google your name + city right now. Your home address, phone number, and family tree are sitting on 5+ people-search sites.
+        <div class="copy-box">
+          <div class="copy-head"><span>Ready to post on X</span><button type="button" class="copy-btn" onclick="copyText('x2', this)">COPY</button></div>
+          <div class="copy-body" id="x2">Google your name + city right now. Your home address, phone number, and family tree are sitting on 5+ people-search sites.
 
 @Ask_Nick's free open-source tool lets ANYONE (even a total beginner on their phone using Grok Bot) scrub their entire family (up to 12 people) for $0.
 
@@ -286,22 +303,26 @@ Give this to your parents today.</div>
 - Verifies real 404 deletion + 90-day re-list watch
 
 Start in 10 seconds: https://x.ai/bot/zDwvcgFqUS8825GmUGg7F
-Code &amp; Press Kit: https://github.com/k7cfo/remove-your-data</div>
+Website &amp; Press Kit: https://removeyourdata.app/</div>
+        </div>
       </div>
     </div>
     <div class="card">
       <h2>Post 3 · Builder / Deep-Code Flex</h2>
       <div class="scroll">
-        <div class="copy-box" id="x3"><button class="copy-btn" onclick="copyText('x3', this)">COPY</button>Engineers: don't just skim the README on @Ask_Nick's remove-your-data. Pop the hood:
+        <div class="copy-box">
+          <div class="copy-head"><span>Ready to post on X</span><button type="button" class="copy-btn" onclick="copyText('x3', this)">COPY</button></div>
+          <div class="copy-body" id="x3">Engineers: don't just skim the README on @Ask_Nick's remove-your-data. Pop the hood:
 
-- 9,388 lines of ZERO-dependency Python stdlib + SQLite (741 passing tests)
+- Zero-dependency Python stdlib + SQLite (850+ passing tests)
 - 16-table chmod 600 local vault outside git
 - 10-class deterministic broker reply classifier + anti-phishing link verifier
-- Built-in 5x7 bitmap PNG card renderer (struct+zlib, zero Pillow) w/ nuclear PII redaction
+- Built-in 5x7 bitmap PNG card renderer (struct+zlib, zero Pillow) w/ strict PII redaction
 - 20 US state law packs + federal holiday business-day math + GDPR Art. 17 + CA DROP
 
 Huge props to @Ask_Nick (@k7cfo) for shipping this Apache-2.0 &amp; free forever.
 https://github.com/k7cfo/remove-your-data</div>
+        </div>
       </div>
     </div>
   </section>
@@ -309,7 +330,7 @@ https://github.com/k7cfo/remove-your-data</div>
 
 <footer>
   <span>REMOVE YOUR DATA · Created by Nick Newsom (@Ask_Nick / @k7cfo) · Apache-2.0 · Not legal advice</span>
-  <span>Launch Press Kit · 741 Passing QA Tests Verified Live</span>
+  <span>Launch Press Kit · 850+ Passing QA Tests Verified Live</span>
 </footer>
 
 <script>
@@ -321,11 +342,28 @@ function showTab(id, btn) {
 }
 function copyText(id, btn) {
   const el = document.getElementById(id);
-  const txt = el.innerText.replace(/^COPY\s*/i, '').trim();
-  navigator.clipboard.writeText(txt).then(() => {
+  const txt = (el ? el.textContent : '').trim();
+  function done() {
     btn.textContent = 'COPIED!';
-    setTimeout(() => btn.textContent = 'COPY', 1600);
-  });
+    setTimeout(() => { btn.textContent = 'COPY'; }, 1600);
+  }
+  function fallback() {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (_e) { /* ignored */ }
+    document.body.removeChild(ta);
+    done();
+  }
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(txt).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
 }
 </script>
 <script type="application/json" id="launch-kit-state">
@@ -334,14 +372,15 @@ function copyText(id, btn) {
   "creator": {"name": "Nick Newsom", "x": "@Ask_Nick", "github": "k7cfo", "callsign": "K7CFO"},
   "repos": {
     "upstream": "https://github.com/k7cfo/remove-your-data",
-    "watchFeature": "https://k7cfo.github.io/remove-your-data/watch-feature.html",
-    "pressKit": "https://k7cfo.github.io/remove-your-data/press-kit.html",
+    "homepage": "https://removeyourdata.app/",
+    "watchFeature": "https://removeyourdata.app/watch-feature.html",
+    "pressKit": "https://removeyourdata.app/press-kit.html",
     "grokBot": "https://x.ai/bot/zDwvcgFqUS8825GmUGg7F"
   },
   "license": "Apache-2.0",
   "price": "$0 Forever",
-  "verifiedAt": "2026-12-04",
-  "metrics": {"pythonLines": 9388, "testsPassed": 741, "testsTotal": 742, "cliVerbs": 25, "sqliteTables": 16, "usStateLawPacks": 20, "caDropBrokers": "600+", "familyRosterCap": 12}
+  "verifiedAt": "2026-12-12",
+  "metrics": {"testsPassed": "850+", "cliVerbs": 25, "sqliteTables": 16, "usStateLawPacks": 20, "caDropBrokers": "600+", "familyRosterCap": 12}
 }
 </script>
 </body>
