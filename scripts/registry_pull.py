@@ -319,11 +319,15 @@ def printable_host(host: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--csv", default=CA_CSV, help="Registry CSV URL or local path")
+    p.add_argument(
+        "--csv",
+        default=CA_CSV,
+        help="Trusted HTTPS registry CSV URL or local file path (stdlib urllib cannot pin DNS between check and connect)",
+    )
     p.add_argument(
         "--fallback",
         default=CA_CSV_PREV,
-        help="Second CSV if the first is empty or fails",
+        help="Second trusted HTTPS registry CSV URL or local path if the first is empty or fails",
     )
     args = p.parse_args(argv)
 

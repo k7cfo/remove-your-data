@@ -1613,7 +1613,7 @@ def load_report(
             next_due = due
     idents = list_idents(con, pid) if pid else []
     settings = get_settings(con)
-    today = local_today()
+    today = _reply_module().person_today(person.get("timezone")) if person else local_today()
     household = _household_summary(con, people, pid, now, today)
     primary = next((p for p in people if p.get("relationship") == "self"), None)
     primary_ready = bool(primary and primary.get("intake_complete", 0))
@@ -1692,7 +1692,8 @@ def _household_summary(
                 (other_id,),
             ).fetchone()[0]
         )
-        q_counts = (_safe_queue(con, other_id, today) or {}).get("counts") or {}
+        p_today = _reply_module().person_today(p.get("timezone")) if p.get("timezone") else today
+        q_counts = (_safe_queue(con, other_id, p_today) or {}).get("counts") or {}
         out.append({
             "id": other_id,
             "relationship": p.get("relationship") or "other",
@@ -1873,7 +1874,7 @@ def ident_line(idents: list[dict[str, Any]]) -> str:
     for row in idents:
         if not row.get("scan", 1):
             continue
-        if row["kind"] in ("name", "dob") or row["kind"] not in IDENT_KINDS:
+        if row["kind"] in ("name", "dob") or row["kind"] in KEEP_KINDS or row["kind"] not in IDENT_KINDS:
             continue
         bits.append(f'{row["kind"]} {row["value"]}')
     if not bits:
@@ -2594,6 +2595,7 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
         con.execute("DELETE FROM identifier WHERE id = ?", (iid,))
         if row:
             pid = int(row["person_id"])
+            clear_sample(con)
             refresh_family_intake(con, pid)
             if row["kind"] == "email" and row["relationship"] == "self":
                 for other in con.execute("SELECT id FROM person WHERE relationship != 'self'"):
@@ -2602,16 +2604,31 @@ def apply_roster_post(con: sqlite3.Connection, fields: dict[str, str]) -> str:
     if action == "toggle_scan":
         begin_write(con)
         iid = row_id(fields.get("ident_id"))
+        row = con.execute(
+            "SELECT person_id, kind FROM identifier WHERE id = ?", (iid,)
+        ).fetchone()
+        if row and row["kind"] in KEEP_KINDS:
+            raise ValueError("Allowlist entries are never searched.")
         con.execute(
             "UPDATE identifier SET scan = CASE scan WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
             (iid,),
         )
-        row = con.execute(
-            "SELECT person_id FROM identifier WHERE id = ?", (iid,)
-        ).fetchone()
+        if row:
+            clear_sample(con)
         return f"/roster?p={row['person_id']}" if row else "/roster"
     if action == "add_person":
-        pid = add_family_member(con, fields)
+        begin_write(con)
+        con.execute("SAVEPOINT roster_add_person")
+        try:
+            pid = add_family_member(con, fields)
+            email = (fields.get("email") or "").strip()
+            if email:
+                add_identifier(con, pid, "email", email)
+        except Exception:
+            con.execute("ROLLBACK TO roster_add_person")
+            con.execute("RELEASE roster_add_person")
+            raise
+        con.execute("RELEASE roster_add_person")
         return f"/roster?p={pid}"
     if action == "set_consent":
         begin_write(con)
@@ -2660,26 +2677,30 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
         rows = groups.get(kind) or []
         items = []
         for row in rows:
-            off = "" if row.get("scan", 1) else " off"
+            is_keep = kind in KEEP_KINDS
+            off = "" if (is_keep or row.get("scan", 1)) else " off"
+            val_esc = escape(row["value"])
+            if is_keep:
+                scan_ctrl = '<span class="pill">allowlist · never searched</span>'
+            else:
+                scan_txt = "scanning" if row.get("scan", 1) else "paused"
+                scan_ctrl = (
+                    '<form method="post" action="/roster" class="inline">'
+                    '<input type="hidden" name="action" value="toggle_scan">'
+                    f'<input type="hidden" name="ident_id" value="{row["id"]}">'
+                    f'<button type="submit" aria-label="{scan_txt}: {val_esc}">{scan_txt}</button>'
+                    "</form>"
+                )
             items.append(
-                '<li class="ident{off}">'
-                "<span>{val}</span>"
-                '<form method="post" action="/roster" class="inline">'
-                '<input type="hidden" name="action" value="toggle_scan">'
-                '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit" aria-label="{scan}: {val}">{scan}</button>'
-                "</form>"
+                f'<li class="ident{off}">'
+                f"<span>{val_esc}</span>"
+                f"{scan_ctrl}"
                 '<form method="post" action="/roster" class="inline">'
                 '<input type="hidden" name="action" value="delete_ident">'
-                '<input type="hidden" name="ident_id" value="{iid}">'
-                '<button type="submit" class="danger" aria-label="remove: {val}">remove</button>'
+                f'<input type="hidden" name="ident_id" value="{row["id"]}">'
+                f'<button type="submit" class="danger" aria-label="remove: {val_esc}">remove</button>'
                 "</form>"
-                "</li>".format(
-                    off=off,
-                    val=escape(row["value"]),
-                    iid=row["id"],
-                    scan="scanning" if row.get("scan", 1) else "paused",
-                )
+                "</li>"
             )
         empty = '<li class="muted">None</li>'
         blocks.append(
@@ -2727,18 +2748,19 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
     <label>Relationship <select name="relationship">{rel_opts}</select></label>
     <label>Consent
       <select name="consent_basis">
-        <option value="parent_of_minor">parent of minor</option>
+        <option value="unconfirmed" selected>not yet — do not scan</option>
         <option value="authorized_agent">they authorized me</option>
-        <option value="unconfirmed">not yet — do not scan</option>
+        <option value="parent_of_minor">parent of minor</option>
       </select>
     </label>
+    <label class="grow">Verify email (optional) <input name="email" type="email" maxlength="200" placeholder="their own email for verify links"></label>
     <button type="submit">Add person</button>
   </form>"""
     else:
         consent_form = ident_form = ""
         family_form = (
             '<p class="callout"><strong>Add a primary person first</strong>'
-            "<span>Start intake (SKILL.md section 1) so a primary person exists, then reload this page.</span></p>"
+            "<span>Tell your assistant your name, state, and email to get started, then reload this page.</span></p>"
         )
     flash_html = f'<p class="callout"><strong>{escape(flash)}</strong></p>' if flash else ""
     consent_note = ""
@@ -2748,6 +2770,18 @@ def render_roster(report: dict[str, Any], flash: str = "") -> str:
             "<span>Set consent: they authorized you, or you are the parent of a minor. "
             "Do not file as someone who did not agree.</span></p>"
         )
+    elif person and not person.get("intake_complete", 0):
+        if person.get("relationship") == "self":
+            consent_note = (
+                '<p class="callout"><strong>Not searched yet.</strong>'
+                "<span>Finish intake with your assistant before searches or filings start.</span></p>"
+            )
+        else:
+            consent_note = (
+                '<p class="callout"><strong>Not searched yet.</strong>'
+                "<span>Add this person's own email below (or record a guardian inbox for a minor) "
+                "before searches or filings can run for them.</span></p>"
+            )
     name = person["legal_name"] if person else "Roster"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -4539,22 +4573,27 @@ def cmd_next(args: argparse.Namespace) -> int:
         return 1
     mod = _reply_module()
     try:
-        today = mod.parse_day(args.on) if args.on is not None else mod.default_today()
-        persist = args.on is None or today == mod.default_today()
+        explicit_today = mod.parse_day(args.on) if args.on is not None else None
         with connect(db, readonly=False) as con:
             migrate(con)
-            if args.person_id is not None and not con.execute(
-                "SELECT 1 FROM person WHERE id = ?", (args.person_id,)
-            ).fetchone():
-                print(f"no person {args.person_id} in this workspace", file=sys.stderr)
-                return 1
-            queue = mod.prepare_next(con, today=today, person_id=args.person_id, persist=persist)
+            person_tz: str | None = None
+            if args.person_id is not None:
+                prow = con.execute(
+                    "SELECT timezone FROM person WHERE id = ?", (args.person_id,)
+                ).fetchone()
+                if prow is None:
+                    print(f"no person {args.person_id} in this workspace", file=sys.stderr)
+                    return 1
+                person_tz = str(prow[0]) if prow[0] else None
+            effective_today = mod.person_today(person_tz) if person_tz else mod.default_today()
+            persist = explicit_today is None or explicit_today == effective_today
+            queue = mod.prepare_next(con, today=explicit_today, person_id=args.person_id, persist=persist)
             con.commit()
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    if not persist:
-        print(f"preview as of {today.isoformat()}: nothing saved", file=sys.stderr)
+    if not persist and explicit_today is not None:
+        print(f"preview as of {explicit_today.isoformat()}: nothing saved", file=sys.stderr)
     if args.json:
         print(json.dumps(queue, indent=2, sort_keys=True))
     else:

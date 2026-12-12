@@ -172,13 +172,18 @@ def _known_pii_needles(report: dict[str, Any] | None) -> list[str]:
         if isinstance(p.get("legal_name"), str):
             raw.append(p["legal_name"])
     for ident in report.get("identifiers") or []:
-        if ident.get("kind") in (
+        kind = ident.get("kind")
+        if kind in (
             "name", "alias", "address", "prior_address", "city",
-            "dob", "email", "phone", "maid", "vin", "keep_url", "other",
+            "dob", "email", "phone", "maid", "vin", "keep_host", "keep_url", "other",
         ):
             val = ident.get("value")
             if isinstance(val, str):
                 raw.append(val)
+                if kind == "keep_host":
+                    norm = ident.get("normalized")
+                    if isinstance(norm, str) and norm:
+                        raw.append(norm)
     needles: list[str] = []
     seen: set[str] = set()
     for val in raw:
