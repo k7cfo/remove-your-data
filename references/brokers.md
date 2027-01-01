@@ -28,7 +28,9 @@ Do not pay a site to remove a listing. Registry membership is not a spray list �
 | ClustrMaps | site privacy / opt-out | Address / map pages. |
 | FamilyTreeNow | site privacy / opt-out | |
 | Addresses.com / AnyWho / 411 | site privacy / opt-out | Directory leftovers. |
-| ContactOut | https://contactout.com/optout | CA-registered B2B finder. `/optout` is email-verify + Turnstile; datacenter often fails. Fallback `support@contactout.com`. Do not loop Turnstile. |
+| ContactOut | https://contactout.com/optout | CA-registered B2B finder. `/optout` is email-verify + Turnstile; datacenter often fails. Fallback `support@contactout.com`. Do not loop Turnstile. A browser request that clears Turnstile + email verify can 404 the profile next day (2026-12). |
+| Rew Online | site opt-out on `rew-online.com` | Public-record name pages `/public-record/<slug>`. Email confirm, one inbox per person. Says up to 10 business days; a verified request went 410 the next day (2026-12). |
+| IDCrawl | https://www.idcrawl.com/remove-my-information | Aggregator name pages. PII sits in a Spokeo-fed sponsored card that can drop while the page stays; fix Spokeo first. Emailed link must be clicked. WAF 202 = unverified. |
 | PublicDataUSA | — | **defunct.** No DNS for `publicdatausa.com` (2026-09-01). Distinct from Open Data USA. |
 | PeekYou | — | **defunct.** `peekyou.com` now shows an Atlas Data Privacy Corporation "Domain Update" notice and no opt-out form (checked 2026-11-30). Old path: https://peekyou.com/about/contact/ccpa_optout/do_not_sell/ |
 | CheckPeople | https://www.checkpeople.com/do-not-sell-info | `support@` can confirm expunge while the public URL lags or stays CF-blocked ~48h. After that, a Google name-index `/name/…` snippet can still show PII while origin is CF. Do not refile. SERP last-step. |
